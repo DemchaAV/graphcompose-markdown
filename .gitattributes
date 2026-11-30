@@ -15,3 +15,7 @@ mvnw.cmd text eol=crlf
 *.pdf binary
 *.png binary
 *.jar binary
+
+# The rendering benchmark is pinned by its SHA-256: no line-ending conversion, and its
+# trailing spaces are Markdown hard line breaks, not whitespace errors.
+src/test/resources/markdown/benchmark/*.md -text -whitespace
