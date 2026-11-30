@@ -15,7 +15,7 @@
     -->
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-markdown-examples</artifactId>
-    <version>0.4.1-SNAPSHOT</version>
+    <version>0.5.0</version>
     <packaging>jar</packaging>
 
     <name>graph-compose-markdown examples</name>
@@ -26,7 +26,10 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Track the library version from one place (mirrors cli/pom.xml's gcmd.version)
              so the detached examples pom cannot drift behind the next snapshot bump. -->
-        <gcmd.version>0.4.1-SNAPSHOT</gcmd.version>
+        <gcmd.version>0.5.0</gcmd.version>
+        <graphcompose.version>2.5.3</graphcompose.version>
+        <slf4j.version>2.0.20</slf4j.version>
+        <log4j.version>2.24.3</log4j.version>
         <!-- Examples are never published. -->
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
@@ -37,6 +40,12 @@
             <groupId>io.github.demchaav</groupId>
             <artifactId>graph-compose-markdown</artifactId>
             <version>${gcmd.version}</version>
+        </dependency>
+        <!-- Optional in the library; included here so the DOCX beta example can run. -->
+        <dependency>
+            <groupId>io.github.demchaav</groupId>
+            <artifactId>graph-compose-render-docx</artifactId>
+            <version>${graphcompose.version}</version>
         </dependency>
         <!-- Optional: only the rich-fonts example needs the bundled fonts. -->
         <dependency>
@@ -51,6 +60,19 @@
             <groupId>io.github.demchaav</groupId>
             <artifactId>graph-compose-emoji</artifactId>
             <version>1.0.0</version>
+        </dependency>
+        <!-- Silence SLF4J and Apache POI Log4j2 missing-provider notices when running examples. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-nop</artifactId>
+            <version>${slf4j.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-to-slf4j</artifactId>
+            <version>${log4j.version}</version>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
 

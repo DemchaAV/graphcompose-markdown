@@ -2,7 +2,7 @@
 title: GraphCompose Markdown
 subtitle: User Manual — written in Markdown, rendered by the library itself
 author: Artem Demchyshyn
-date: 2026-07-01
+date: 2026-11-30
 ---
 
 # Contents
@@ -11,7 +11,8 @@ date: 2026-07-01
 
 # What is this?
 
-**graphcompose-markdown** turns Markdown into themed, paginated PDF. It parses with
+**graphcompose-markdown** turns Markdown into themed, paginated PDF (and editable Word DOCX,
+beta). It parses with
 [Flexmark](https://github.com/vsch/flexmark-java), maps the parse tree onto an independent
 semantic model, and renders that model through the
 [GraphCompose](https://github.com/DemchaAV/GraphCompose) engine, which owns measurement,
@@ -21,7 +22,7 @@ Three concerns stay separate, and that separation is the whole point:
 
 - **Content** --- your Markdown text.
 - **Appearance** --- a theme: colors, fonts, spacing, per-element styles, renderers.
-- **Layout** --- the engine: measurement, pagination, PDF.
+- **Layout** --- the engine: measurement, pagination, PDF and DOCX.
 
 The same Markdown can be reskinned into a completely different document without touching
 its text. The document you are reading right now is the proof: it is a plain `.md` file
@@ -41,18 +42,15 @@ The library is a single Maven dependency; the GraphCompose engine comes in trans
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-markdown</artifactId>
-    <version>0.3.1</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
-> [!NOTE]
-> Not yet on Maven Central (first release pending). Until then, build from source
-> (`./mvnw install`) and depend on the snapshot, or consume a tagged version via JitPack.
-
-Two **optional** companion artifacts unlock extras; add them only if you want them:
+Three **optional** companion artifacts unlock extras; add them only if you want them:
 
 | Artifact | What it adds |
 |---|---|
+| `graph-compose-render-docx` | Editable Word (DOCX) export (beta) |
 | `graph-compose-fonts` | JetBrains Mono for code (`BundledFonts.jetBrainsMonoCode(theme)`) |
 | `graph-compose-emoji` | Noto vector emoji: `:rocket:` just works :rocket: |
 
@@ -88,6 +86,7 @@ A composer is immutable and thread-safe --- build it once, reuse it everywhere.
 | A PDF file | `writePdf(Path)` |
 | A PDF stream | `writePdf(OutputStream)` |
 | PDF bytes | `toPdfBytes()` |
+| A Word DOCX file / stream / bytes (beta) | `writeDocx(Path)` / `writeDocx(OutputStream)` / `toDocxBytes()` |
 | Page images (thumbnails, previews) | `toImages(dpi)` / `toImage(pageIndex, dpi)` |
 
 # What renders
@@ -232,6 +231,7 @@ The standalone `cli/` module wraps all of this for the shell:
 ```
 gcmd README.md -t github-dark          # theme by name
 gcmd docs/guide.md -o out/guide.pdf    # explicit output
+gcmd docs/guide.md -o out/guide.docx   # Word DOCX (beta)
 cat notes.md | gcmd - -o notes.pdf     # stdin
 ```
 
@@ -239,7 +239,7 @@ cat notes.md | gcmd - -o notes.pdf     # stdin
 
 Each feature ships a runnable example under `examples/` --- see `examples/README.md`:
 QuickStart, RenderMarkdownFile, ThemeGallery, CustomBlock, AlertsAndOutline,
-InPdfNavigation, Toc, **BookToc**, Footer, PngExport, VectorEmoji, Emoji, FrontMatter.
+InPdfNavigation, Toc, **BookToc**, Footer, PngExport, DocxExport, VectorEmoji, Emoji, FrontMatter.
 
 # How this PDF was made
 

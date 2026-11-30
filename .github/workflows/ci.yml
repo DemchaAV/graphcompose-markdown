@@ -34,11 +34,15 @@ jobs:
           gcmd_examples=$(extract examples/pom.xml gcmd.version)
           mod_cli=$(extract cli/pom.xml version)
           mod_examples=$(extract examples/pom.xml version)
-          if [ -z "$root" ] || [ -z "$gcmd_cli" ] || [ -z "$gcmd_examples" ]; then
+          gc_root=$(extract pom.xml graphcompose.version)
+          gc_cli=$(extract cli/pom.xml graphcompose.version)
+          gc_examples=$(extract examples/pom.xml graphcompose.version)
+          if [ -z "$root" ] || [ -z "$gcmd_cli" ] || [ -z "$gcmd_examples" ] || [ -z "$gc_root" ] || [ -z "$gc_cli" ] || [ -z "$gc_examples" ]; then
             echo "::error::Could not extract version literals — pom layout changed; update this guard."
             exit 1
           fi
           echo "root=$root cli.gcmd=$gcmd_cli examples.gcmd=$gcmd_examples cli.module=$mod_cli examples.module=$mod_examples"
+          echo "graphcompose: root=$gc_root cli=$gc_cli examples=$gc_examples"
           fail=0
           for v in "$gcmd_cli" "$gcmd_examples" "$mod_cli" "$mod_examples"; do
             if [ "$v" != "$root" ]; then fail=1; fi
@@ -47,6 +51,12 @@ jobs:
             echo "::error::Version drift: cli/examples must track the root <version> ($root)." \
                  "Bump gcmd.version and the module <version> in cli/pom.xml and examples/pom.xml" \
                  "in the same commit that changes the root version (see the v0.2.0 release lesson)."
+            exit 1
+          fi
+          if [ "$gc_cli" != "$gc_root" ] || [ "$gc_examples" != "$gc_root" ]; then
+            echo "::error::GraphCompose engine drift: cli/examples <graphcompose.version> ($gc_cli / $gc_examples)" \
+                 "must match root pom.xml ($gc_root) so depth-1 graph-compose-render-docx cannot silently" \
+                 "downgrade transitive graph-compose-core / render-pdf."
             exit 1
           fi
 

@@ -41,6 +41,7 @@ class VectorEmojiTest {
 
         assertThat(rich.runs()).hasSize(1);
         assertThat(rich.runs().get(0)).isInstanceOf(InlineSvgRun.class);
+        assertThat(((InlineSvgRun) rich.runs().get(0)).icon().text()).isEqualTo("\uD83D\uDE80");
     }
 
     @Test

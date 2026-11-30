@@ -25,8 +25,8 @@ import java.util.Properties;
 import java.util.concurrent.Callable;
 
 /**
- * Command-line front end: render a Markdown file (or stdin) to a themed PDF. A thin
- * wrapper over {@link MarkdownComposer} — all rendering is the library; this class only
+ * Command-line front end: render a Markdown file (or stdin) to a themed PDF or DOCX (beta).
+ * A thin wrapper over {@link MarkdownComposer} — all rendering is the library; this class only
  * parses arguments, wires the chosen theme / resolvers, and writes the output.
  */
 @Command(
@@ -34,17 +34,33 @@ import java.util.concurrent.Callable;
         mixinStandardHelpOptions = true,
         versionProvider = MarkdownCli.ModuleVersionProvider.class,
         sortOptions = false,
-        description = "Render a Markdown file to a themed PDF (powered by graph-compose-markdown).")
+        description = "Render a Markdown file to a themed PDF or DOCX (beta) (powered by graph-compose-markdown).")
 public final class MarkdownCli implements Callable<Integer> {
+
+    private enum OutputFormat {
+        PDF(".pdf"),
+        DOCX(".docx");
+
+        final String extension;
+
+        OutputFormat(String extension) {
+            this.extension = extension;
+        }
+    }
 
     @Parameters(index = "0", paramLabel = "INPUT",
             description = "Markdown file to render, or '-' to read from standard input.")
     private String input;
 
     @Option(names = {"-o", "--output"}, paramLabel = "FILE",
-            description = "Output PDF path, or '-' to write the PDF to standard output. "
-                    + "Default: the input name with a .pdf extension (out.pdf for stdin).")
+            description = "Output file path, or '-' to write to standard output. "
+                    + "Default: the input name with a .pdf (or .docx) extension (out.pdf / out.docx for stdin).")
     private Path output;
+
+    @Option(names = {"-f", "--format"}, paramLabel = "FORMAT",
+            description = "Output format: pdf (default) or docx (beta). "
+                    + "If omitted, inferred from the output file extension (.docx -> docx, otherwise pdf).")
+    private String format;
 
     @Option(names = {"-t", "--theme"}, paramLabel = "NAME", defaultValue = "light",
             description = "Theme: light, dark, github-light, github-dark, academic, minimal, business. Default: light.")
@@ -82,6 +98,12 @@ public final class MarkdownCli implements Callable<Integer> {
             return 2;
         }
 
+        OutputFormat outputFormat = resolveFormat(format, output);
+        if (outputFormat == null) {
+            System.err.println("error: unknown format '" + format + "'. Valid: pdf, docx (beta).");
+            return 2;
+        }
+
         String markdown;
         try {
             markdown = stdin
@@ -112,27 +134,38 @@ public final class MarkdownCli implements Callable<Integer> {
 
         MarkdownComposer composer = MarkdownComposer.builder().theme(theme).strictMode(strict).build();
 
-        // The status line always goes to stderr, so stdout can carry the raw PDF bytes for piping.
+        // The status line always goes to stderr, so stdout can carry the raw document bytes for piping.
+        String formatNote = outputFormat == OutputFormat.DOCX ? " [docx beta]" : "";
         if (toStdout) {
             try {
-                composer.render(markdown).writePdf(System.out);
+                MarkdownComposer.Rendered rendered = composer.render(markdown);
+                if (outputFormat == OutputFormat.DOCX) {
+                    rendered.writeDocx(System.out);
+                } else {
+                    rendered.writePdf(System.out);
+                }
                 System.out.flush();
             } catch (Exception e) {
                 System.err.println("error: failed to render: "
                         + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                 return 1;
             }
-            System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> <stdout>");
+            System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> <stdout>" + formatNote);
             return 0;
         }
 
-        Path out = output != null ? output : defaultOutput(stdin, inputPath);
+        Path out = output != null ? output : defaultOutput(stdin, inputPath, outputFormat);
         Path parent = out.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
         try {
-            composer.render(markdown).writePdf(out);
+            MarkdownComposer.Rendered rendered = composer.render(markdown);
+            if (outputFormat == OutputFormat.DOCX) {
+                rendered.writeDocx(out);
+            } else {
+                rendered.writePdf(out);
+            }
         } catch (Exception e) {
             System.err.println("error: failed to render: "
                     + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
@@ -140,19 +173,45 @@ public final class MarkdownCli implements Callable<Integer> {
         }
 
         System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> " + out
-                + " (" + Files.size(out) + " bytes)");
+                + " (" + Files.size(out) + " bytes)" + formatNote);
         return 0;
     }
 
-    private static Path defaultOutput(boolean stdin, Path inputPath) {
+    private static OutputFormat resolveFormat(String explicitFormat, Path outputPath) {
+        if (explicitFormat != null) {
+            switch (explicitFormat.toLowerCase(Locale.ROOT)) {
+                case "pdf":
+                    return OutputFormat.PDF;
+                case "docx":
+                    return OutputFormat.DOCX;
+                default:
+                    return null;
+            }
+        }
+        if (outputPath != null && !"-".equals(outputPath.toString())) {
+            Path fileName = outputPath.getFileName();
+            if (fileName != null) {
+                String lower = fileName.toString().toLowerCase(Locale.ROOT);
+                // Require a non-empty stem before ".docx" so a bare dotfile like "-o .docx"
+                // is not treated as a DOCX extension (matches defaultOutput's `dot > 0` rule).
+                if (lower.length() > ".docx".length() && lower.endsWith(".docx")) {
+                    return OutputFormat.DOCX;
+                }
+            }
+        }
+        return OutputFormat.PDF;
+    }
+
+    private static Path defaultOutput(boolean stdin, Path inputPath, OutputFormat outputFormat) {
+        String ext = outputFormat.extension;
         if (stdin) {
-            return Path.of("out.pdf");
+            return Path.of("out" + ext);
         }
         String name = inputPath.getFileName().toString();
         int dot = name.lastIndexOf('.');
         String stem = dot > 0 ? name.substring(0, dot) : name;
         Path parent = inputPath.toAbsolutePath().getParent();
-        return parent != null ? parent.resolve(stem + ".pdf") : Path.of(stem + ".pdf");
+        return parent != null ? parent.resolve(stem + ext) : Path.of(stem + ext);
     }
 
     private static MarkdownTheme resolveTheme(String name) {
