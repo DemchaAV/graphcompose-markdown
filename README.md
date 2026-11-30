@@ -122,8 +122,8 @@ composer.renderFile(Path.of("docs/guide.md")).writePdf(Path.of("guide.pdf"));
 
 ## Usage at a glance
 
-One composer, four ways in, three ways out. A composer is immutable and thread-safe —
-build it once and reuse it.
+One composer, four ways in, three output formats (PDF, PNG page images, and DOCX beta).
+A composer is immutable and thread-safe — build it once and reuse it.
 
 | Take this in | Call | Notes |
 |---|---|---|
@@ -149,7 +149,7 @@ composer.renderFile(Path.of("doc.md")).writeDocx(Path.of("doc.docx"));   // file
 byte[] bytes = composer.render("# Hello").toPdfBytes();                   // string → bytes
 ```
 
-> **DOCX output is in beta.** To keep PDF-only installs lean (no Apache POI), the DOCX backend is an optional dependency — add `io.github.demchaav:graph-compose-render-docx:2.5.3` when using `writeDocx` / `toDocxBytes`. The standalone CLI fat-jar bundles it out of the box.
+> **DOCX output is in beta.** To keep PDF-only installs lean (no Apache POI), the DOCX backend is an optional dependency — add `io.github.demchaav:graph-compose-render-docx` (matching your GraphCompose engine version) when using `writeDocx` / `toDocxBytes`. The standalone CLI fat-jar bundles it out of the box.
 
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
@@ -171,7 +171,7 @@ verbatim; off by default, matching GitHub).
 
 ## Command-line (CLI)
 
-A standalone `cli/` module renders Markdown to PDF from the shell — no Java code
+A standalone `cli/` module renders Markdown to PDF or DOCX (beta) from the shell — no Java code
 required. Build the executable fat-jar (it bundles every dependency):
 
 ```bash
@@ -297,7 +297,7 @@ MarkdownDocument  (sealed MarkdownNode tree: HeadingNode, ParagraphNode, ListNod
 GraphCompose document model  (sections, paragraphs, RichText, tables, panels)
    │  GraphCompose engine
    ▼
-Layout + pagination → PDF
+Layout + pagination → PDF / DOCX (beta)
 ```
 
 The semantic model is the stable hand-off point: the parser is swappable, renderers

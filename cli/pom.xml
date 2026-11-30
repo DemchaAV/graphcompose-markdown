@@ -16,6 +16,7 @@
 
             java -jar cli/target/graph-compose-markdown-cli.jar README.md -o README.pdf
             java -jar cli/target/graph-compose-markdown-cli.jar doc.md -t github-dark
+            java -jar cli/target/graph-compose-markdown-cli.jar doc.md -o doc.docx
     -->
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-markdown-cli</artifactId>
@@ -23,7 +24,7 @@
     <packaging>jar</packaging>
 
     <name>graph-compose-markdown CLI</name>
-    <description>Command-line Markdown to PDF renderer built on graph-compose-markdown.</description>
+    <description>Command-line Markdown to PDF and DOCX (beta) renderer built on graph-compose-markdown.</description>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
@@ -31,7 +32,11 @@
         <gcmd.version>0.4.1-SNAPSHOT</gcmd.version>
         <graphcompose.version>2.5.3</graphcompose.version>
         <picocli.version>4.7.6</picocli.version>
-        <junit.bom.version>6.1.1</junit.bom.version>
+        <!-- Keep in lockstep with GraphCompose's SLF4J (2.0.20) and POI's log4j-api (2.24.3)
+             so Maven nearest-definition mediation never downgrades transitive logging APIs. -->
+        <slf4j.version>2.0.20</slf4j.version>
+        <log4j.version>2.24.3</log4j.version>
+        <junit.bom.version>6.1.2</junit.bom.version>
         <assertj.version>3.27.7</assertj.version>
         <surefire.plugin.version>3.5.6</surefire.plugin.version>
         <!-- The CLI is never published as a Maven artifact. -->
@@ -41,6 +46,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>org.slf4j</groupId>
+                <artifactId>slf4j-api</artifactId>
+                <version>${slf4j.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.junit</groupId>
                 <artifactId>junit-bom</artifactId>
@@ -79,7 +89,7 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-nop</artifactId>
-            <version>2.0.18</version>
+            <version>${slf4j.version}</version>
             <scope>runtime</scope>
         </dependency>
         <!-- Bridge Apache POI's Log4j2 API to slf4j-nop so DOCX export does not print
@@ -87,7 +97,7 @@
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-to-slf4j</artifactId>
-            <version>2.24.3</version>
+            <version>${log4j.version}</version>
             <scope>runtime</scope>
         </dependency>
 
@@ -149,8 +159,12 @@
                                 <transformer
                                         implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>io.github.demchaav.markdown.cli.MarkdownCli</mainClass>
+                                    <!-- Preserve Multi-Release JAR support for shaded log4j-api / xmlbeans on JDK 17+. -->
+                                    <manifestEntries>
+                                        <Multi-Release>true</Multi-Release>
+                                    </manifestEntries>
                                 </transformer>
-                                <!-- Merge META-INF/services so flexmark/pdfbox service lookups survive shading. -->
+                                <!-- Merge META-INF/services so flexmark/pdfbox/graph-compose/log4j service lookups survive shading. -->
                                 <transformer
                                         implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             </transformers>
@@ -161,7 +175,9 @@
                                         <exclude>META-INF/*.SF</exclude>
                                         <exclude>META-INF/*.DSA</exclude>
                                         <exclude>META-INF/*.RSA</exclude>
-                                        <exclude>module-info.class</exclude>
+                                        <!-- Strip both root and META-INF/versions/*/module-info.class so a third-party
+                                             descriptor (e.g. org.jetbrains.annotations) cannot hijack the shaded fat-jar. -->
+                                        <exclude>**/module-info.class</exclude>
                                     </excludes>
                                 </filter>
                             </filters>

@@ -3,37 +3,60 @@ package io.github.demchaav.markdown.cli;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Drives the CLI in-process through {@link MarkdownCli#newCommandLine()} — the same wiring
- * {@code main} uses — and asserts the exit-code contract and that errors degrade to a clean
- * {@code error: …} message rather than a raw stack trace.
+ * {@code main} uses — and asserts the exit-code contract, PDF/DOCX format resolution,
+ * stdout/stderr isolation, and clean error degradation.
  */
 class MarkdownCliTest {
 
     @TempDir
     Path tmp;
 
-    private record CliResult(int exitCode, String err) {
+    private record CliResult(int exitCode, byte[] outBytes, String err) {
+        String outText() {
+            return new String(outBytes, StandardCharsets.UTF_8);
+        }
     }
 
-    /** Runs the CLI, capturing whatever it writes to {@code System.err}. */
+    /** Runs the CLI, capturing both {@code System.out} and {@code System.err}. */
     private CliResult run(String... args) {
+        return runWithStdin(null, args);
+    }
+
+    /** Runs the CLI with optional UTF-8 stdin content, capturing both {@code System.out} and {@code System.err}. */
+    private CliResult runWithStdin(String stdinContent, String... args) {
+        InputStream originalIn = System.in;
+        PrintStream originalOut = System.out;
         PrintStream originalErr = System.err;
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(buffer, true, StandardCharsets.UTF_8));
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        if (stdinContent != null) {
+            System.setIn(new ByteArrayInputStream(stdinContent.getBytes(StandardCharsets.UTF_8)));
+        }
+        System.setOut(new PrintStream(outBuf, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(errBuf, true, StandardCharsets.UTF_8));
         try {
             int code = MarkdownCli.newCommandLine().execute(args);
-            return new CliResult(code, buffer.toString(StandardCharsets.UTF_8));
+            return new CliResult(code, outBuf.toByteArray(), errBuf.toString(StandardCharsets.UTF_8));
         } finally {
+            System.setIn(originalIn);
+            System.setOut(originalOut);
             System.setErr(originalErr);
         }
     }
@@ -44,6 +67,25 @@ class MarkdownCliTest {
         return file;
     }
 
+    private static void assertValidPdf(byte[] bytes) {
+        assertThat(bytes.length).isGreaterThan(100);
+        assertThat(new String(bytes, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+    }
+
+    private static void assertValidDocxZip(byte[] bytes) throws IOException {
+        assertThat(bytes.length).isGreaterThan(1000);
+        assertThat(bytes[0]).isEqualTo((byte) 'P');
+        assertThat(bytes[1]).isEqualTo((byte) 'K');
+        List<String> entries = new ArrayList<>();
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                entries.add(entry.getName());
+            }
+        }
+        assertThat(entries).contains("word/document.xml");
+    }
+
     @Test
     void rendersMarkdownToPdf() throws IOException {
         Path input = writeMarkdown("in.md", "# Hello\n\nWorld with a [link](https://example.com).\n");
@@ -52,9 +94,10 @@ class MarkdownCliTest {
         CliResult result = run(input.toString(), "-o", output.toString());
 
         assertThat(result.exitCode()).isZero();
+        assertThat(result.outBytes()).isEmpty();
+        assertThat(result.err()).doesNotContain("[docx beta]");
         assertThat(Files.exists(output)).isTrue();
-        byte[] head = Files.readAllBytes(output);
-        assertThat(new String(head, 0, Math.min(5, head.length), StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        assertValidPdf(Files.readAllBytes(output));
     }
 
     @Test
@@ -62,6 +105,7 @@ class MarkdownCliTest {
         CliResult result = run("definitely-does-not-exist.md");
 
         assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.outBytes()).isEmpty();
         assertThat(result.err()).contains("input file not found");
     }
 
@@ -72,25 +116,16 @@ class MarkdownCliTest {
         CliResult result = run(input.toString(), "-t", "no-such-theme");
 
         assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.outBytes()).isEmpty();
         assertThat(result.err()).contains("unknown theme");
     }
 
     @Test
     void versionFlagPrintsTheModuleVersion() {
-        // --version prints to stdout; capture it and assert it carries a real version number
-        // rather than a stale hard-coded literal (the string used to drift from the pom).
-        PrintStream originalOut = System.out;
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        System.setOut(new PrintStream(stdout, true, StandardCharsets.UTF_8));
-        int exitCode;
-        try {
-            exitCode = MarkdownCli.newCommandLine().execute("--version");
-        } finally {
-            System.setOut(originalOut);
-        }
+        CliResult result = run("--version");
 
-        assertThat(exitCode).isZero();
-        String out = stdout.toString(StandardCharsets.UTF_8);
+        assertThat(result.exitCode()).isZero();
+        String out = result.outText();
         assertThat(out).contains("graph-compose-markdown CLI");
         // A concrete version (filtered from the module <version>), never the literal placeholder.
         assertThat(out).containsPattern("CLI \\d+\\.\\d+");
@@ -107,6 +142,7 @@ class MarkdownCliTest {
         CliResult result = run(input.toString());
 
         assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.outBytes()).isEmpty();
         assertThat(result.err()).contains("as UTF-8");
         assertThat(result.err()).doesNotContain("\tat "); // no stack frame leaked
     }
@@ -123,6 +159,7 @@ class MarkdownCliTest {
         CliResult result = run(input.toString(), "-o", output.toString());
 
         assertThat(result.exitCode()).isNotZero();
+        assertThat(result.outBytes()).isEmpty();
         assertThat(result.err()).startsWith("error:");
         assertThat(result.err()).doesNotContain("\tat "); // no stack frame leaked
     }
@@ -130,20 +167,12 @@ class MarkdownCliTest {
     @Test
     void dashOutputWritesThePdfToStdout() throws IOException {
         Path input = writeMarkdown("in.md", "# Hi\n\nWorld\n");
-        PrintStream originalOut = System.out;
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        System.setOut(new PrintStream(stdout, true, StandardCharsets.UTF_8));
-        int exitCode;
-        try {
-            exitCode = MarkdownCli.newCommandLine().execute(input.toString(), "-o", "-");
-        } finally {
-            System.setOut(originalOut);
-        }
 
-        assertThat(exitCode).isZero();
-        byte[] pdf = stdout.toByteArray();
-        assertThat(pdf.length).isGreaterThan(100);
-        assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        CliResult result = run(input.toString(), "-o", "-");
+
+        assertThat(result.exitCode()).isZero();
+        assertValidPdf(result.outBytes());
+        assertThat(result.err()).contains("-> <stdout>").doesNotContain("[docx beta]");
     }
 
     @Test
@@ -154,12 +183,10 @@ class MarkdownCliTest {
         CliResult result = run(input.toString(), "-o", output.toString());
 
         assertThat(result.exitCode()).isZero();
-        assertThat(result.err()).contains("[docx beta]");
+        assertThat(result.outBytes()).isEmpty();
+        assertThat(result.err()).contains("[docx beta]").doesNotContain("Log4j API could not find");
         assertThat(Files.exists(output)).isTrue();
-        byte[] bytes = Files.readAllBytes(output);
-        assertThat(bytes.length).isGreaterThan(1000);
-        assertThat(bytes[0]).isEqualTo((byte) 'P');
-        assertThat(bytes[1]).isEqualTo((byte) 'K');
+        assertValidDocxZip(Files.readAllBytes(output));
     }
 
     @Test
@@ -170,30 +197,94 @@ class MarkdownCliTest {
 
         Path expected = tmp.resolve("notes.docx");
         assertThat(result.exitCode()).isZero();
+        assertThat(result.outBytes()).isEmpty();
+        assertThat(result.err()).contains("[docx beta]").doesNotContain("Log4j API could not find");
         assertThat(Files.exists(expected)).isTrue();
-        byte[] bytes = Files.readAllBytes(expected);
-        assertThat(bytes[0]).isEqualTo((byte) 'P');
-        assertThat(bytes[1]).isEqualTo((byte) 'K');
+        assertValidDocxZip(Files.readAllBytes(expected));
+    }
+
+    @Test
+    void explicitFormatOverridesOutputExtensionPrecedence() throws IOException {
+        Path input = writeMarkdown("in.md", "# Precedence\n\nBody.\n");
+
+        // Explicit -f pdf wins over .docx output extension.
+        Path pdfWithDocxName = tmp.resolve("forced-pdf.docx");
+        CliResult pdfRes = run(input.toString(), "-f", "pdf", "-o", pdfWithDocxName.toString());
+        assertThat(pdfRes.exitCode()).isZero();
+        assertThat(pdfRes.err()).doesNotContain("[docx beta]");
+        assertValidPdf(Files.readAllBytes(pdfWithDocxName));
+
+        // Explicit -f docx wins over .pdf output extension.
+        Path docxWithPdfName = tmp.resolve("forced-docx.pdf");
+        CliResult docxRes = run(input.toString(), "-f", "docx", "-o", docxWithPdfName.toString());
+        assertThat(docxRes.exitCode()).isZero();
+        assertThat(docxRes.err()).contains("[docx beta]");
+        assertValidDocxZip(Files.readAllBytes(docxWithPdfName));
+    }
+
+    @Test
+    void formatAndExtensionMatchingAreCaseInsensitiveAndIgnoreBareDotfile() throws IOException {
+        Path input = writeMarkdown("case.md", "# Case\n\nBody.\n");
+
+        Path upperExt = tmp.resolve("OUT.DOCX");
+        CliResult upperExtRes = run(input.toString(), "-o", upperExt.toString());
+        assertThat(upperExtRes.exitCode()).isZero();
+        assertThat(upperExtRes.err()).contains("[docx beta]");
+        assertValidDocxZip(Files.readAllBytes(upperExt));
+
+        Path upperFlagOut = tmp.resolve("long-flag.docx");
+        CliResult upperFlagRes = run(input.toString(), "--format", "DOCX", "-o", upperFlagOut.toString());
+        assertThat(upperFlagRes.exitCode()).isZero();
+        assertValidDocxZip(Files.readAllBytes(upperFlagOut));
+
+        // A bare dotfile ".docx" has no stem and must not be inferred as DOCX.
+        Path dotfile = tmp.resolve(".docx");
+        CliResult dotRes = run(input.toString(), "-o", dotfile.toString());
+        assertThat(dotRes.exitCode()).isZero();
+        assertThat(dotRes.err()).doesNotContain("[docx beta]");
+        assertValidPdf(Files.readAllBytes(dotfile));
     }
 
     @Test
     void dashOutputWithDocxFormatWritesDocxToStdout() throws IOException {
         Path input = writeMarkdown("in.md", "# Pipe DOCX\n\nStreamed.\n");
-        PrintStream originalOut = System.out;
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        System.setOut(new PrintStream(stdout, true, StandardCharsets.UTF_8));
-        int exitCode;
-        try {
-            exitCode = MarkdownCli.newCommandLine().execute(input.toString(), "-f", "docx", "-o", "-");
-        } finally {
-            System.setOut(originalOut);
-        }
 
-        assertThat(exitCode).isZero();
-        byte[] docx = stdout.toByteArray();
-        assertThat(docx.length).isGreaterThan(1000);
-        assertThat(docx[0]).isEqualTo((byte) 'P');
-        assertThat(docx[1]).isEqualTo((byte) 'K');
+        CliResult result = run(input.toString(), "-f", "docx", "-o", "-");
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err()).contains("-> <stdout> [docx beta]").doesNotContain("Log4j API could not find");
+        assertValidDocxZip(result.outBytes());
+    }
+
+    @Test
+    void stdinWithDocxFormatRendersToFileAndStdout() throws IOException {
+        Path outFile = tmp.resolve("stdin-out.docx");
+        CliResult fileRes = runWithStdin("# From stdin\n\nHello **DOCX**.\n", "-", "-f", "docx", "-o", outFile.toString());
+        assertThat(fileRes.exitCode()).isZero();
+        assertThat(fileRes.outBytes()).isEmpty();
+        assertThat(fileRes.err()).contains("<stdin>").contains("[docx beta]");
+        assertValidDocxZip(Files.readAllBytes(outFile));
+
+        CliResult pipeRes = runWithStdin("# Pipe stdin\n\nStreamed.\n", "-", "-f", "docx", "-o", "-");
+        assertThat(pipeRes.exitCode()).isZero();
+        assertThat(pipeRes.err()).contains("<stdin> -> <stdout> [docx beta]");
+        assertValidDocxZip(pipeRes.outBytes());
+    }
+
+    @Test
+    void monoJetbrainsAndStrictErrorHandlingWorkWithDocx() throws IOException {
+        Path codeMd = writeMarkdown("code.md", "# Code\n\n```java\nint x = 1;\n```\n");
+        Path codeOut = tmp.resolve("code.docx");
+        CliResult jbRes = run(codeMd.toString(), "--mono-jetbrains", "-o", codeOut.toString());
+        assertThat(jbRes.exitCode()).isZero();
+        assertValidDocxZip(Files.readAllBytes(codeOut));
+
+        Path rawHtml = writeMarkdown("raw.md", "<div>raw html</div>\n");
+        Path strictOut = tmp.resolve("strict.docx");
+        CliResult strictRes = run(rawHtml.toString(), "--strict", "-o", strictOut.toString());
+        assertThat(strictRes.exitCode()).isEqualTo(1);
+        assertThat(strictRes.outBytes()).isEmpty();
+        assertThat(strictRes.err()).startsWith("error: failed to render:").doesNotContain("\tat ");
     }
 
     @Test
@@ -203,6 +294,7 @@ class MarkdownCliTest {
         CliResult result = run(input.toString(), "-f", "html");
 
         assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.outBytes()).isEmpty();
         assertThat(result.err()).contains("unknown format");
     }
 }

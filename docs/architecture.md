@@ -20,7 +20,7 @@ MarkdownDocument                   a sealed MarkdownNode tree (the semantic mode
 GraphCompose document model        sections, paragraphs, RichText, tables, panels
    │  GraphCompose engine
    ▼
-Layout + pagination → PDF
+Layout + pagination → PDF / DOCX (beta)
 ```
 
 ## 1. Parsing (Flexmark)
@@ -45,7 +45,7 @@ keeps the rest of the library free of Flexmark types.
 public sealed interface MarkdownNode
         permits HeadingNode, ParagraphNode, ListNode, CodeBlockNode, QuoteNode,
                 ThematicBreakNode, ImageNode, TableNode, CustomBlockNode, AlertNode,
-                FrontMatterNode, FootnotesNode, UnsupportedBlockNode {
+                FrontMatterNode, FootnotesNode, TocNode, UnsupportedBlockNode {
 }
 ```
 

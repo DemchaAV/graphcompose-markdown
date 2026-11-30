@@ -190,8 +190,13 @@ public final class MarkdownCli implements Callable<Integer> {
         }
         if (outputPath != null && !"-".equals(outputPath.toString())) {
             Path fileName = outputPath.getFileName();
-            if (fileName != null && fileName.toString().toLowerCase(Locale.ROOT).endsWith(".docx")) {
-                return OutputFormat.DOCX;
+            if (fileName != null) {
+                String lower = fileName.toString().toLowerCase(Locale.ROOT);
+                // Require a non-empty stem before ".docx" so a bare dotfile like "-o .docx"
+                // is not treated as a DOCX extension (matches defaultOutput's `dot > 0` rule).
+                if (lower.length() > ".docx".length() && lower.endsWith(".docx")) {
+                    return OutputFormat.DOCX;
+                }
             }
         }
         return OutputFormat.PDF;

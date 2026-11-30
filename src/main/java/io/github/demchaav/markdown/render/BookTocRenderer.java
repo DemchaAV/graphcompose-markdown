@@ -74,7 +74,7 @@ public final class BookTocRenderer implements NodeRenderer<TocNode> {
                 .decoration(DocumentTextDecoration.DEFAULT)
                 .build();
         DocumentTextStyle titleStyle = DocumentTextStyle.builder()
-                .fontName(typo.headingFamily().resolve(true, false))
+                .fontName(typo.headingFamily().resolve(false, false))
                 .size(typo.headingSize(2))
                 .color(ctx.tokens().colors().heading())
                 .decoration(DocumentTextDecoration.BOLD)

@@ -19,14 +19,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
   help text and status output). Added `DocxExportExample` in `examples/`.
 
 ### Fixed
-- **Bold and italic styles now carry `DocumentTextDecoration` alongside the base-14 font variant.**
-  Previously `InlineRenderer`, `FrontMatterRenderer`, `AlertRenderer`, `BookTocRenderer`, and
-  `FootnotesRenderer` expressed bold/italic only via the PDF base-14 `FontName` (e.g.
-  `HELVETICA_BOLD`) with `DocumentTextDecoration.DEFAULT`. PDF rendered bold/italic from the
-  base-14 font, but semantic backends such as DOCX normalized the family name and dropped bold/italic
-  weight. Setting `BOLD` / `ITALIC` / `BOLD_ITALIC` on `DocumentTextDecoration` (when not
-  overridden by `STRIKETHROUGH`) preserves native `<w:b/>` and `<w:i/>` in Word while leaving PDF
-  output unchanged.
+- **Bold and italic styles now use the base font family + `DocumentTextDecoration` across all
+  renderers.** GraphCompose 2.5+ normalises base-14 face aliases (`HELVETICA_BOLD`,
+  `HELVETICA_OBLIQUE`, …) to the base family (logging a `WARN`) and selects bold/italic faces
+  from `DocumentTextDecoration` in both PDF and semantic backends (DOCX). Updated
+  `InlineRenderer`, `FrontMatterRenderer`, `AlertRenderer`, `ImageRenderer`, `BookTocRenderer`,
+  and `FootnotesRenderer` to pass the base family font with `DocumentTextDecoration.BOLD` /
+  `ITALIC` / `BOLD_ITALIC`, and preserved bold/italic/strikethrough on non-underlined links
+  (`ShapeTokens.underlineLinks = false`).
+- **PDF-only viewer preferences are no longer applied to DOCX exports.** `Rendered` now only
+  sets `DocumentViewerPreferences.openOutline()` on PDF/image sessions, avoiding a `DROPPED`
+  `"viewer preferences"` entry in `DocxExportReport`.
+- **Missing DOCX backend wraps `MissingBackendException` in `DocumentRenderingException`.**
+  `Rendered.toDocxBytes()`, `writeDocx(Path)`, and `writeDocx(OutputStream)` honour the
+  single-exception contract of `Rendered` (keeping `MissingBackendException` as cause) and
+  fail fast with `NullPointerException` on null paths/streams.
 
 ### Build
 - **GraphCompose engine bumped 2.1.1 → 2.5.3.** Picks up the mature semantic DOCX backend and
@@ -34,6 +41,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   plus GraphCompose 2.4's copyable vector emoji (`EmojiLibrary` tags `SvgIcon.text()` with the
   Unicode emoji sequence so `:rocket:` copies as `🚀` via PDF `/ActualText` and carries `descr="🚀"`
   alt text in DOCX).
+- **CI `version-lockstep` now guards `<graphcompose.version>`** across the root, `cli/`, and
+  `examples/` POMs, and `cli/pom.xml` sets `Multi-Release: true`, strips `**/module-info.class`,
+  and aligns `slf4j-nop` to `2.0.20`.
 
 ## v0.4.0 — 2026-08-05
 
@@ -518,7 +528,8 @@ are grouped by area.
   theme-composition tests; and `EngineRobustnessTest` (code-fence `:::`,
   unsupported-content handling, strict mode, theme immutability).
 
-[Unreleased]: https://github.com/DemchaAV/graphcompose-markdown/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/DemchaAV/graphcompose-markdown/compare/v0.4.0...HEAD
+[v0.4.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.4.0
 [v0.3.1]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.3.1
 [v0.3.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.3.0
 [v0.2.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.2.0

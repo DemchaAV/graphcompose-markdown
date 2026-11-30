@@ -280,7 +280,7 @@ public final class BuiltinRenderers {
             } else {
                 String alt = node.alt().isEmpty() ? node.source() : node.alt();
                 DocumentTextStyle muted = DocumentTextStyle.builder()
-                        .fontName(ctx.tokens().typography().bodyFamily().resolve(false, true))
+                        .fontName(ctx.tokens().typography().bodyFamily().resolve(false, false))
                         .size(ctx.tokens().typography().bodySize())
                         .color(ctx.tokens().colors().muted())
                         .decoration(DocumentTextDecoration.ITALIC)
@@ -325,7 +325,7 @@ public final class BuiltinRenderers {
 
             if (title != null) {
                 DocumentTextStyle titleStyle = DocumentTextStyle.builder()
-                        .fontName(typo.headingFamily().resolve(true, false))
+                        .fontName(typo.headingFamily().resolve(false, false))
                         .size(typo.headingSize(1) * 1.25)
                         .color(colors.heading())
                         .decoration(DocumentTextDecoration.BOLD)
@@ -334,7 +334,7 @@ public final class BuiltinRenderers {
             }
             if (subtitle != null) {
                 DocumentTextStyle subtitleStyle = DocumentTextStyle.builder()
-                        .fontName(typo.bodyFamily().resolve(false, true))
+                        .fontName(typo.bodyFamily().resolve(false, false))
                         .size(typo.bodySize() * 1.15)
                         .color(colors.muted())
                         .decoration(DocumentTextDecoration.ITALIC)
@@ -378,7 +378,7 @@ public final class BuiltinRenderers {
             DocumentColor accent = accentFor(node.type(), ctx.tokens().alertColors());
             DocumentColor background = accent.withOpacity(0.12);
             DocumentTextStyle titleStyle = DocumentTextStyle.builder()
-                    .fontName(ctx.tokens().typography().bodyFamily().resolve(true, false))
+                    .fontName(ctx.tokens().typography().bodyFamily().resolve(false, false))
                     .size(ctx.tokens().typography().bodySize())
                     .color(accent)
                     .decoration(DocumentTextDecoration.BOLD)

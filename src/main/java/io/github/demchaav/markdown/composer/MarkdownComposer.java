@@ -4,6 +4,7 @@ import com.demcha.compose.GraphCompose;
 import com.demcha.compose.document.api.Beta;
 import com.demcha.compose.document.api.DocumentSession;
 import com.demcha.compose.document.exceptions.DocumentRenderingException;
+import com.demcha.compose.document.exceptions.MissingBackendException;
 import com.demcha.compose.document.output.DocumentHeaderFooter;
 import com.demcha.compose.document.output.DocumentHeaderFooterZone;
 import com.demcha.compose.document.output.DocumentPageNumbering;
@@ -178,7 +179,7 @@ public final class MarkdownComposer {
     /**
      * Renders an already-parsed Flexmark document — for callers who already hold a
      * {@code com.vladsch.flexmark.util.ast.Document} (e.g. parsed with their own Flexmark
-     * parser and extensions) and want a PDF without a string round-trip.
+     * parser and extensions) and want a rendered document without a string round-trip.
      *
      * <p>The tree is mapped and rendered as-is. {@code :::} custom blocks are a text-level
      * pre-pass, so they are <em>not</em> extracted here — use {@link #render(String)} if you
@@ -319,7 +320,7 @@ public final class MarkdownComposer {
          */
         public byte[] toPdfBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, true);
                 return session.toPdfBytes();
             }
         }
@@ -332,7 +333,7 @@ public final class MarkdownComposer {
          */
         public void writePdf(Path path) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, true);
                 session.buildPdf(path);
             }
         }
@@ -345,7 +346,7 @@ public final class MarkdownComposer {
          */
         public void writePdf(OutputStream output) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, true);
                 session.writePdf(output);
             }
         }
@@ -354,7 +355,8 @@ public final class MarkdownComposer {
          * <strong>Beta:</strong> exports the rendered document to a Word (DOCX) byte array.
          *
          * <p>Requires the optional {@code io.github.demchaav:graph-compose-render-docx}
-         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}.
+         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}
+         * wrapping {@link MissingBackendException}.
          * DOCX output is in beta — layout fidelity and API details may evolve.</p>
          *
          * @return the DOCX bytes
@@ -363,8 +365,10 @@ public final class MarkdownComposer {
         @Beta
         public byte[] toDocxBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, false);
                 return session.toDocxBytes();
+            } catch (MissingBackendException e) {
+                throw new DocumentRenderingException(e.getMessage(), e);
             }
         }
 
@@ -372,17 +376,22 @@ public final class MarkdownComposer {
          * <strong>Beta:</strong> exports the rendered document to a Word (DOCX) file.
          *
          * <p>Requires the optional {@code io.github.demchaav:graph-compose-render-docx}
-         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}.
+         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}
+         * wrapping {@link MissingBackendException}.
          * DOCX output is in beta — layout fidelity and API details may evolve.</p>
          *
-         * @param path the output file
+         * @param path the output file; must not be {@code null}
+         * @throws NullPointerException       if {@code path} is {@code null}
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
         public void writeDocx(Path path) throws DocumentRenderingException {
+            Objects.requireNonNull(path, "path");
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, false);
                 session.buildDocx(path);
+            } catch (MissingBackendException e) {
+                throw new DocumentRenderingException(e.getMessage(), e);
             }
         }
 
@@ -390,17 +399,22 @@ public final class MarkdownComposer {
          * <strong>Beta:</strong> exports the rendered document to a Word (DOCX) output stream.
          *
          * <p>Requires the optional {@code io.github.demchaav:graph-compose-render-docx}
-         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}.
+         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}
+         * wrapping {@link MissingBackendException}.
          * DOCX output is in beta — layout fidelity and API details may evolve.</p>
          *
-         * @param output the output stream
+         * @param output the output stream; must not be {@code null}
+         * @throws NullPointerException       if {@code output} is {@code null}
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
         public void writeDocx(OutputStream output) throws DocumentRenderingException {
+            Objects.requireNonNull(output, "output");
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, false);
                 session.writeDocx(output);
+            } catch (MissingBackendException e) {
+                throw new DocumentRenderingException(e.getMessage(), e);
             }
         }
 
@@ -415,7 +429,7 @@ public final class MarkdownComposer {
          */
         public List<BufferedImage> toImages(int dpi) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, true);
                 return session.toImages(dpi);
             }
         }
@@ -432,7 +446,7 @@ public final class MarkdownComposer {
          */
         public BufferedImage toImage(int pageIndex, int dpi) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session);
+                populate(session, true);
                 return session.toImage(pageIndex, dpi);
             }
         }
@@ -463,15 +477,17 @@ public final class MarkdownComposer {
             return session;
         }
 
-        private void populate(DocumentSession session) {
+        private void populate(DocumentSession session, boolean applyPdfViewerPreferences) {
             MarkdownStyles styles = new MarkdownStyles(theme.tokens());
             RenderContext ctx = new RenderContext(theme, styles,
                     new InlineRenderer(theme.emojiResolver(), theme.imageResolver()), theme.imageResolver());
             // Plan heading slugs (and the TOC entry list) up front so a [TOC] above its headings
             // links to the same anchors the headings declare.
             ctx.planHeadings(document);
-            // Ask the viewer to open its bookmark panel — but only when there is an outline to show.
-            if (openOutline && ctx.hasBookmarkableHeading()) {
+            // Ask a PDF viewer to open its bookmark panel — only for PDF/fixed-layout outputs and
+            // only when there is an outline to show (DOCX ignores viewer preferences and reports
+            // them as DROPPED).
+            if (applyPdfViewerPreferences && openOutline && ctx.hasBookmarkableHeading()) {
                 session.viewerPreferences(DocumentViewerPreferences.openOutline());
             }
             session.pageFlow(flow -> flow.addSection("Body", body -> {
