@@ -20,7 +20,7 @@
     -->
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-markdown-cli</artifactId>
-    <version>0.4.1-SNAPSHOT</version>
+    <version>0.5.0</version>
     <packaging>jar</packaging>
 
     <name>graph-compose-markdown CLI</name>
@@ -29,7 +29,7 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <gcmd.version>0.4.1-SNAPSHOT</gcmd.version>
+        <gcmd.version>0.5.0</gcmd.version>
         <graphcompose.version>2.5.3</graphcompose.version>
         <picocli.version>4.7.6</picocli.version>
         <!-- Keep in lockstep with GraphCompose's SLF4J (2.0.20) and POI's log4j-api (2.24.3)

@@ -6,6 +6,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## v0.5.0 — 2026-11-30
+
+Minor release: migrates the underlying layout engine to **GraphCompose `2.5.3`**, adds **beta
+Word (DOCX) export** across the library, CLI, and examples, and brings GraphCompose 2.4's
+copyable vector emoji (`/ActualText` in PDF, `descr` alt text in DOCX).
+
 ### Added
 - **Beta DOCX output — `Rendered.toDocxBytes()`, `writeDocx(Path)`, `writeDocx(OutputStream)`.**
   Annotated with GraphCompose's `@Beta` (`com.demcha.compose.document.api.Beta`) and backed by
@@ -528,7 +534,8 @@ are grouped by area.
   theme-composition tests; and `EngineRobustnessTest` (code-fence `:::`,
   unsupported-content handling, strict mode, theme immutability).
 
-[Unreleased]: https://github.com/DemchaAV/graphcompose-markdown/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/DemchaAV/graphcompose-markdown/compare/v0.5.0...HEAD
+[v0.5.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.5.0
 [v0.4.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.4.0
 [v0.3.1]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.3.1
 [v0.3.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.3.0

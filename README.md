@@ -1,6 +1,6 @@
 # graphcompose-markdown
 
-**Turn Markdown into beautifully themed PDFs — parsed with [Flexmark](https://github.com/vsch/flexmark-java), laid out by the [GraphCompose](https://github.com/DemchaAV/GraphCompose) engine.**
+**Turn Markdown into beautifully themed PDFs (and Word DOCX, beta) — parsed with [Flexmark](https://github.com/vsch/flexmark-java), laid out by the [GraphCompose](https://github.com/DemchaAV/GraphCompose) engine.**
 
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-blue.svg)](https://adoptium.net/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -32,7 +32,7 @@ Markdown ──Flexmark──▶ Flexmark AST ──mapper──▶ Semantic mod
                                         types downstream)
 ```
 
-> Status: `0.4.0` released. The API may still change before `1.0.0`.
+> Status: `0.5.0` released. The API may still change before `1.0.0`.
 
 ## Showcase
 
@@ -74,21 +74,26 @@ blockquotes, footnotes, `:::` custom blocks and an embedded image — all on tho
 
 ## Install
 
-> Not yet on Maven Central (first release pending). Until then, build from source
-> (`./mvnw install`) and depend on the snapshot, or consume the repo via JitPack.
-
-Maven (once released):
+Available on **Maven Central**:
 
 ```xml
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-markdown</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
 Requires **Java 17+**. The GraphCompose engine (`io.github.demchaav:graph-compose`)
-comes in transitively.
+comes in transitively. To enable **DOCX (beta)** export, also add the optional backend:
+
+```xml
+<dependency>
+    <groupId>io.github.demchaav</groupId>
+    <artifactId>graph-compose-render-docx</artifactId>
+    <version>2.5.3</version>
+</dependency>
+```
 
 ## Quickstart
 
