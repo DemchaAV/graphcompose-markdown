@@ -77,7 +77,7 @@ public final class BookTocRenderer implements NodeRenderer<TocNode> {
                 .fontName(typo.headingFamily().resolve(true, false))
                 .size(typo.headingSize(2))
                 .color(ctx.tokens().colors().heading())
-                .decoration(DocumentTextDecoration.DEFAULT)
+                .decoration(DocumentTextDecoration.BOLD)
                 .build();
 
         host.addTableOfContents(toc -> {

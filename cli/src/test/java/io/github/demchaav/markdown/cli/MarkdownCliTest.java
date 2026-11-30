@@ -145,4 +145,64 @@ class MarkdownCliTest {
         assertThat(pdf.length).isGreaterThan(100);
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
     }
+
+    @Test
+    void rendersMarkdownToDocxWhenOutputEndsWithDocx() throws IOException {
+        Path input = writeMarkdown("in.md", "# Hello DOCX\n\nBody text with **bold**.\n");
+        Path output = tmp.resolve("out.docx");
+
+        CliResult result = run(input.toString(), "-o", output.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err()).contains("[docx beta]");
+        assertThat(Files.exists(output)).isTrue();
+        byte[] bytes = Files.readAllBytes(output);
+        assertThat(bytes.length).isGreaterThan(1000);
+        assertThat(bytes[0]).isEqualTo((byte) 'P');
+        assertThat(bytes[1]).isEqualTo((byte) 'K');
+    }
+
+    @Test
+    void explicitDocxFormatUsesDocxDefaultExtension() throws IOException {
+        Path input = writeMarkdown("notes.md", "# Notes\n\nParagraph.\n");
+
+        CliResult result = run(input.toString(), "-f", "docx");
+
+        Path expected = tmp.resolve("notes.docx");
+        assertThat(result.exitCode()).isZero();
+        assertThat(Files.exists(expected)).isTrue();
+        byte[] bytes = Files.readAllBytes(expected);
+        assertThat(bytes[0]).isEqualTo((byte) 'P');
+        assertThat(bytes[1]).isEqualTo((byte) 'K');
+    }
+
+    @Test
+    void dashOutputWithDocxFormatWritesDocxToStdout() throws IOException {
+        Path input = writeMarkdown("in.md", "# Pipe DOCX\n\nStreamed.\n");
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(stdout, true, StandardCharsets.UTF_8));
+        int exitCode;
+        try {
+            exitCode = MarkdownCli.newCommandLine().execute(input.toString(), "-f", "docx", "-o", "-");
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        assertThat(exitCode).isZero();
+        byte[] docx = stdout.toByteArray();
+        assertThat(docx.length).isGreaterThan(1000);
+        assertThat(docx[0]).isEqualTo((byte) 'P');
+        assertThat(docx[1]).isEqualTo((byte) 'K');
+    }
+
+    @Test
+    void unknownFormatExitsWithCodeTwo() throws IOException {
+        Path input = writeMarkdown("in.md", "# Title\n");
+
+        CliResult result = run(input.toString(), "-f", "html");
+
+        assertThat(result.exitCode()).isEqualTo(2);
+        assertThat(result.err()).contains("unknown format");
+    }
 }

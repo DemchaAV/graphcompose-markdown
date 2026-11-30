@@ -283,7 +283,7 @@ public final class BuiltinRenderers {
                         .fontName(ctx.tokens().typography().bodyFamily().resolve(false, true))
                         .size(ctx.tokens().typography().bodySize())
                         .color(ctx.tokens().colors().muted())
-                        .decoration(DocumentTextDecoration.DEFAULT)
+                        .decoration(DocumentTextDecoration.ITALIC)
                         .build();
                 host.addParagraph(p -> p.text("[" + alt + "]").textStyle(muted));
             }
@@ -328,7 +328,7 @@ public final class BuiltinRenderers {
                         .fontName(typo.headingFamily().resolve(true, false))
                         .size(typo.headingSize(1) * 1.25)
                         .color(colors.heading())
-                        .decoration(DocumentTextDecoration.DEFAULT)
+                        .decoration(DocumentTextDecoration.BOLD)
                         .build();
                 host.addParagraph(p -> p.text(title).textStyle(titleStyle));
             }
@@ -337,7 +337,7 @@ public final class BuiltinRenderers {
                         .fontName(typo.bodyFamily().resolve(false, true))
                         .size(typo.bodySize() * 1.15)
                         .color(colors.muted())
-                        .decoration(DocumentTextDecoration.DEFAULT)
+                        .decoration(DocumentTextDecoration.ITALIC)
                         .build();
                 host.addParagraph(p -> p.text(subtitle).textStyle(subtitleStyle)
                         .margin(new DocumentInsets(2, 0, 0, 0)));
@@ -381,7 +381,7 @@ public final class BuiltinRenderers {
                     .fontName(ctx.tokens().typography().bodyFamily().resolve(true, false))
                     .size(ctx.tokens().typography().bodySize())
                     .color(accent)
-                    .decoration(DocumentTextDecoration.DEFAULT)
+                    .decoration(DocumentTextDecoration.BOLD)
                     .build();
             double iconSize = ctx.tokens().typography().bodySize() * ICON_SIZE_FACTOR;
             host.addSection(panel -> {

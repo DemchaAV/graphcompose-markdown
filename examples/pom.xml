@@ -27,6 +27,7 @@
         <!-- Track the library version from one place (mirrors cli/pom.xml's gcmd.version)
              so the detached examples pom cannot drift behind the next snapshot bump. -->
         <gcmd.version>0.4.1-SNAPSHOT</gcmd.version>
+        <graphcompose.version>2.5.3</graphcompose.version>
         <!-- Examples are never published. -->
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
@@ -37,6 +38,12 @@
             <groupId>io.github.demchaav</groupId>
             <artifactId>graph-compose-markdown</artifactId>
             <version>${gcmd.version}</version>
+        </dependency>
+        <!-- Optional in the library; included here so the DOCX beta example can run. -->
+        <dependency>
+            <groupId>io.github.demchaav</groupId>
+            <artifactId>graph-compose-render-docx</artifactId>
+            <version>${graphcompose.version}</version>
         </dependency>
         <!-- Optional: only the rich-fonts example needs the bundled fonts. -->
         <dependency>

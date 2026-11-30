@@ -27,7 +27,7 @@ The same Markdown can be reskinned into completely different documents without
 touching its text.
 
 ```text
-Markdown ──Flexmark──▶ Flexmark AST ──mapper──▶ Semantic model ──theme + renderers──▶ GraphCompose model ──engine──▶ PDF
+Markdown ──Flexmark──▶ Flexmark AST ──mapper──▶ Semantic model ──theme + renderers──▶ GraphCompose model ──engine──▶ PDF / DOCX (beta)
                                        (no Flexmark           (MarkdownNode tree)                      (layout + pagination)
                                         types downstream)
 ```
@@ -132,20 +132,24 @@ build it once and reuse it.
 | A parsed Flexmark **`Document`** | `composer.render(Document)` | bring your own parser/extensions; `:::` blocks are *not* extracted on this path |
 | A hand-built **`MarkdownDocument`** | `composer.render(MarkdownDocument)` | the stable semantic-model hand-off point |
 
-Each returns a `Rendered`, with four ways out (all throw `DocumentRenderingException` on a render failure):
+Each returns a `Rendered`, with PDF, PNG, and **DOCX (beta)** outputs (all throw `DocumentRenderingException` on a render failure):
 
-| Get this out | Call |
-|---|---|
-| Write to a **file** | `rendered.writePdf(Path)` |
-| Stream to an **`OutputStream`** | `rendered.writePdf(OutputStream)` |
-| In-memory **`byte[]`** | `rendered.toPdfBytes()` |
-| **PNG page images** (thumbnails, previews) | `rendered.toImages(dpi)` / `toImage(pageIndex, dpi)` |
+| Get this out | Call | Notes |
+|---|---|---|
+| Write a **PDF file** | `rendered.writePdf(Path)` | |
+| Stream a **PDF** to an `OutputStream` | `rendered.writePdf(OutputStream)` | |
+| In-memory **PDF `byte[]`** | `rendered.toPdfBytes()` | |
+| **PNG page images** (thumbnails, previews) | `rendered.toImages(dpi)` / `toImage(pageIndex, dpi)` | |
+| **DOCX (Word) — Beta** | `rendered.writeDocx(Path)` / `writeDocx(OutputStream)` / `toDocxBytes()` | `@Beta`; requires optional `io.github.demchaav:graph-compose-render-docx` on the runtime classpath |
 
 ```java
 MarkdownComposer composer = MarkdownComposer.create(GitHubTheme.dark());
-composer.renderFile(Path.of("doc.md")).writePdf(Path.of("doc.pdf"));   // file → PDF
-byte[] bytes = composer.render("# Hello").toPdfBytes();                 // string → bytes
+composer.renderFile(Path.of("doc.md")).writePdf(Path.of("doc.pdf"));     // file → PDF
+composer.renderFile(Path.of("doc.md")).writeDocx(Path.of("doc.docx"));   // file → DOCX (beta)
+byte[] bytes = composer.render("# Hello").toPdfBytes();                   // string → bytes
 ```
+
+> **DOCX output is in beta.** To keep PDF-only installs lean (no Apache POI), the DOCX backend is an optional dependency — add `io.github.demchaav:graph-compose-render-docx:2.5.3` when using `writeDocx` / `toDocxBytes`. The standalone CLI fat-jar bundles it out of the box.
 
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
@@ -185,6 +189,9 @@ java -jar cli/target/graph-compose-markdown-cli.jar README.md
 java -jar cli/target/graph-compose-markdown-cli.jar docs/guide.md \
     -o build/guide.pdf -t github-dark -i docs/assets -e docs/emoji
 
+# export to Word DOCX (beta) — inferred from .docx extension, or pass -f docx
+java -jar cli/target/graph-compose-markdown-cli.jar docs/guide.md -o build/guide.docx
+
 # read from stdin
 cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pdf
 ```
@@ -192,7 +199,8 @@ cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pd
 | Option | Meaning |
 |---|---|
 | `INPUT` | Markdown file, or `-` for stdin |
-| `-o, --output FILE` | Output PDF, or `-` to write the PDF to stdout (default: input name with `.pdf`, or `out.pdf` for stdin) |
+| `-o, --output FILE` | Output file path, or `-` to write to stdout (default: input name with `.pdf`/`.docx`, or `out.pdf`/`out.docx` for stdin) |
+| `-f, --format FORMAT` | Output format: `pdf` (default) or `docx` (**beta**); if omitted, inferred from `.docx` output extension |
 | `-t, --theme NAME` | `light` (default), `dark`, `github-light`, `github-dark`, `academic`, `minimal`, `business` |
 | `-i, --images DIR` | Base dir for relative image paths (default: the input file's dir) |
 | `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline |

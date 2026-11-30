@@ -55,13 +55,14 @@ class GithubEmojiTest {
     @Test
     void withoutAResolverAKnownShortcodeRendersAsAVectorGlyph() throws Exception {
         // graph-compose-emoji is on the test classpath, so with no resolver a known shortcode
-        // becomes a vector colour glyph: the surrounding text survives, the literal :rocket:
-        // does not appear (it is drawn as vector art, not text).
+        // becomes a vector colour glyph. Since GraphCompose 2.4, EmojiLibrary tags the SvgIcon
+        // with its Unicode sequence and the PDF backend writes /ActualText, so copying text from
+        // the PDF yields the real Unicode emoji (🚀) rather than :rocket: or an empty gap.
         byte[] pdf = MarkdownComposer.create(DefaultMarkdownTheme.light())
                 .render("Launch :rocket: now").toPdfBytes();
 
         String text = extractText(pdf);
-        assertThat(text).contains("Launch").contains("now");
+        assertThat(text).contains("Launch").contains("\uD83D\uDE80").contains("now");
         assertThat(text).doesNotContain(":rocket:");
     }
 

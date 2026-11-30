@@ -100,6 +100,11 @@ The composer wires the theme's page geometry and any bundled fonts into a
 composer.render(md).toPdfBytes();
 composer.render(md).writePdf(Path.of("out.pdf"));
 composer.render(md).writePdf(outputStream);
+
+// Beta: semantic Word (DOCX) export (requires optional graph-compose-render-docx)
+composer.render(md).toDocxBytes();
+composer.render(md).writeDocx(Path.of("out.docx"));
+composer.render(md).writeDocx(outputStream);
 ```
 
 ## Unsupported content & strict mode

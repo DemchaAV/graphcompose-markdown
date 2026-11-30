@@ -6,6 +6,35 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Beta DOCX output — `Rendered.toDocxBytes()`, `writeDocx(Path)`, `writeDocx(OutputStream)`.**
+  Annotated with GraphCompose's `@Beta` (`com.demcha.compose.document.api.Beta`) and backed by
+  the GraphCompose 2.5.3 semantic DOCX backend (`io.github.demchaav:graph-compose-render-docx`).
+  Declared `<optional>true</optional>` in the library POM (mirroring `graph-compose-fonts` and
+  `graph-compose-emoji`) so PDF-only consumers never pull Apache POI; consumers wanting DOCX add
+  `graph-compose-render-docx` to their runtime classpath.
+- **CLI DOCX support (`-f, --format docx` / `.docx` output auto-detection).** The standalone
+  `cli/` fat-jar bundles `graph-compose-render-docx` (plus `log4j-to-slf4j` to keep stderr clean)
+  so `gcmd doc.md -o doc.docx` and `gcmd doc.md -f docx` work out of the box (marked beta in
+  help text and status output). Added `DocxExportExample` in `examples/`.
+
+### Fixed
+- **Bold and italic styles now carry `DocumentTextDecoration` alongside the base-14 font variant.**
+  Previously `InlineRenderer`, `FrontMatterRenderer`, `AlertRenderer`, `BookTocRenderer`, and
+  `FootnotesRenderer` expressed bold/italic only via the PDF base-14 `FontName` (e.g.
+  `HELVETICA_BOLD`) with `DocumentTextDecoration.DEFAULT`. PDF rendered bold/italic from the
+  base-14 font, but semantic backends such as DOCX normalized the family name and dropped bold/italic
+  weight. Setting `BOLD` / `ITALIC` / `BOLD_ITALIC` on `DocumentTextDecoration` (when not
+  overridden by `STRIKETHROUGH`) preserves native `<w:b/>` and `<w:i/>` in Word while leaving PDF
+  output unchanged.
+
+### Build
+- **GraphCompose engine bumped 2.1.1 → 2.5.3.** Picks up the mature semantic DOCX backend and
+  `@Beta` `DocumentSession.toDocxBytes()` / `writeDocx(OutputStream)` / `buildDocx(Path)` API,
+  plus GraphCompose 2.4's copyable vector emoji (`EmojiLibrary` tags `SvgIcon.text()` with the
+  Unicode emoji sequence so `:rocket:` copies as `🚀` via PDF `/ActualText` and carries `descr="🚀"`
+  alt text in DOCX).
+
 ## v0.4.0 — 2026-08-05
 
 Minor release: headings stop being stranded at the bottom of a page, and the PDF backend

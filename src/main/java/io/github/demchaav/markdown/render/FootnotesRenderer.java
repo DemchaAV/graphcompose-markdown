@@ -44,7 +44,7 @@ public final class FootnotesRenderer implements NodeRenderer<FootnotesNode> {
         DocumentTextStyle titleStyle = DocumentTextStyle.builder()
                 .fontName(ctx.tokens().typography().headingFamily().resolve(true, false))
                 .size(bodySize * 1.05).color(ctx.tokens().colors().heading())
-                .decoration(DocumentTextDecoration.DEFAULT).build();
+                .decoration(DocumentTextDecoration.BOLD).build();
         double gap = ctx.styles().blockSpacing();
 
         host.addSection(notes -> {

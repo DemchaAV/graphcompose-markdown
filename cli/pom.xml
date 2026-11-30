@@ -29,6 +29,7 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <gcmd.version>0.4.1-SNAPSHOT</gcmd.version>
+        <graphcompose.version>2.5.3</graphcompose.version>
         <picocli.version>4.7.6</picocli.version>
         <junit.bom.version>6.1.1</junit.bom.version>
         <assertj.version>3.27.7</assertj.version>
@@ -56,6 +57,12 @@
             <artifactId>graph-compose-markdown</artifactId>
             <version>${gcmd.version}</version>
         </dependency>
+        <!-- Optional in the library; bundled in the CLI fat-jar so `-f docx` / `-o out.docx` works out of the box. -->
+        <dependency>
+            <groupId>io.github.demchaav</groupId>
+            <artifactId>graph-compose-render-docx</artifactId>
+            <version>${graphcompose.version}</version>
+        </dependency>
         <!-- Needed only for the JetBrains Mono code-font option (graph-compose-fonts). -->
         <dependency>
             <groupId>io.github.demchaav</groupId>
@@ -73,6 +80,14 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-nop</artifactId>
             <version>2.0.18</version>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- Bridge Apache POI's Log4j2 API to slf4j-nop so DOCX export does not print
+             "Log4j API could not find a logging provider" to stderr. -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-to-slf4j</artifactId>
+            <version>2.24.3</version>
             <scope>runtime</scope>
         </dependency>
 

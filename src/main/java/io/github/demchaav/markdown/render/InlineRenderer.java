@@ -280,9 +280,7 @@ public final class InlineRenderer {
         }
 
         DocumentColor color = code ? base.codeColor() : base.color();
-        DocumentTextDecoration decoration = decor.strike()
-                ? DocumentTextDecoration.STRIKETHROUGH
-                : DocumentTextDecoration.DEFAULT;
+        DocumentTextDecoration decoration = textDecoration(decor);
         DocumentTextStyle style = DocumentTextStyle.builder()
                 .fontName(fontName)
                 .size(size)
@@ -301,6 +299,28 @@ public final class InlineRenderer {
         } else {
             rich.style(text, style);
         }
+    }
+
+    /**
+     * Picks the GraphCompose decoration for a non-link run. Strikethrough takes priority
+     * (the font variant still carries bold/italic in PDF); otherwise bold/italic are also
+     * expressed on the decoration so semantic backends such as DOCX emit native bold/italic
+     * run properties instead of losing weight when base-14 font names normalize to their family.
+     */
+    private static DocumentTextDecoration textDecoration(Decor decor) {
+        if (decor.strike()) {
+            return DocumentTextDecoration.STRIKETHROUGH;
+        }
+        if (decor.bold() && decor.italic()) {
+            return DocumentTextDecoration.BOLD_ITALIC;
+        }
+        if (decor.bold()) {
+            return DocumentTextDecoration.BOLD;
+        }
+        if (decor.italic()) {
+            return DocumentTextDecoration.ITALIC;
+        }
+        return DocumentTextDecoration.DEFAULT;
     }
 
     /**

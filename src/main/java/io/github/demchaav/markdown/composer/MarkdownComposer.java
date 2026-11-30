@@ -1,6 +1,7 @@
 package io.github.demchaav.markdown.composer;
 
 import com.demcha.compose.GraphCompose;
+import com.demcha.compose.document.api.Beta;
 import com.demcha.compose.document.api.DocumentSession;
 import com.demcha.compose.document.exceptions.DocumentRenderingException;
 import com.demcha.compose.document.output.DocumentHeaderFooter;
@@ -120,7 +121,7 @@ public final class MarkdownComposer {
      * Parses Markdown into a renderable document.
      *
      * @param markdown the Markdown source ({@code null} is treated as empty)
-     * @return a {@link Rendered} ready to write to PDF
+     * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      */
     public Rendered render(String markdown) {
         return toRendered(parse(markdown));
@@ -141,7 +142,7 @@ public final class MarkdownComposer {
      * {@link #renderFile(Path, ImageResolver)}.</p>
      *
      * @param file the Markdown file to read and render; must not be {@code null}
-     * @return a {@link Rendered} ready to write to PDF
+     * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      * @throws IOException          if the file cannot be read
      * @throws NullPointerException if {@code file} is {@code null}
      */
@@ -162,7 +163,7 @@ public final class MarkdownComposer {
      *
      * @param file          the Markdown file to read and render; must not be {@code null}
      * @param imageResolver the resolver for relative image sources; must not be {@code null}
-     * @return a {@link Rendered} ready to write to PDF
+     * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      * @throws IOException          if the file cannot be read
      * @throws NullPointerException if {@code file} or {@code imageResolver} is {@code null}
      */
@@ -184,7 +185,7 @@ public final class MarkdownComposer {
      * rely on them.</p>
      *
      * @param flexmarkDocument the Flexmark AST root
-     * @return a {@link Rendered} ready to write to PDF
+     * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      */
     public Rendered render(com.vladsch.flexmark.util.ast.Document flexmarkDocument) {
         Objects.requireNonNull(flexmarkDocument, "flexmarkDocument");
@@ -196,7 +197,7 @@ public final class MarkdownComposer {
      * transform the {@link MarkdownDocument} model yourself.
      *
      * @param document the semantic document
-     * @return a {@link Rendered} ready to write to PDF
+     * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      */
     public Rendered render(MarkdownDocument document) {
         return toRendered(Objects.requireNonNull(document, "document"));
@@ -290,8 +291,8 @@ public final class MarkdownComposer {
     }
 
     /**
-     * A parsed, themed document ready to be written to PDF. May be rendered to
-     * more than one sink; each call builds a fresh session.
+     * A parsed, themed document ready to be written to PDF, DOCX (beta), or page images.
+     * May be rendered to more than one sink; each call builds a fresh session.
      */
     public static final class Rendered {
 
@@ -346,6 +347,60 @@ public final class MarkdownComposer {
             try (DocumentSession session = newSession()) {
                 populate(session);
                 session.writePdf(output);
+            }
+        }
+
+        /**
+         * <strong>Beta:</strong> exports the rendered document to a Word (DOCX) byte array.
+         *
+         * <p>Requires the optional {@code io.github.demchaav:graph-compose-render-docx}
+         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}.
+         * DOCX output is in beta — layout fidelity and API details may evolve.</p>
+         *
+         * @return the DOCX bytes
+         * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
+         */
+        @Beta
+        public byte[] toDocxBytes() throws DocumentRenderingException {
+            try (DocumentSession session = newSession()) {
+                populate(session);
+                return session.toDocxBytes();
+            }
+        }
+
+        /**
+         * <strong>Beta:</strong> exports the rendered document to a Word (DOCX) file.
+         *
+         * <p>Requires the optional {@code io.github.demchaav:graph-compose-render-docx}
+         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}.
+         * DOCX output is in beta — layout fidelity and API details may evolve.</p>
+         *
+         * @param path the output file
+         * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
+         */
+        @Beta
+        public void writeDocx(Path path) throws DocumentRenderingException {
+            try (DocumentSession session = newSession()) {
+                populate(session);
+                session.buildDocx(path);
+            }
+        }
+
+        /**
+         * <strong>Beta:</strong> exports the rendered document to a Word (DOCX) output stream.
+         *
+         * <p>Requires the optional {@code io.github.demchaav:graph-compose-render-docx}
+         * artifact on the runtime classpath; if absent, throws {@link DocumentRenderingException}.
+         * DOCX output is in beta — layout fidelity and API details may evolve.</p>
+         *
+         * @param output the output stream
+         * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
+         */
+        @Beta
+        public void writeDocx(OutputStream output) throws DocumentRenderingException {
+            try (DocumentSession session = newSession()) {
+                populate(session);
+                session.writeDocx(output);
             }
         }
 
