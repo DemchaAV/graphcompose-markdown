@@ -6,6 +6,51 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## v0.5.0 — 2026-11-30
+
+Minor release: migrates the underlying layout engine to **GraphCompose `2.5.3`**, adds **beta
+Word (DOCX) export** across the library, CLI, and examples, and brings GraphCompose 2.4's
+copyable vector emoji (`/ActualText` in PDF, `descr` alt text in DOCX).
+
+### Added
+- **Beta DOCX output — `Rendered.toDocxBytes()`, `writeDocx(Path)`, `writeDocx(OutputStream)`.**
+  Annotated with GraphCompose's `@Beta` (`com.demcha.compose.document.api.Beta`) and backed by
+  the GraphCompose 2.5.3 semantic DOCX backend (`io.github.demchaav:graph-compose-render-docx`).
+  Declared `<optional>true</optional>` in the library POM (mirroring `graph-compose-fonts` and
+  `graph-compose-emoji`) so PDF-only consumers never pull Apache POI; consumers wanting DOCX add
+  `graph-compose-render-docx` to their runtime classpath.
+- **CLI DOCX support (`-f, --format docx` / `.docx` output auto-detection).** The standalone
+  `cli/` fat-jar bundles `graph-compose-render-docx` (plus `log4j-to-slf4j` to keep stderr clean)
+  so `gcmd doc.md -o doc.docx` and `gcmd doc.md -f docx` work out of the box (marked beta in
+  help text and status output). Added `DocxExportExample` in `examples/`.
+
+### Fixed
+- **Bold and italic styles now use the base font family + `DocumentTextDecoration` across all
+  renderers.** GraphCompose 2.5+ normalises base-14 face aliases (`HELVETICA_BOLD`,
+  `HELVETICA_OBLIQUE`, …) to the base family (logging a `WARN`) and selects bold/italic faces
+  from `DocumentTextDecoration` in both PDF and semantic backends (DOCX). Updated
+  `InlineRenderer`, `FrontMatterRenderer`, `AlertRenderer`, `ImageRenderer`, `BookTocRenderer`,
+  and `FootnotesRenderer` to pass the base family font with `DocumentTextDecoration.BOLD` /
+  `ITALIC` / `BOLD_ITALIC`, and preserved bold/italic/strikethrough on non-underlined links
+  (`ShapeTokens.underlineLinks = false`).
+- **PDF-only viewer preferences are no longer applied to DOCX exports.** `Rendered` now only
+  sets `DocumentViewerPreferences.openOutline()` on PDF/image sessions, avoiding a `DROPPED`
+  `"viewer preferences"` entry in `DocxExportReport`.
+- **Missing DOCX backend wraps `MissingBackendException` in `DocumentRenderingException`.**
+  `Rendered.toDocxBytes()`, `writeDocx(Path)`, and `writeDocx(OutputStream)` honour the
+  single-exception contract of `Rendered` (keeping `MissingBackendException` as cause) and
+  fail fast with `NullPointerException` on null paths/streams.
+
+### Build
+- **GraphCompose engine bumped 2.1.1 → 2.5.3.** Picks up the mature semantic DOCX backend and
+  `@Beta` `DocumentSession.toDocxBytes()` / `writeDocx(OutputStream)` / `buildDocx(Path)` API,
+  plus GraphCompose 2.4's copyable vector emoji (`EmojiLibrary` tags `SvgIcon.text()` with the
+  Unicode emoji sequence so `:rocket:` copies as `🚀` via PDF `/ActualText` and carries `descr="🚀"`
+  alt text in DOCX).
+- **CI `version-lockstep` now guards `<graphcompose.version>`** across the root, `cli/`, and
+  `examples/` POMs, and `cli/pom.xml` sets `Multi-Release: true`, strips `**/module-info.class`,
+  and aligns `slf4j-nop` to `2.0.20`.
+
 ## v0.4.0 — 2026-08-05
 
 Minor release: headings stop being stranded at the bottom of a page, and the PDF backend
@@ -489,7 +534,9 @@ are grouped by area.
   theme-composition tests; and `EngineRobustnessTest` (code-fence `:::`,
   unsupported-content handling, strict mode, theme immutability).
 
-[Unreleased]: https://github.com/DemchaAV/graphcompose-markdown/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/DemchaAV/graphcompose-markdown/compare/v0.5.0...HEAD
+[v0.5.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.5.0
+[v0.4.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.4.0
 [v0.3.1]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.3.1
 [v0.3.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.3.0
 [v0.2.0]: https://github.com/DemchaAV/graphcompose-markdown/releases/tag/v0.2.0

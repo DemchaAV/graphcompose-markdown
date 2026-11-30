@@ -11,7 +11,7 @@ From the repository root:
 ./mvnw -B -ntp -DskipTests install
 ```
 
-This installs `io.github.demchaav:graph-compose-markdown:0.4.0` into your
+This installs `io.github.demchaav:graph-compose-markdown:0.5.0` into your
 local Maven repository, which these examples depend on.
 
 ## 2. Run an example
@@ -33,6 +33,7 @@ From this `examples/` directory (use `../mvnw.cmd` on Windows):
 | `…examples.TocExample` | A `[TOC]` marker → auto-generated, clickable table of contents nested by heading level | `toc.pdf` |
 | `…examples.FooterExample` | A running footer with `Page N of M` page numbers (`FooterTokens.pageNumbers()`) | `footer.pdf` |
 | `…examples.PngExportExample` | Rasterize straight to PNG page images via `toImages(dpi)` — no PDF round-trip | `png-export-p*.png` |
+| `…examples.DocxExportExample` | **Beta:** export Markdown to an editable Word document via `writeDocx(Path)` | `docx-export.docx` |
 | `…examples.VectorEmojiExample` | `:shortcode:` emoji as crisp vector glyphs via the optional `graph-compose-emoji` artifact | `vector-emoji.pdf` |
 | `…examples.BookTocExample` | Book-style `[TOC]`: dot leaders + live page numbers via `BookTocRenderer` | `book-toc.pdf` |
 | `…examples.EmojiExample` | Emoji shortcodes → inline images via `ClasspathEmojiResolver` | `emoji.pdf` |

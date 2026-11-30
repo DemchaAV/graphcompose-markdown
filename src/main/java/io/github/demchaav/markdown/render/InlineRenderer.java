@@ -38,15 +38,17 @@ import java.util.Optional;
 /**
  * Flattens a tree of {@link InlineNode}s into a GraphCompose {@link RichText}.
  *
- * <p>Bold and italic are accumulated down the tree and applied via the font
- * variant; strikethrough uses the decoration enum, so the two compose freely.
- * Inline code switches to the code font and colour. Links are emitted via
- * {@link RichText#link(String, String)}; formatting inside a link degrades to
- * the link style. Emoji shortcodes resolve in order: an image from the theme's
- * {@link EmojiResolver} (the override seam), else a vector colour glyph from the
- * optional {@code graph-compose-emoji} artifact, else literal {@code :shortcode:}
- * text in the surrounding style. An
- * inline image ({@code ![alt](src)} amid other text) resolves through the theme's
+ * <p>Bold and italic are accumulated down the tree and expressed through
+ * {@link DocumentTextDecoration} on the base font family (GraphCompose 2.5+ resolves
+ * the concrete font face from the decoration in both PDF and DOCX). Because
+ * {@link DocumentTextDecoration} is a single enum, {@code UNDERLINE} takes precedence on
+ * underlined links and {@code STRIKETHROUGH} takes precedence on struck runs; when link
+ * underlining is turned off, links preserve bold, italic and strikethrough decorations.
+ * Inline code switches to the code font and colour. Emoji shortcodes resolve in order:
+ * an image from the theme's {@link EmojiResolver} (the override seam), else a vector
+ * colour glyph from the optional {@code graph-compose-emoji} artifact, else literal
+ * {@code :shortcode:} text in the surrounding style. An inline image
+ * ({@code ![alt](src)} amid other text) resolves through the theme's
  * {@link ImageResolver} to an inline image at line height (aspect ratio preserved),
  * falling back to its alt text when the source cannot be resolved.</p>
  */
@@ -246,13 +248,16 @@ public final class InlineRenderer {
         }
         FontFamily family = code ? base.codeFamily() : base.family();
         double size = code ? base.codeSize() : base.size();
-        FontName fontName = family.resolve(decor.bold(), decor.italic());
+        // Always pass the base family font and let DocumentTextDecoration select bold/italic:
+        // GraphCompose 2.5+ normalises base-14 face aliases (HELVETICA_BOLD, …) to the family
+        // and logs a WARN when a face alias is passed directly.
+        FontName fontName = family.resolve(false, false);
 
         if (decor.linkUrl() != null) {
             String url = decor.linkUrl();
             DocumentTextDecoration decoration = base.underlineLinks()
                     ? DocumentTextDecoration.UNDERLINE
-                    : DocumentTextDecoration.DEFAULT;
+                    : textDecoration(decor);
             DocumentTextStyle linkStyle = DocumentTextStyle.builder()
                     .fontName(fontName)
                     .size(size)
@@ -280,9 +285,7 @@ public final class InlineRenderer {
         }
 
         DocumentColor color = code ? base.codeColor() : base.color();
-        DocumentTextDecoration decoration = decor.strike()
-                ? DocumentTextDecoration.STRIKETHROUGH
-                : DocumentTextDecoration.DEFAULT;
+        DocumentTextDecoration decoration = textDecoration(decor);
         DocumentTextStyle style = DocumentTextStyle.builder()
                 .fontName(fontName)
                 .size(size)
@@ -301,6 +304,27 @@ public final class InlineRenderer {
         } else {
             rich.style(text, style);
         }
+    }
+
+    /**
+     * Picks the GraphCompose decoration for a run. Both PDF and semantic backends (such as DOCX)
+     * resolve bold/italic faces from {@link DocumentTextDecoration}; because the engine models it
+     * as a single enum, {@code STRIKETHROUGH} takes precedence over bold/italic when combined.
+     */
+    private static DocumentTextDecoration textDecoration(Decor decor) {
+        if (decor.strike()) {
+            return DocumentTextDecoration.STRIKETHROUGH;
+        }
+        if (decor.bold() && decor.italic()) {
+            return DocumentTextDecoration.BOLD_ITALIC;
+        }
+        if (decor.bold()) {
+            return DocumentTextDecoration.BOLD;
+        }
+        if (decor.italic()) {
+            return DocumentTextDecoration.ITALIC;
+        }
+        return DocumentTextDecoration.DEFAULT;
     }
 
     /**

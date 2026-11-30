@@ -1,5 +1,5 @@
 @echo off
-rem gcmd - Markdown -> PDF launcher (Windows). Resolves the fat-jar next to this script,
+rem gcmd - Markdown -> PDF / DOCX (beta) launcher (Windows). Resolves the fat-jar next to this script,
 rem so it works from any directory. Add this cli\ folder to PATH to call "gcmd" anywhere.
 setlocal
 set "JAR=%~dp0target\graph-compose-markdown-cli.jar"

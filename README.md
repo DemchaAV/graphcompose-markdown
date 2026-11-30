@@ -1,6 +1,6 @@
 # graphcompose-markdown
 
-**Turn Markdown into beautifully themed PDFs — parsed with [Flexmark](https://github.com/vsch/flexmark-java), laid out by the [GraphCompose](https://github.com/DemchaAV/GraphCompose) engine.**
+**Turn Markdown into beautifully themed PDFs (and Word DOCX, beta) — parsed with [Flexmark](https://github.com/vsch/flexmark-java), laid out by the [GraphCompose](https://github.com/DemchaAV/GraphCompose) engine.**
 
 [![Java 17+](https://img.shields.io/badge/Java-17%2B-blue.svg)](https://adoptium.net/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -27,12 +27,12 @@ The same Markdown can be reskinned into completely different documents without
 touching its text.
 
 ```text
-Markdown ──Flexmark──▶ Flexmark AST ──mapper──▶ Semantic model ──theme + renderers──▶ GraphCompose model ──engine──▶ PDF
+Markdown ──Flexmark──▶ Flexmark AST ──mapper──▶ Semantic model ──theme + renderers──▶ GraphCompose model ──engine──▶ PDF / DOCX (beta)
                                        (no Flexmark           (MarkdownNode tree)                      (layout + pagination)
                                         types downstream)
 ```
 
-> Status: `0.4.0` released. The API may still change before `1.0.0`.
+> Status: `0.5.0` released. The API may still change before `1.0.0`.
 
 ## Showcase
 
@@ -74,21 +74,26 @@ blockquotes, footnotes, `:::` custom blocks and an embedded image — all on tho
 
 ## Install
 
-> Not yet on Maven Central (first release pending). Until then, build from source
-> (`./mvnw install`) and depend on the snapshot, or consume the repo via JitPack.
-
-Maven (once released):
+Available on **Maven Central**:
 
 ```xml
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-markdown</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
 Requires **Java 17+**. The GraphCompose engine (`io.github.demchaav:graph-compose`)
-comes in transitively.
+comes in transitively. To enable **DOCX (beta)** export, also add the optional backend:
+
+```xml
+<dependency>
+    <groupId>io.github.demchaav</groupId>
+    <artifactId>graph-compose-render-docx</artifactId>
+    <version>2.5.3</version>
+</dependency>
+```
 
 ## Quickstart
 
@@ -122,8 +127,8 @@ composer.renderFile(Path.of("docs/guide.md")).writePdf(Path.of("guide.pdf"));
 
 ## Usage at a glance
 
-One composer, four ways in, three ways out. A composer is immutable and thread-safe —
-build it once and reuse it.
+One composer, four ways in, three output formats (PDF, PNG page images, and DOCX beta).
+A composer is immutable and thread-safe — build it once and reuse it.
 
 | Take this in | Call | Notes |
 |---|---|---|
@@ -132,20 +137,24 @@ build it once and reuse it.
 | A parsed Flexmark **`Document`** | `composer.render(Document)` | bring your own parser/extensions; `:::` blocks are *not* extracted on this path |
 | A hand-built **`MarkdownDocument`** | `composer.render(MarkdownDocument)` | the stable semantic-model hand-off point |
 
-Each returns a `Rendered`, with four ways out (all throw `DocumentRenderingException` on a render failure):
+Each returns a `Rendered`, with PDF, PNG, and **DOCX (beta)** outputs (all throw `DocumentRenderingException` on a render failure):
 
-| Get this out | Call |
-|---|---|
-| Write to a **file** | `rendered.writePdf(Path)` |
-| Stream to an **`OutputStream`** | `rendered.writePdf(OutputStream)` |
-| In-memory **`byte[]`** | `rendered.toPdfBytes()` |
-| **PNG page images** (thumbnails, previews) | `rendered.toImages(dpi)` / `toImage(pageIndex, dpi)` |
+| Get this out | Call | Notes |
+|---|---|---|
+| Write a **PDF file** | `rendered.writePdf(Path)` | |
+| Stream a **PDF** to an `OutputStream` | `rendered.writePdf(OutputStream)` | |
+| In-memory **PDF `byte[]`** | `rendered.toPdfBytes()` | |
+| **PNG page images** (thumbnails, previews) | `rendered.toImages(dpi)` / `toImage(pageIndex, dpi)` | |
+| **DOCX (Word) — Beta** | `rendered.writeDocx(Path)` / `writeDocx(OutputStream)` / `toDocxBytes()` | `@Beta`; requires optional `io.github.demchaav:graph-compose-render-docx` on the runtime classpath |
 
 ```java
 MarkdownComposer composer = MarkdownComposer.create(GitHubTheme.dark());
-composer.renderFile(Path.of("doc.md")).writePdf(Path.of("doc.pdf"));   // file → PDF
-byte[] bytes = composer.render("# Hello").toPdfBytes();                 // string → bytes
+composer.renderFile(Path.of("doc.md")).writePdf(Path.of("doc.pdf"));     // file → PDF
+composer.renderFile(Path.of("doc.md")).writeDocx(Path.of("doc.docx"));   // file → DOCX (beta)
+byte[] bytes = composer.render("# Hello").toPdfBytes();                   // string → bytes
 ```
+
+> **DOCX output is in beta.** To keep PDF-only installs lean (no Apache POI), the DOCX backend is an optional dependency — add `io.github.demchaav:graph-compose-render-docx` (matching your GraphCompose engine version) when using `writeDocx` / `toDocxBytes`. The standalone CLI fat-jar bundles it out of the box.
 
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
@@ -167,7 +176,7 @@ verbatim; off by default, matching GitHub).
 
 ## Command-line (CLI)
 
-A standalone `cli/` module renders Markdown to PDF from the shell — no Java code
+A standalone `cli/` module renders Markdown to PDF or DOCX (beta) from the shell — no Java code
 required. Build the executable fat-jar (it bundles every dependency):
 
 ```bash
@@ -185,6 +194,9 @@ java -jar cli/target/graph-compose-markdown-cli.jar README.md
 java -jar cli/target/graph-compose-markdown-cli.jar docs/guide.md \
     -o build/guide.pdf -t github-dark -i docs/assets -e docs/emoji
 
+# export to Word DOCX (beta) — inferred from .docx extension, or pass -f docx
+java -jar cli/target/graph-compose-markdown-cli.jar docs/guide.md -o build/guide.docx
+
 # read from stdin
 cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pdf
 ```
@@ -192,7 +204,8 @@ cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pd
 | Option | Meaning |
 |---|---|
 | `INPUT` | Markdown file, or `-` for stdin |
-| `-o, --output FILE` | Output PDF, or `-` to write the PDF to stdout (default: input name with `.pdf`, or `out.pdf` for stdin) |
+| `-o, --output FILE` | Output file path, or `-` to write to stdout (default: input name with `.pdf`/`.docx`, or `out.pdf`/`out.docx` for stdin) |
+| `-f, --format FORMAT` | Output format: `pdf` (default) or `docx` (**beta**); if omitted, inferred from `.docx` output extension |
 | `-t, --theme NAME` | `light` (default), `dark`, `github-light`, `github-dark`, `academic`, `minimal`, `business` |
 | `-i, --images DIR` | Base dir for relative image paths (default: the input file's dir) |
 | `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline |
@@ -289,7 +302,7 @@ MarkdownDocument  (sealed MarkdownNode tree: HeadingNode, ParagraphNode, ListNod
 GraphCompose document model  (sections, paragraphs, RichText, tables, panels)
    │  GraphCompose engine
    ▼
-Layout + pagination → PDF
+Layout + pagination → PDF / DOCX (beta)
 ```
 
 The semantic model is the stable hand-off point: the parser is swappable, renderers

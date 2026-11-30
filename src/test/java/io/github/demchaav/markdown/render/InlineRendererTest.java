@@ -8,12 +8,17 @@ import com.demcha.compose.document.node.InlineShapeRun;
 import com.demcha.compose.document.node.InlineTextRun;
 import com.demcha.compose.document.node.ExternalLinkTarget;
 import com.demcha.compose.document.node.InternalLinkTarget;
+import com.demcha.compose.document.style.DocumentTextDecoration;
+import com.demcha.compose.font.FontName;
 import io.github.demchaav.markdown.extension.ImageResolver;
 import io.github.demchaav.markdown.model.inline.CodeRun;
+import io.github.demchaav.markdown.model.inline.EmphasisRun;
 import io.github.demchaav.markdown.model.inline.FootnoteRefRun;
 import io.github.demchaav.markdown.model.inline.ImageRun;
 import io.github.demchaav.markdown.model.inline.InlineNode;
 import io.github.demchaav.markdown.model.inline.LinkRun;
+import io.github.demchaav.markdown.model.inline.StrikethroughRun;
+import io.github.demchaav.markdown.model.inline.StrongRun;
 import io.github.demchaav.markdown.model.inline.TextRun;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import io.github.demchaav.markdown.theme.style.InlineStyle;
@@ -171,6 +176,80 @@ class InlineRendererTest {
                 .isInstanceOf(ExternalLinkTarget.class);
         assertThat(((ExternalLinkTarget) run.linkTarget()).options().uri())
                 .isEqualTo("https://example.com");
+    }
+
+    @Test
+    void setsDecorationsAndUsesBaseFontFamilyWithoutFaceAliases() {
+        InlineRenderer renderer = new InlineRenderer();
+        RichText rich = renderer.render(List.of(
+                new TextRun("plain"),
+                new StrongRun(List.of(new TextRun("bold"))),
+                new EmphasisRun(List.of(new TextRun("italic"))),
+                new StrongRun(List.of(new EmphasisRun(List.of(new TextRun("both"))))),
+                new StrikethroughRun(List.of(new TextRun("strike"))),
+                new StrikethroughRun(List.of(new StrongRun(List.of(new TextRun("strike-bold")))))
+        ), BASE);
+
+        List<InlineTextRun> runs = rich.runs().stream().map(InlineTextRun.class::cast).toList();
+        assertThat(runs).hasSize(6);
+        assertThat(runs).allSatisfy(r ->
+                assertThat(r.textStyle().fontName())
+                        .as("uses base family font rather than base-14 face alias")
+                        .isEqualTo(FontName.HELVETICA));
+        assertThat(runs.get(0).textStyle().decoration()).isEqualTo(DocumentTextDecoration.DEFAULT);
+        assertThat(runs.get(1).textStyle().decoration()).isEqualTo(DocumentTextDecoration.BOLD);
+        assertThat(runs.get(2).textStyle().decoration()).isEqualTo(DocumentTextDecoration.ITALIC);
+        assertThat(runs.get(3).textStyle().decoration()).isEqualTo(DocumentTextDecoration.BOLD_ITALIC);
+        assertThat(runs.get(4).textStyle().decoration()).isEqualTo(DocumentTextDecoration.STRIKETHROUGH);
+        assertThat(runs.get(5).textStyle().decoration()).isEqualTo(DocumentTextDecoration.STRIKETHROUGH);
+    }
+
+    @Test
+    void headingInlineUsesBoldAndBoldItalicDecorationsOnBaseFamily() {
+        InlineStyle h1 = new MarkdownStyles(DefaultMarkdownTheme.light().tokens()).headingInline(1);
+        RichText rich = new InlineRenderer().render(List.of(
+                new TextRun("Title "),
+                new EmphasisRun(List.of(new TextRun("Em")))
+        ), h1);
+
+        List<InlineTextRun> runs = rich.runs().stream().map(InlineTextRun.class::cast).toList();
+        assertThat(runs.get(0).textStyle().fontName()).isEqualTo(FontName.HELVETICA);
+        assertThat(runs.get(0).textStyle().decoration()).isEqualTo(DocumentTextDecoration.BOLD);
+        assertThat(runs.get(1).textStyle().fontName()).isEqualTo(FontName.HELVETICA);
+        assertThat(runs.get(1).textStyle().decoration()).isEqualTo(DocumentTextDecoration.BOLD_ITALIC);
+    }
+
+    @Test
+    void nonUnderlinedLinksPreserveBoldItalicAndStrikethroughDecorations() {
+        InlineStyle noUnderline = new InlineStyle(
+                BASE.family(), BASE.size(), BASE.color(), false, false,
+                BASE.codeFamily(), BASE.codeSize(), BASE.codeColor(), BASE.codeBackground(),
+                BASE.linkColor(), false);
+        InlineRenderer renderer = new InlineRenderer();
+
+        RichText rich = renderer.render(List.of(
+                new LinkRun("https://example.com", null, List.of(
+                        new TextRun("plain"),
+                        new StrongRun(List.of(new TextRun("bold"))),
+                        new EmphasisRun(List.of(new TextRun("italic"))),
+                        new StrongRun(List.of(new EmphasisRun(List.of(new TextRun("both"))))),
+                        new StrikethroughRun(List.of(new TextRun("strike")))
+                ))
+        ), noUnderline);
+
+        List<InlineTextRun> runs = rich.runs().stream().map(InlineTextRun.class::cast).toList();
+        assertThat(runs.get(0).textStyle().decoration()).isEqualTo(DocumentTextDecoration.DEFAULT);
+        assertThat(runs.get(1).textStyle().decoration()).isEqualTo(DocumentTextDecoration.BOLD);
+        assertThat(runs.get(2).textStyle().decoration()).isEqualTo(DocumentTextDecoration.ITALIC);
+        assertThat(runs.get(3).textStyle().decoration()).isEqualTo(DocumentTextDecoration.BOLD_ITALIC);
+        assertThat(runs.get(4).textStyle().decoration()).isEqualTo(DocumentTextDecoration.STRIKETHROUGH);
+
+        // Underlined links keep UNDERLINE decoration.
+        RichText underlined = renderer.render(List.of(
+                new LinkRun("https://example.com", null, List.of(new StrongRun(List.of(new TextRun("bold")))))
+        ), BASE);
+        assertThat(((InlineTextRun) underlined.runs().get(0)).textStyle().decoration())
+                .isEqualTo(DocumentTextDecoration.UNDERLINE);
     }
 
     private static byte[] png(int width, int height) {

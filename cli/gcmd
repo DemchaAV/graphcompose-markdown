@@ -1,5 +1,5 @@
 #!/bin/sh
-# gcmd - Markdown -> PDF launcher (Git Bash / WSL / macOS / Linux). Resolves the fat-jar
+# gcmd - Markdown -> PDF / DOCX (beta) launcher (Git Bash / WSL / macOS / Linux). Resolves the fat-jar
 # next to this script, so it works from any directory. Put this cli/ folder on PATH (or
 # symlink this file into one) to call "gcmd" anywhere.
 prog="$0"

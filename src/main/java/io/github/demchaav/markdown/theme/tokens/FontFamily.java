@@ -6,10 +6,12 @@ import com.demcha.compose.font.FontName;
  * A logical font family that resolves to a concrete {@link FontName} for any
  * bold/italic combination.
  *
- * <p>The three families map onto the PDF base-14 fonts, so the default theme
- * needs no bundled font artifact. Bold and italic are expressed through the
- * font variant (rather than a decoration flag), which lets a renderer combine
- * them freely with strikethrough or underline.</p>
+ * <p>The three standard families map onto the PDF base-14 fonts, so the default theme
+ * needs no bundled font artifact. Renderers pass the base family font
+ * ({@code resolve(false, false)}) alongside {@code DocumentTextDecoration} (BOLD / ITALIC /
+ * BOLD_ITALIC), matching GraphCompose 2.5+'s decoration-driven face selection across PDF and
+ * semantic backends; {@link #resolve(boolean, boolean)} stays available for callers that need
+ * the explicit base-14 face alias.</p>
  */
 public enum FontFamily {
 
