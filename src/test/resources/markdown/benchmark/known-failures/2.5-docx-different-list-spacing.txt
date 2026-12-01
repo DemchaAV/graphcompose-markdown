@@ -1,2 +1,0 @@
-check: docx.list-item-spacing
-observed: bulleted items are further apart than numbered items
