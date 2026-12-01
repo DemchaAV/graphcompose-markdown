@@ -1,2 +1,0 @@
-check: pdf.renders-table-in-list
-observed: java.lang.IllegalStateException: Table 'TableNode' width # exceeds available width #.

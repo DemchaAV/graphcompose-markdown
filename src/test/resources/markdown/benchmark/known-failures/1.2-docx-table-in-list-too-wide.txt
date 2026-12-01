@@ -1,2 +1,0 @@
-check: docx.table-in-list-item
-observed: the table ends outside the text area

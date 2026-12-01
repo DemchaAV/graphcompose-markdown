@@ -78,19 +78,23 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
                 prependMarker(rich, item, ordered, orderedMarker, depth, markerStyle, ctx);
                 itemSec.addParagraph(p -> p.rich(rich).margin(itemMargin));
             }
+            RenderContext childCtx = ctx.withAvailableWidth(ctx.availableWidth() - indent);
             for (int i = start; i < content.size(); i++) {
                 MarkdownNode child = content.get(i);
                 if (child instanceof ListNode nested) {
                     // A nested list computes its own absolute indent from depth, so it is added
-                    // straight into the item section (wrapping it would double-indent it).
+                    // straight into the item section (wrapping it would double-indent it). For the
+                    // same reason it keeps this context's width: its blocks subtract the whole
+                    // absolute indent once.
                     renderList(nested, itemSec, ctx, depth + 1);
                 } else {
                     // A continuation block (second paragraph, code block, quote, …) bypasses the
                     // marker paragraph's margin, so wrap it in a section carrying the item's left
                     // indent — otherwise it renders flush against the page margin, left of the marker.
+                    // The block gets the list's width less that indent, so a table or a rule fits.
                     itemSec.addSection(contSec -> {
                         contSec.margin(new DocumentInsets(0, 0, 0, indent));
-                        ctx.renderBlock(child, contSec);
+                        childCtx.renderBlock(child, contSec);
                     });
                 }
             }
