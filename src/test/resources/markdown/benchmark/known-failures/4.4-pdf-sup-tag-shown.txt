@@ -1,0 +1,2 @@
+check: pdf.sup-tag
+observed: shown as text: <sup> </sup>

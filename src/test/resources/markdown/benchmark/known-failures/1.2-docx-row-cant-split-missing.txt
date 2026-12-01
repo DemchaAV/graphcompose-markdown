@@ -1,0 +1,2 @@
+check: docx.row-cant-split-table-in-list
+observed: no table row has cantSplit

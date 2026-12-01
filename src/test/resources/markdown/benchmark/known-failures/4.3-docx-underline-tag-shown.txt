@@ -1,0 +1,2 @@
+check: docx.underline-tag
+observed: shown as text: <u> </u>

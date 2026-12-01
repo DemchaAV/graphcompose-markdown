@@ -1,0 +1,2 @@
+check: docx.block-formula
+observed: shown as source

@@ -1,0 +1,2 @@
+check: pdf.emoji-warning-sign
+observed: not drawn: U+26A0 U+FE0F

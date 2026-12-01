@@ -1,0 +1,2 @@
+check: strict.mermaid
+observed: strict mode accepts a Mermaid diagram that is shown as source

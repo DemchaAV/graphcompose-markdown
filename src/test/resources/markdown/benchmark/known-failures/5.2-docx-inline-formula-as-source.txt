@@ -1,0 +1,2 @@
+check: docx.inline-formula
+observed: shown as source

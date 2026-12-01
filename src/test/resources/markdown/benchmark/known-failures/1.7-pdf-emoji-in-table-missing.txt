@@ -1,0 +1,2 @@
+check: pdf.emoji-check-mark-in-table
+observed: not drawn: U+2705

@@ -1,0 +1,2 @@
+check: pdf.arabic
+observed: not drawn: U+0621 U+0625 U+0627 U+062A U+062F U+0633 U+0634 U+0635 U+0642 U+0644 U+0645 U+0646 U+0648 U+064A

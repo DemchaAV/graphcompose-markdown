@@ -1,0 +1,2 @@
+check: pdf.code-line-start
+observed: the line breaks after "String message =" although the next word fits

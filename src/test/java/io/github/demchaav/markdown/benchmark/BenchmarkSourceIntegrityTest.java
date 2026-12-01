@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BenchmarkSourceIntegrityTest {
 
     private static final String BENCHMARK = "/markdown/benchmark/rendering-benchmark.md";
-    private static final String SHA_256 = "f5440607cee15639d509e4a32d80b4fbd46cb30a576c02df7e5c877a49947cd3";
+    static final String SHA_256 = "f5440607cee15639d509e4a32d80b4fbd46cb30a576c02df7e5c877a49947cd3";
 
     @Test
     void benchmarkIsByteForByteTheAcceptedSource() throws IOException, NoSuchAlgorithmException {

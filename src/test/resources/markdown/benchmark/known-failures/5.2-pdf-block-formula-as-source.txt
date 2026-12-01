@@ -1,0 +1,2 @@
+check: pdf.block-formula
+observed: shown as source

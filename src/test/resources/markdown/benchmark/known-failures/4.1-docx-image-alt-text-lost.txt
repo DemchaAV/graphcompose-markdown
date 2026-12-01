@@ -1,0 +1,2 @@
+check: docx.image-alt-text
+observed: the alt texts are [image, image]

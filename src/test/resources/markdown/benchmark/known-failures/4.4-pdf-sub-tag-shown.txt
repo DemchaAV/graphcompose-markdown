@@ -1,0 +1,2 @@
+check: pdf.sub-tag
+observed: shown as text: <sub> </sub>
