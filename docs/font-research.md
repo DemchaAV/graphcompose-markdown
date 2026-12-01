@@ -138,14 +138,14 @@ Faces a family does not publish are not invented: a registered family without an
 its italic text in the upright face, and DejaVu Sans italic, which has no Arabic, drew Arabic
 as `?`.
 
-### Fonts that GraphCompose 2.5.3 cannot use
+### Fonts that GraphCompose 2.5.3 cannot load or draw as is
 
 | Font | What happened |
 |---|---|
 | Noto Sans CJK JP (static OTF) | The render fails: `True Type fonts using CFF outlines are not supported`. The static Noto CJK faces measured here (JP Regular and Bold) use CFF outlines. |
 | Noto Sans JP (variable TTF) | Renders, but the PDF embeds `NotoSansJP-Thin`: the backend draws the default instance of a variable font, and this one defaults to weight 100. |
 | Noto Color Emoji (CBDT) | The render fails: `'loca' table is mandatory`. Colour bitmap fonts have no outlines to embed. |
-| Noto Emoji (monochrome) | The render fails: `could not find the glyphId for the character: ?`. The font has no `?`, and the engine replaces every character a font lacks with `?`, so a font without `?` cannot be used for text that contains anything it lacks. A run holding only emoji, set in this font next to a Noto Sans run, rendered all five benchmark emoji, monochrome. |
+| Noto Emoji (monochrome) | The render fails: `could not find the glyphId for the character: ?`. The font has no `?`, and the engine replaces every character a font lacks with `?`, so a font without `?` cannot be used for text that contains anything it lacks. A run holding only emoji (with their spaces and U+FE0F, which the font has), set next to a Noto Sans run, rendered all five benchmark emoji, monochrome. |
 
 ### Font programs and file sizes
 
@@ -260,8 +260,8 @@ The library already draws emoji through its own route: a `:shortcode:` resolves 
 theme-supplied image or to a vector glyph from the optional `graph-compose-emoji` artifact, and
 otherwise stays readable text. Unicode emoji typed into the text (as in the benchmark) do not
 take that route; they go to the text font and become `?`. On 2.5.3 the colour font cannot be
-loaded. The monochrome Noto Emoji draws the five emoji only in a run of its own: any other
-character in its run breaks the render (see above), so it needs the same per-run selection as
+loaded. The monochrome Noto Emoji draws the five emoji only in a run of its own: any character
+the font lacks breaks the render (see above), so it needs the same per-run selection as
 Japanese or Arabic, and it draws black outlines, not colour. Mapping Unicode emoji onto the
 existing vector route needs no font at all and keeps colour.
 
