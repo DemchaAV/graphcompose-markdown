@@ -13,8 +13,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\word-check\word-chec
     -InputFile build\guide.docx -OutDir build\word-check
 ```
 
-`-OutDir` must be new or empty. `-TimeoutSeconds` (default 180, at least 60) limits how long Word may
-take, including its start. If Word is not ready by then, it can be left running.
+`-OutDir` must be new or empty. `-TimeoutSeconds` (default 180, from 60 to 3600) limits how long
+Word may take, including its start. If Word is not ready by then, it can be left running.
 `-RecoveryManifest` is described under "AutoRecover files". `-TestFault` is for the tests only.
 
 **Run one check at a time.** The script does not reliably stop a second check from running at the
@@ -34,8 +34,13 @@ number of images with Word's page count, but it does not judge what is on the pa
 | `error` | 1 | a step failed, or the number of images differs from Word's page count |
 | `refused` | 2 | a safety rule stopped the check; a non-empty `OutDir` gives this exit code but no `result.json` |
 | `rejected` | 3 | Word returned an error when it opened the file (`errorCode`); a lost connection to Word is an `error` |
-| `prompt` | 4 | Word showed a dialog and waited for an answer |
+| `prompt` | 4 | Word showed a dialog for 5 s or longer; see below |
 | `timeout` | 5 | Word did not finish in time |
+
+An input file that cannot be found or read gives exit code 1 and no `result.json`. A dialog window of
+Word that stays visible for 5 s counts as a prompt, also while Word exports the PDF, and Word may
+then be ended by force with the copy open. A progress dialog that stays that long would therefore be
+reported as `prompt`. No such dialog was seen in the tests, the largest file having 9 pages.
 
 `result.json` also holds the Word version and build, the input's SHA-256, how Word was closed
 (`cleanup`), the id of a Word process that was left running (`leftRunning`), and the other Word
@@ -63,7 +68,7 @@ damage that was tried and its result.
   document is open in any Word, including your own, with the message about recovery entries. This
   is deliberate: the script cannot tell such an entry from one left by a crash. Save your documents
   and close Word, then run the check. Do not open documents in Word during a check either: the
-  comparison after the check then finds the entry, and the result is an `error`. Where Word writes
+  comparison after the check then finds the entry, and the run is never `ok`. Where Word writes
   no such entry, the rules below still keep other Word processes and their documents alone.
 - **A desktop of its own.** Windows hands a file the user opens to a Word that already runs on the
   same desktop, even a hidden one. Word therefore starts on a new private desktop.
@@ -86,8 +91,9 @@ damage that was tried and its result.
   this Word only. Word's option to update links is saved for the user, so the script leaves it
   alone and refuses files with external relationships other than hyperlinks. It does not look at
   fields that name a file or an address, at embedded documents, or at relationship parts that
-  cannot be read. Check files you did not create for these yourself. The script also refuses files marked as downloaded, instead
-  of going around Protected View.
+  cannot be read, and none of this when the package cannot be read as a ZIP file at all. Check
+  files you did not create for these yourself. The script also refuses files marked as
+  downloaded, instead of going around Protected View.
 
 If the script itself is ended (not its Word), its Word can stay running.
 
@@ -127,8 +133,7 @@ Word, not the script, can write to the user's profile. The script does not undo 
   the document window hidden. The list is limited, so a new entry can replace an older one.
 - A document recovery entry, if Word is ended by force while a file is open. This can happen after
   a real timeout or dialog. The next Word may then offer to recover the copy, and until the
-  entry is gone the script does not start Word again. In one test run, a later Word started by the
-  tests removed such an entry.
+  entry is gone the script does not start Word again.
 - With alerts on, Word also added damaged files to its list of disabled items when it was ended
   during its dialog. This is why the script turns alerts off.
 
