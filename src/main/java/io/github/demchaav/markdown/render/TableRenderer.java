@@ -89,7 +89,9 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
      * The theme's cell padding, unless a column is too narrow for it. The engine refuses a fixed
      * column narrower than its left and right padding, so only then — in a very narrow container
      * or with very many columns — the side padding shrinks to leave the text one font size of
-     * room, down to zero. Top and bottom padding never change.
+     * room, down to zero. A column just wide enough for the padding keeps it, with little room
+     * left for text; such columns are an item for content-based column widths, not for this
+     * guard. Top and bottom padding never change.
      */
     private static DocumentInsets cellPadding(MarkdownStyles.TableStyle style, double colWidth) {
         double padding = style.cellPadding();

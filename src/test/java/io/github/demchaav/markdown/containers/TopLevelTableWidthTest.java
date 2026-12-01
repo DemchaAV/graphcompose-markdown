@@ -40,6 +40,19 @@ class TopLevelTableWidthTest {
                 .isCloseTo(textLeft() + TOKENS.spacing().tableCellPadding(), Offset.offset(0.01));
     }
 
+    /**
+     * 41 columns are narrower than the padding on both sides, which the engine refused for a
+     * fixed column, so this table failed the render before. The side padding now gives way and
+     * every column is drawn, at the same table width.
+     */
+    @Test
+    void moreColumnsThanThePaddingAllowsStillRender() {
+        String table = "| HDRA |" + " x |".repeat(39) + " HDRZ |\n" + "|---".repeat(41) + "|\n";
+        PdfMarks marks = PdfMarks.read(pdf(table));
+        assertThat(marks.text()).isEqualTo("HDRA" + "x".repeat(39) + "HDRZ");
+        assertThat(Containers.pdfTable(marks, "HDRA").getWidth()).isCloseTo(WIDTH, Offset.offset(0.01));
+    }
+
     @Test
     void topLevelTableKeepsItsDocxWidth() {
         DocxTables.Placement table = DocxTables.read(docx("Text.\n\n" + TABLE)).tableWith("HDRA");

@@ -69,11 +69,16 @@ MarkdownTheme theme = MarkdownTheme.builder(DefaultMarkdownTheme.light())
 Container nodes recurse through the context. A blockquote-like renderer:
 
 ```java
-NodeRenderer<QuoteNode> quote = (node, host, ctx) -> host.addSection(panel -> {
-    panel.accentLeft(/* bar color from ctx.tokens() */);
-    panel.padding(/* from ctx.styles() */);
-    ctx.renderBlocks(node.content(), panel);    // ← child blocks dispatch back through the registry
-});
+NodeRenderer<QuoteNode> quote = (node, host, ctx) -> {
+    double padding = /* from ctx.styles() */;
+    // the children get the width left inside the padding (see the next section)
+    RenderContext inner = ctx.withAvailableWidth(ctx.availableWidth() - 2 * padding);
+    host.addSection(panel -> {
+        panel.accentLeft(/* bar color from ctx.tokens() */);
+        panel.padding(padding);
+        inner.renderBlocks(node.content(), panel);  // ← child blocks dispatch back through the registry
+    });
+};
 ```
 
 ### Passing the width to children
@@ -96,7 +101,8 @@ NodeRenderer<QuoteNode> boxed = (node, host, ctx) -> {
 
 Subtract exactly what the container takes from the width — its left and right padding,
 margin or indent. An accent bar drawn with `accentLeft` sits over the left padding and takes
-no width of its own. The derived context keeps the inherited text colour and the document's
+no width of its own; the built-in blockquote subtracts its bar only because it adds the bar's
+width to its own left padding. The derived context keeps the inherited text colour and the document's
 heading anchors and footnotes; `withTextColor` keeps the width in the same way.
 
 A renderer that does not call `withAvailableWidth` works as before: its children get the
