@@ -165,9 +165,9 @@ The probe document is one A4 page holding the same text in four faces.
 | Noto Sans JP (variable) | 40,054 | subsets of the Thin instance | 23,458,845 | 38,359,600 bytes |
 
 - **PDF:** every registered or bundled family is embedded as a subset (Type 0, TrueType
-  outlines). A document pays roughly 10–25 KB per face it uses, whatever the size of the font
+  outlines). A document pays roughly 5–26 KB per face it uses, whatever the size of the font
   file.
-- **DOCX:** the font is named on the runs and in the default style, and the whole font file of
+- **DOCX:** the font is named in the default style (`styles.xml`) and the font table, and the whole font file of
   every face slot is embedded (`word/fonts/*.odttf`, `embedTrueTypeFonts` on). There is no
   subsetting. A family that publishes only regular and bold fills the italic slots with those
   files again, so BIZ UDPGothic's two 4.6 MB files are embedded twice. A document therefore
@@ -179,7 +179,7 @@ The probe document is one A4 page holding the same text in four faces.
 ### Line height
 
 The font's own line height at 11 pt, as `layoutSnapshot` reports it: ascender + descender from
-`hhea`. GraphCompose 2.5.3 does not add the font's line gap (Tinos and Gothic A1, the two faces
+`hhea`. GraphCompose 2.5.3 does not add the font's line gap (Tinos and Gothic A1, the two faces in this table
 here with a non-zero gap, measure without it). It changes
 every text block, table row and list item that uses the font, so a new default font moves the
 spacing of cells, code and lists.
@@ -260,7 +260,8 @@ The library already draws emoji through its own route: a `:shortcode:` resolves 
 theme-supplied image or to a vector glyph from the optional `graph-compose-emoji` artifact, and
 otherwise stays readable text. Unicode emoji typed into the text (as in the benchmark) do not
 take that route; they go to the text font and become `?`. No font route works on 2.5.3: the colour
-font cannot be loaded and the monochrome one breaks the render (see above). Mapping Unicode emoji
+font cannot be loaded, and the monochrome one breaks the render whenever its run holds a
+character it lacks (see above); a run of emoji only in that font was not tested. Mapping Unicode emoji
 onto the existing vector route needs no font at all.
 
 ## Options and their cost
@@ -271,15 +272,15 @@ classpath.
 | Option | Covers | Dependency and size | Licence | Layout change | Also needed |
 |---|---|---|---|---|---|
 | **A. Keep base-14, diagnose** | Latin-1 only | none | — | none | A diagnostic for every replaced character. The engine already logs `glyph.missing … replaced='?'`, but only once per font and code point in a JVM and only through the log, not the API. Content in other scripts stays lost. |
-| **B. A bundled 1.1.0 family for text and code** (for example Lato or Fira Sans, with JetBrains Mono, IBM Plex Mono or Cousine for code) | Cyrillic, all symbols, four faces | `graph-compose-fonts` 1.1.0, already an optional dependency (20.1 MB JAR). PDF +10–25 KB per face used; DOCX file +0.25–1.4 MB per family (embedded parts 0.56–2.7 MB) | OFL 1.1 (Lato, Fira, Plex, JetBrains); Apache 2.0 (Cousine, Tinos) | Body line +30 % (Lato), code line +44–68 % | A public way for a theme to name a bundled family for body text and headings, or the undocumented override above. Code is covered today by `FontFamily.MONO_JETBRAINS`, regular face only (its four slots all name JetBrains Mono). Either making the artifact non-optional or documenting that users must add it. |
+| **B. A bundled 1.1.0 family for text and code** (for example Lato or Fira Sans, with JetBrains Mono, IBM Plex Mono or Cousine for code) | Cyrillic, all symbols, four faces | `graph-compose-fonts` 1.1.0, already an optional dependency (20.1 MB JAR). PDF +5–26 KB per face used; DOCX file +0.25–1.4 MB per family (embedded parts 0.56–2.7 MB) | OFL 1.1 (Lato, Fira, Plex, JetBrains); Apache 2.0 (Cousine, Tinos) | Body line +30 % (Lato), code line +44–68 % | A public way for a theme to name a bundled family for body text and headings, or the undocumented override above. Code can already use JetBrains Mono through `FontFamily.MONO_JETBRAINS` (`BundledFonts.jetBrainsMonoCode`); in the probe that name drew separate bold and italic faces. Either making the artifact non-optional or documenting that users must add it. |
 | **C. Noto Sans (+ Noto Sans Mono)** | Cyrillic; 13 of 18 symbols | New resource, not on Maven Central: 3.4 MB (four faces) + 1.2 MB mono | OFL 1.1 | Body +47 %, code +73 % | A second family for `← → ≠ ≤ ≥`, so per-run selection or engine fallback |
 | **D. DejaVu Sans** | Cyrillic, symbols, Arabic (upright faces only), `⚠` | New resource: 2.7 MB | Bitstream Vera licence (permissive, not OFL) | Body +26 % | No Japanese; italic Arabic still lost |
 | **E. Arabic: Amiri** | Arabic, joined and right to left, four real faces | Already in `graph-compose-fonts` 1.1.0. DOCX file +0.8 MB when used | OFL 1.1 | Arabic lines +90 % | Fallback or per-run selection (Amiri has no Cyrillic). The CLI on 1.0.0 cannot load it. |
-| **E′. Arabic alternatives** | as E, regular and bold only | New resource: Vazirmatn 0.25 MB, IBM Plex Sans Arabic 0.48 MB, Noto Naskh Arabic 0.62 MB | OFL 1.1 | +62 % to +128 % | as E |
+| **E′. Arabic alternatives** | as E, regular and bold only | New resource: Vazirmatn 0.25 MB, IBM Plex Sans Arabic 0.48 MB, Noto Naskh Arabic 0.62 MB, Noto Sans Arabic 0.57 MB | OFL 1.1 | +62 % to +128 % | as E |
 | **F. Japanese: IBM Plex Sans JP** | Japanese; regular and bold | New resource, not on Maven Central: 4.8 MB (two faces). DOCX file +6.1 MB per document | OFL 1.1 | +62 % | Fallback or per-run selection (no `і ї ₴ ≤ ≥`). Cyrillic drawn full-width. |
 | **F′. Japanese: BIZ UDPGothic** | Japanese, Cyrillic, 17 of 18 symbols; regular and bold | New resource: 9.3 MB. DOCX file +12.1 MB per document | OFL 1.1 | +8 % | as F (no `₴`) |
 | **G. Noto CJK** | — | not usable with GraphCompose 2.5.3 (CFF outlines; the variable font draws Thin) | OFL 1.1 | — | An engine change |
-| **H. Colour or monochrome emoji font** | — | not usable with GraphCompose 2.5.3 | OFL 1.1 | — | An engine change. The library's own vector route needs no font. |
+| **H. Colour or monochrome emoji font** | — | colour: not loadable with GraphCompose 2.5.3; monochrome: breaks the render on any character it lacks (emoji-only runs untested) | OFL 1.1 | — | An engine change, or per-run selection for the monochrome font. The library's own vector route needs no font. |
 
 ## Recommendation
 
@@ -290,8 +291,8 @@ For the decision on fonts, in order of cost:
    Noto Sans (C) is the weaker choice here: it lacks five of the benchmark's symbols and would
    need a second family from the first day. The cost to accept: about 30 % taller body lines and
    up to 68 % taller code lines, so cell, code and list spacing must be checked again with the
-   chosen font, and a public way to name the family for body text and headings (code already has
-   `MONO_JETBRAINS`, but only its regular face).
+   chosen font, and a public way to name the family for body text and headings (code can already
+   use `MONO_JETBRAINS`).
 2. **Arabic: option E (Amiri).** It is already published in the artifact the library uses,
    joins correctly in all four faces, and adds nothing to download. It needs fallback or
    per-run selection, and the CLI needs `graph-compose-fonts` 1.1.0 to load it.
@@ -309,7 +310,8 @@ Engine limits found on the way, reported here and not worked around: no font fal
 CFF (OTF) fonts cannot be loaded; variable fonts are drawn at their default instance; colour
 emoji fonts cannot be loaded; a font without `?` breaks the render instead of substituting;
 and DOCX embeds whole font files without subsetting. Also unchecked: a long Japanese paragraph
-was moved as a whole to a new line before it was broken inside, which suggests no line-break opportunities between ideographs.
+was moved as a whole to a new line before it was broken inside, which suggests no line-break
+opportunities between ideographs.
 
 ## Sources and licences
 
