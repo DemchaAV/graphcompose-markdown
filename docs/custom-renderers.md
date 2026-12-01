@@ -38,6 +38,8 @@ engine handles measurement, line breaking and pagination.
 | `highlighter()` | `SyntaxHighlighter` | tokenize code for highlighting |
 | `images()` | `ImageResolver` | resolve image sources |
 | `withTextColor(color)` | `RenderContext` | a context whose inline text defaults to `color` |
+| `availableWidth()` | `double` | the width in points a block may take here: the theme's content width at the top level, less the insets of every container around it |
+| `withAvailableWidth(width)` | `RenderContext` | a context for a container's children whose content area is `width` points wide |
 
 **Always read styling from `ctx`, never hard-code values** — that is what lets a token
 change cascade across the whole theme.
@@ -67,12 +69,44 @@ MarkdownTheme theme = MarkdownTheme.builder(DefaultMarkdownTheme.light())
 Container nodes recurse through the context. A blockquote-like renderer:
 
 ```java
-NodeRenderer<QuoteNode> quote = (node, host, ctx) -> host.addSection(panel -> {
-    panel.accentLeft(/* bar color from ctx.tokens() */);
-    panel.padding(/* from ctx.styles() */);
-    ctx.renderBlocks(node.content(), panel);    // ← child blocks dispatch back through the registry
-});
+NodeRenderer<QuoteNode> quote = (node, host, ctx) -> {
+    double padding = /* from ctx.styles() */;
+    // the children get the width left inside the padding (see the next section)
+    RenderContext inner = ctx.withAvailableWidth(ctx.availableWidth() - 2 * padding);
+    host.addSection(panel -> {
+        panel.accentLeft(/* bar color from ctx.tokens() */);
+        panel.padding(padding);
+        inner.renderBlocks(node.content(), panel);  // ← child blocks dispatch back through the registry
+    });
+};
 ```
+
+### Passing the width to children
+
+Tables and thematic breaks (`---`) size themselves from `ctx.availableWidth()`, not from the page.
+A container that insets its children — padding, a margin, an indent — hands them a context
+with that much less width, so a table inside it fits instead of failing the PDF render or
+running past the margin in DOCX:
+
+```java
+NodeRenderer<QuoteNode> boxed = (node, host, ctx) -> {
+    double inset = 30;                                    // left and right padding of the box
+    RenderContext inner = ctx.withAvailableWidth(ctx.availableWidth() - 2 * inset);
+    host.addSection(box -> {
+        box.padding(new DocumentInsets(0, inset, 0, inset));
+        inner.renderBlocks(node.content(), box);          // children get the narrower width
+    });
+};
+```
+
+Subtract exactly what the container takes from the width — its left and right padding,
+margin or indent. An accent bar drawn with `accentLeft` sits over the left padding and takes
+no width of its own; the built-in blockquote subtracts its bar only because it adds the bar's
+width to its own left padding. The derived context keeps the inherited text colour and the document's
+heading anchors and footnotes; `withTextColor` keeps the width in the same way.
+
+A renderer that does not call `withAvailableWidth` works as before: its children get the
+width of the context it was given, which at the top level is the theme's content width.
 
 ## Renderer packs
 

@@ -33,6 +33,11 @@ import java.util.List;
  * callouts) recolour their nested content while still delegating to the shared
  * block renderers — that delegation is what lets components be reused rather
  * than re-implemented per container.</p>
+ *
+ * <p>A context also carries the {@linkplain #availableWidth() width available} to the
+ * block being rendered. Container renderers derive a narrower context for their
+ * children ({@link #withAvailableWidth(double)}), so a table or a rule inside a list
+ * item, a quote or a callout is sized to that container, not to the page.</p>
  */
 public final class RenderContext {
 
@@ -41,12 +46,16 @@ public final class RenderContext {
     private final InlineRenderer inlineRenderer;
     private final ImageResolver imageResolver;
     private final DocumentColor inheritedTextColor;
+    private final double availableWidth;
     private final RenderState state;
 
     /**
      * Creates a render context. Each context created through this constructor
      * starts a fresh document scope (heading-anchor and footnote bookkeeping);
-     * {@link #withTextColor(DocumentColor)} children share that scope.
+     * derived contexts ({@link #withTextColor(DocumentColor)},
+     * {@link #withAvailableWidth(double)}) share that scope. The
+     * {@linkplain #availableWidth() available width} starts as the theme's
+     * content width ({@code tokens().page().contentWidth()}).
      *
      * @param theme          the active theme
      * @param styles         the style facade over the theme tokens
@@ -55,16 +64,19 @@ public final class RenderContext {
      */
     public RenderContext(MarkdownTheme theme, MarkdownStyles styles,
                          InlineRenderer inlineRenderer, ImageResolver imageResolver) {
-        this(theme, styles, inlineRenderer, imageResolver, null, new RenderState());
+        this(theme, styles, inlineRenderer, imageResolver, null,
+                styles.tokens().page().contentWidth(), new RenderState());
     }
 
     private RenderContext(MarkdownTheme theme, MarkdownStyles styles, InlineRenderer inlineRenderer,
-                          ImageResolver imageResolver, DocumentColor inheritedTextColor, RenderState state) {
+                          ImageResolver imageResolver, DocumentColor inheritedTextColor,
+                          double availableWidth, RenderState state) {
         this.theme = theme;
         this.styles = styles;
         this.inlineRenderer = inlineRenderer;
         this.imageResolver = imageResolver;
         this.inheritedTextColor = inheritedTextColor;
+        this.availableWidth = availableWidth;
         this.state = state;
     }
 
@@ -124,7 +136,41 @@ public final class RenderContext {
      * @return a derived context
      */
     public RenderContext withTextColor(DocumentColor color) {
-        return new RenderContext(theme, styles, inlineRenderer, imageResolver, color, state);
+        return new RenderContext(theme, styles, inlineRenderer, imageResolver, color, availableWidth, state);
+    }
+
+    /**
+     * The width, in points, that a block rendered with this context may take: the theme's
+     * content width at the top level of the document, less the horizontal insets of every
+     * container around it that passes its width down (the built-in ones do: list indent,
+     * quote padding and bar, panel padding).
+     * Blocks that size themselves rather than wrap, such as tables and rules, use it so
+     * they stay inside their container.
+     *
+     * @return the available width in points
+     */
+    public double availableWidth() {
+        return availableWidth;
+    }
+
+    /**
+     * Returns a context for the children of a container whose content area is
+     * {@code width} points wide. A container renderer that insets its children
+     * (padding, margin, indent) passes {@code availableWidth()} less those insets here,
+     * so a table or a rule inside it fits. Everything else — the inherited text
+     * colour and the document scope (heading anchors, footnotes) — is kept. A negative
+     * width (insets wider than the parent's width, in very deep nesting) is kept as zero.
+     *
+     * @param width the width of the container's content area, in points
+     * @return a derived context
+     * @throws IllegalArgumentException if {@code width} is not a finite number
+     */
+    public RenderContext withAvailableWidth(double width) {
+        if (!Double.isFinite(width)) {
+            throw new IllegalArgumentException("available width must be finite: " + width);
+        }
+        return new RenderContext(theme, styles, inlineRenderer, imageResolver, inheritedTextColor,
+                Math.max(0, width), state);
     }
 
     /**

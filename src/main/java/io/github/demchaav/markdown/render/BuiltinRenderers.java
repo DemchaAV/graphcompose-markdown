@@ -245,8 +245,10 @@ public final class BuiltinRenderers {
         @Override
         public void render(QuoteNode node, SectionBuilder host, RenderContext ctx) {
             MarkdownStyles.QuoteStyle style = ctx.styles().quote();
-            RenderContext childCtx = ctx.withTextColor(style.textColor());
             double padding = style.padding();
+            // The children sit inside the padding on both sides and the bar on the left.
+            RenderContext childCtx = ctx.withTextColor(style.textColor())
+                    .withAvailableWidth(ctx.availableWidth() - 2 * padding - style.barWidth());
             host.addSection(quote -> {
                 quote.fillColor(style.background());
                 // Round only the right corners so the plate sits flush against the left accent bar.
@@ -264,7 +266,8 @@ public final class BuiltinRenderers {
         @Override
         public void render(ThematicBreakNode node, SectionBuilder host, RenderContext ctx) {
             MarkdownStyles.RuleStyle style = ctx.styles().rule();
-            host.addLine(line -> line.horizontal(style.width()).color(style.color()).thickness(style.thickness()));
+            double width = Math.min(style.width(), ctx.availableWidth());
+            host.addLine(line -> line.horizontal(width).color(style.color()).thickness(style.thickness()));
         }
     }
 
@@ -384,6 +387,7 @@ public final class BuiltinRenderers {
                     .decoration(DocumentTextDecoration.BOLD)
                     .build();
             double iconSize = ctx.tokens().typography().bodySize() * ICON_SIZE_FACTOR;
+            RenderContext childCtx = panelContent(ctx, style);
             host.addSection(panel -> {
                 // Round only the right corners — the left edge meets the accent bar.
                 panel.softPanel(background, DocumentCornerRadius.right(style.cornerRadius()), style.padding());
@@ -395,8 +399,16 @@ public final class BuiltinRenderers {
                     }
                     rich.style(node.type().title(), titleStyle);
                 }));
-                ctx.renderBlocks(node.content(), panel);
+                childCtx.renderBlocks(node.content(), panel);
             });
+        }
+
+        /**
+         * The context for a callout panel's children: the panel's padding on both sides. The
+         * accent bar is drawn over the left padding and takes no width of its own.
+         */
+        static RenderContext panelContent(RenderContext ctx, MarkdownStyles.CalloutStyle style) {
+            return ctx.withAvailableWidth(ctx.availableWidth() - 2 * style.padding());
         }
 
         private static DocumentColor accentFor(AlertType type, AlertColors colors) {
@@ -423,12 +435,13 @@ public final class BuiltinRenderers {
             MarkdownStyles.CalloutStyle style = ctx.styles().callout();
             DocumentColor accent = accentFor(node.variant(), ctx.tokens().alertColors(), style.accent());
             DocumentColor background = accent.withOpacity(0.12);
+            RenderContext childCtx = AlertRenderer.panelContent(ctx, style);
             host.addSection(panel -> {
                 // Round only the right corners — the left edge meets the accent bar.
                 panel.softPanel(background, DocumentCornerRadius.right(style.cornerRadius()), style.padding());
                 panel.accentLeft(accent, style.accentWidth());
                 panel.keepTogether();
-                ctx.renderBlocks(node.content(), panel);
+                childCtx.renderBlocks(node.content(), panel);
             });
         }
 
