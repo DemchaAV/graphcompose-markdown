@@ -34,13 +34,15 @@ number of images with Word's page count, but it does not judge what is on the pa
 | `error` | 1 | a step failed, or the number of images differs from Word's page count |
 | `refused` | 2 | a safety rule stopped the check; a non-empty `OutDir` gives this exit code but no `result.json` |
 | `rejected` | 3 | Word returned an error when it opened the file (`errorCode`); a lost connection to Word is an `error` |
-| `prompt` | 4 | Word showed a dialog for 5 s or longer; see below |
+| `prompt` | 4 | a Word dialog stayed visible for 5 s, outside the page count and the export; see below |
 | `timeout` | 5 | Word did not finish in time |
 
-An input file that cannot be found or read gives exit code 1 and no `result.json`. A dialog window of
-Word that stays visible for 5 s counts as a prompt, also while Word exports the PDF, and Word may
-then be ended by force with the copy open. A progress dialog that stays that long would therefore be
-reported as `prompt`. No such dialog was seen in the tests, the largest file having 9 pages.
+An input file that cannot be found or read gives exit code 1 and no `result.json`. A visible dialog
+window of Word is a prompt once it has been shown for 5 s; one that closes sooner is a progress
+window. While Word counts the pages or exports the PDF, no window is a prompt, because Word can show
+a progress window for as long as that work takes. If Word stays in one of those steps, the run ends
+as `timeout` instead, also when a real dialog waits there, and `prompts` stays empty. A dialog still
+shown when such a step has ended is a prompt 5 s later.
 
 `result.json` also holds the Word version and build, the input's SHA-256, how Word was closed
 (`cleanup`), the id of a Word process that was left running (`leftRunning`), and the other Word
@@ -144,9 +146,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\word-check\word-chec
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\word-check\word-check.Tests.ps1 -Word
 ```
 
-The first command never starts Word. It tests the rules with made-up values, processes, documents
-and recovery files. Where it runs the whole script, it uses a copy that cannot start any process,
-reads no real recovery data and sees no real Word processes. Those tests need an installed Word.
+The first command never starts Word. It tests the rules with made-up values, processes, documents,
+windows and recovery files. Where it runs the whole script, it uses a copy that cannot start any
+process, reads no real recovery data and sees no real Word processes. Those tests need an installed
+Word.
 
 With `-Word`, the tests also run the real check on files they create: a good file, every kind of
 damage, a hang before the file is opened, an error after it, and a second Word that holds its

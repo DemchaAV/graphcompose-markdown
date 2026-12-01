@@ -82,6 +82,30 @@ function Get-FailureOutcome([string]$Stage, [Exception]$Cause) {
     'rejected'
 }
 
+# The state the process that talks to Word saved last, or $null while it cannot be read. A read
+# can block that process from replacing the file for a moment; it repeats the replacement.
+function Read-Status([string]$Path) {
+    try { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
+}
+
+# Which dialogs of Word wait for an answer? A visible dialog window counts once it has been shown
+# for 5 s; one that closes sooner is a progress window. While Word counts the pages or exports the
+# PDF, no window counts: Word can show a progress window for as long as that takes, and a hang
+# there ends at the timeout. A dialog still shown when that step ends counts 5 s later. The step is
+# read from $StatusFile, and only while a dialog is shown; a step that cannot be read counts as
+# any other step. $ShownSince maps each window handle to the time it was first seen, and is updated.
+function Get-PromptWindows($Windows, [hashtable]$ShownSince, [double]$Now, [string]$StatusFile) {
+    $dialogs = @($Windows | Where-Object { $_.Visible -and $_.ClassName -match '^(#32770|NUIDialog|bosa_sdm_.*)$' })
+    if ($dialogs.Count -and [string](Read-Status $StatusFile).stage -in 'pages', 'export') { $dialogs = @() }
+    foreach ($key in @($ShownSince.Keys)) {
+        if (@($dialogs | Where-Object { $_.Hwnd -eq $key }).Count -eq 0) { $ShownSince.Remove($key) }
+    }
+    foreach ($dialog in $dialogs) {
+        if (-not $ShownSince.ContainsKey($dialog.Hwnd)) { $ShownSince[$dialog.Hwnd] = $Now }
+    }
+    @($dialogs | Where-Object { $Now - $ShownSince[$_.Hwnd] -ge 5 })
+}
+
 # May the created process be ended by force? Every document window must be known: the checked
 # copy (its name holds $Token), the start-up document recorded when ownership was proved, or a
 # frame without a document. $Windows must come from a strict listing.

@@ -21,8 +21,6 @@ $ErrorActionPreference = 'Stop'
 Add-Type -Path (Join-Path $PSScriptRoot 'WordCheck.Native.cs')
 
 $exitCodes = @{ ok = 0; error = 1; refused = 2; rejected = 3; prompt = 4; timeout = 5 }
-$promptClasses = '^(#32770|NUIDialog|bosa_sdm_.*)$'
-$promptSeconds = 5     # a dialog that closes sooner is a progress window
 $exitSeconds = 60      # Word can need more than 5 s to exit, also after a kill
 
 # Renders every page of the PDF with the PDF component that is part of Windows.
@@ -57,10 +55,6 @@ function Export-PageImages([string]$Pdf, [string]$Directory) {
         }
         $image
     }
-}
-
-function Read-Status([string]$Path) {
-    try { Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null }
 }
 
 # Compares the recovery data with what this run accepts: nothing, or the files in the manifest.
@@ -185,15 +179,7 @@ try {
     $shownSince = @{}
     while (-not $worker.Process.WaitForExit(500)) {
         $now = $clock.Elapsed.TotalSeconds
-        $dialogs = @([WordCheckNative]::TopLevelWindows($desktop, $created.Id, $false) |
-            Where-Object { $_.Visible -and $_.ClassName -match $promptClasses })
-        foreach ($key in @($shownSince.Keys)) {
-            if (@($dialogs | Where-Object { $_.Hwnd -eq $key }).Count -eq 0) { $shownSince.Remove($key) }
-        }
-        foreach ($dialog in $dialogs) {
-            if (-not $shownSince.ContainsKey($dialog.Hwnd)) { $shownSince[$dialog.Hwnd] = $now }
-        }
-        $prompts = @($dialogs | Where-Object { $now - $shownSince[$_.Hwnd] -ge $promptSeconds })
+        $prompts = @(Get-PromptWindows ([WordCheckNative]::TopLevelWindows($desktop, $created.Id, $false)) $shownSince $now $statusFile)
         if ($prompts.Count) {
             $result.prompts = @($prompts | ForEach-Object { "$($_.ClassName): $($_.Title)" })
             $result.outcome = 'prompt'

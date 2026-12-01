@@ -217,6 +217,73 @@ Test 'at a timeout, Word is left running when the copy and another document are 
     Assert-Refused (Get-TimeoutRefusal @((New-Window 3 "$token.docx - Word"), (New-Window 9 'letter.docx - Word'))) 'letter'
 }
 
+'Prompt rules'
+# Made-up dialog windows and status files. Times are seconds since Word started.
+function Write-Stage([string]$Stage, [string]$Path = (Join-Path $work ('status-' + [guid]::NewGuid().ToString('N') + '.json'))) {
+    @{ stage = $Stage } | ConvertTo-Json | Set-Content -LiteralPath $Path -Encoding UTF8
+    $Path
+}
+# How many dialogs count as prompts at each time, when $Windows are shown from the first time on.
+function Get-PromptCounts($Windows, [string]$StatusFile, [double[]]$Times) {
+    $shownSince = @{}
+    foreach ($time in $Times) { @(Get-PromptWindows $Windows $shownSince $time $StatusFile).Count }
+}
+$dialog = New-Window 50 'Microsoft Word' 'NUIDialog'
+Test 'a dialog shown for 5 s is a prompt in every step but page counting and export' {
+    foreach ($stage in 'attach', 'open', 'opened', 'fault', 'close') {
+        Assert-Equal '0,0,1' ((Get-PromptCounts @($dialog) (Write-Stage $stage) 10, 14.9, 15) -join ',') "prompts in '$stage'"
+    }
+}
+Test 'every kind of Word dialog window counts' {
+    foreach ($class in '#32770', 'NUIDialog', 'bosa_sdm_msword') {
+        Assert-Equal '0,1' ((Get-PromptCounts @(New-Window 51 'Microsoft Word' $class) (Write-Stage 'open') 0, 5) -join ',') $class
+    }
+}
+Test 'a hidden dialog and a document window are no prompts' {
+    $hidden = [pscustomobject]@{ Hwnd = 52; ClassName = 'NUIDialog'; Title = 'Microsoft Word'; Visible = $false }
+    Assert-Equal '0,0' ((Get-PromptCounts @($hidden, (New-Window 3 "$token.docx - Word")) (Write-Stage 'open') 0, 600) -join ',') 'prompts'
+}
+Test 'while Word counts the pages or exports the PDF, no dialog is a prompt' {
+    foreach ($stage in 'pages', 'export') {
+        Assert-Equal '0,0,0' ((Get-PromptCounts @($dialog) (Write-Stage $stage) 0, 5, 600) -join ',') "prompts in '$stage'"
+    }
+}
+Test 'a dialog still shown after the export counts 5 s after the step ended' {
+    # The dialog appears before the pages are counted, so it also shows that the time it was seen
+    # then is not kept through the export.
+    $statusFile = Write-Stage 'opened'
+    $shownSince = @{}
+    Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince 0 $statusFile).Count 'prompts at 0 s'
+    [void](Write-Stage 'export' $statusFile)
+    foreach ($time in 1, 50, 100) { Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince $time $statusFile).Count "prompts at $time s" }
+    [void](Write-Stage 'close' $statusFile)
+    Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince 101 $statusFile).Count 'prompts at 101 s'
+    Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince 105.9 $statusFile).Count 'prompts at 105.9 s'
+    Assert-Equal 1 @(Get-PromptWindows @($dialog) $shownSince 106 $statusFile).Count 'prompts at 106 s'
+}
+Test 'a step that cannot be read counts as any other step' {
+    $broken = Join-Path $work 'broken-status.json'
+    Set-Content -LiteralPath $broken -Value '{ "stage": "exp'
+    foreach ($statusFile in (Join-Path $work 'no-such-status.json'), $broken) {
+        Assert-Equal '0,1' ((Get-PromptCounts @($dialog) $statusFile 0, 5) -join ',') "prompts with $statusFile"
+    }
+}
+Test 'the steps without prompts are the ones the process that talks to Word saves' {
+    $worker = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'word-worker.ps1'))
+    foreach ($stage in 'pages', 'export') {
+        if ($worker -notmatch "Set-Stage '$stage'") { throw "word-worker.ps1 has no step '$stage'" }
+    }
+}
+Test 'a dialog that closes and opens again is timed anew' {
+    $statusFile = Write-Stage 'open'
+    $shownSince = @{}
+    Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince 0 $statusFile).Count 'prompts at 0 s'
+    Assert-Equal 0 @(Get-PromptWindows @() $shownSince 3 $statusFile).Count 'prompts at 3 s'
+    Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince 4 $statusFile).Count 'prompts at 4 s'
+    Assert-Equal 0 @(Get-PromptWindows @($dialog) $shownSince 8.9 $statusFile).Count 'prompts at 8.9 s'
+    Assert-Equal 1 @(Get-PromptWindows @($dialog) $shownSince 9 $statusFile).Count 'prompts at 9 s'
+}
+
 function New-RecoveryFile($Path = 'C:\r\one.asd', $Size = 10, $Time = '2026-01-02T03:04:05.0000006Z', $Sha256 = ('a' * 64)) {
     [pscustomobject]@{ path = $Path; size = $Size; lastWriteTimeUtc = $Time; sha256 = $Sha256 }
 }
