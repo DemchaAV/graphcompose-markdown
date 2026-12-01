@@ -1,0 +1,2 @@
+check: pdf.table-row-lines
+observed: later backgrounds cover part of the thickness of row lines, in percent: [50]

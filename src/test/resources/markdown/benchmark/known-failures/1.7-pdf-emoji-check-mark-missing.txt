@@ -1,0 +1,2 @@
+check: pdf.emoji-check-mark
+observed: not drawn: U+2705

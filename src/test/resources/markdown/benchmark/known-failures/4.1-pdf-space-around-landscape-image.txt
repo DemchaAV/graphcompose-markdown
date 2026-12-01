@@ -1,0 +1,2 @@
+check: pdf.landscape-image-space
+observed: there is a large empty space above and below the landscape image

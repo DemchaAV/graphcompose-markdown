@@ -1,0 +1,2 @@
+check: docx.table-column-widths
+observed: the ID column is as wide as the Description column

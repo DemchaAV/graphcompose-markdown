@@ -1,0 +1,2 @@
+check: docx.table-header-repeated
+observed: the header row is not marked to repeat

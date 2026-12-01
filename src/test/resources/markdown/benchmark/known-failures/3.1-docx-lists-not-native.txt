@@ -1,0 +1,2 @@
+check: docx.native-lists
+observed: no list item is a Word list item

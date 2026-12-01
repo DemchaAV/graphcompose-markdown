@@ -1,0 +1,2 @@
+check: pdf.hryvnia-sign
+observed: not drawn: U+20B4

@@ -1,0 +1,2 @@
+check: pdf.table-code-covered
+observed: a later background covers part of the identifier

@@ -1,0 +1,2 @@
+check: docx.heading-keep-next-table-in-list
+observed: no heading has keepNext

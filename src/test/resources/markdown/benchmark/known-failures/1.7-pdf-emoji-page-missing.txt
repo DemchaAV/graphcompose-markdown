@@ -1,0 +1,2 @@
+check: pdf.emoji-page
+observed: not drawn: U+1F4C4

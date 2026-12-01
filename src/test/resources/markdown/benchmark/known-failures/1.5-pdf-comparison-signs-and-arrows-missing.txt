@@ -1,0 +1,2 @@
+check: pdf.comparison-signs-and-arrows
+observed: not drawn: U+2190 U+2192 U+2260 U+2264 U+2265

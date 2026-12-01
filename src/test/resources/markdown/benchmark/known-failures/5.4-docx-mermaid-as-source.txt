@@ -1,0 +1,2 @@
+check: docx.mermaid
+observed: shown as source

@@ -1,0 +1,2 @@
+check: docx.sup-tag
+observed: shown as text: <sup> </sup>

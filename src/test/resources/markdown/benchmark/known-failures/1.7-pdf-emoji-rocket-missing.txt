@@ -1,0 +1,2 @@
+check: pdf.emoji-rocket
+observed: not drawn: U+1F680

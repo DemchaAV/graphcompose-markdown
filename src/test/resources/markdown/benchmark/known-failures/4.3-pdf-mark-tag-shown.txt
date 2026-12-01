@@ -1,0 +1,2 @@
+check: pdf.mark-tag
+observed: shown as text: <mark> </mark>

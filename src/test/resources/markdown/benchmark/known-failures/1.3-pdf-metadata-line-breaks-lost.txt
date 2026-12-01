@@ -1,0 +1,2 @@
+check: pdf.hard-line-breaks-in-metadata
+observed: no line break before: Author: | Purpose:

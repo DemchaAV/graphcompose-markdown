@@ -1,0 +1,2 @@
+check: pdf.emoji-laptop
+observed: not drawn: U+1F4BB

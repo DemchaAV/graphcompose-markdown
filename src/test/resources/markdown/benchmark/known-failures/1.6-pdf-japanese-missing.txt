@@ -1,0 +1,2 @@
+check: pdf.japanese
+observed: not drawn: U+3002 U+3068 U+306E U+30AD U+30C8 U+30C9 U+30E1 U+30E5 U+30F3 U+6210 U+65E5 U+672C U+751F U+7DE8 U+8A9E U+96C6

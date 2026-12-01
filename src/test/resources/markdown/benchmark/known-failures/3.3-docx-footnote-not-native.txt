@@ -1,0 +1,2 @@
+check: docx.native-footnote
+observed: there is no Word footnote reference

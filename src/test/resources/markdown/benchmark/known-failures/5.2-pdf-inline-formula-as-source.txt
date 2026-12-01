@@ -1,0 +1,2 @@
+check: pdf.inline-formula
+observed: shown as source
