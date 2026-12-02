@@ -6,6 +6,87 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **`Rendered.diagnostics()` reports what a document cannot keep as written.** A new package,
+  `io.github.demchaav.markdown.diagnostics`, holds the sealed `MarkdownDiagnostic` (`message()`,
+  `line()`) and its three records; the list gives the unsupported places first, in document order
+  (footnotes last), then the lost characters:
+  - `UnsupportedContent(kind, raw, line)` for every raw HTML block, inline HTML tag, formula
+    (`$...$`, `$$...$$`) and Mermaid diagram the outputs show as source, with its source line
+    (`render(MarkdownDocument)` gives no lines). `UnsupportedKind` is `HTML_BLOCK`, `HTML_INLINE`,
+    `FORMULA` or `MERMAID`; other unmodelled syntax in a Flexmark tree passed to
+    `render(Document)` with extra extensions is reported as one of the two HTML kinds. Formulas
+    follow Pandoc's dollar-math rule, so `$250.00`, `$5 and $10`, an escaped `\$` and dollars in
+    code are not formulas, while prose such as `$HOME/$USER` is.
+  - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character the PDF font has no
+    glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters.
+  - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
+    lone-surrogate code point, or a control character such as a tab outside a code block, which
+    PDF and DOCX both drop. Invisible format characters (soft hyphen, zero-width space, joiners,
+    direction marks) are dropped too and not reported.
+
+  The character check reads the built document, needs no layout and logs nothing, so it reports
+  the same on every render in the same JVM whatever the SLF4J binding. It runs once (on the first
+  `diagnostics()` call, the first PDF or page-image output, or in strict mode the first DOCX
+  output) and is kept; PDF and page-image output now always run it. Not seen: text a custom
+  renderer draws in a chart or barcode node, the markers of the engine's own list node (the
+  library's lists are checked), row and column styles of a plain-text table cell, a paragraph's
+  bullet prefix and a page reference's placeholder text. Plain-text paragraphs (front matter,
+  image alt text, raw source, book TOC entries) are checked in their own style, so a
+  `MissingGlyph` there may name the regular face. `occurrences` counts the text before layout:
+  footer text once, though every page repeats it, and an Arabic lam-alef pair, drawn as one `?`,
+  as two. A font the check cannot open, or an unknown family, is skipped; PDF and page-image
+  output then fail with the engine's own error. Raw HTML inside image alt text or an undefined
+  `[...]` reference is shown as text but, as before, not reported. With `:::` blocks a formula
+  next to a fence can be missed, or reported where none is shown.
+- **`MarkdownDiagnosticsException`** (in the same package) extends `UnsupportedMarkdownException`,
+  so existing `catch` blocks keep working, and adds `diagnostics()` with every problem found. Its
+  message is `strict mode: N problems` followed by one line per problem (at most 20, then
+  `… and K more`), for example `line 3: unsupported inline HTML kept as text: "<u>"`.
+- **`RenderContext.availableWidth()` and `RenderContext.withAvailableWidth(double)`** carry the
+  width left for the block being rendered, so a custom container renderer can pass its inner width
+  to its children (see `docs/custom-renderers.md`). The width starts at the theme's content width,
+  so top-level blocks and renderers written for 0.5.0 behave as before; `withTextColor` keeps the
+  width, a negative width is kept as zero and a non-finite one is rejected.
+- **CLI warnings.** After writing, `gcmd` prints each problem as a `warning: …` line on stderr
+  (at most 20, then `… and K more`) and exits 0; unsupported places carry their line
+  (`warning: line N: …`). A DOCX gets no missing-glyph warnings. stdout carries only the document.
+
+### Changed
+- **Strict mode lists every problem at once, and refuses more.** `render(...)` now throws
+  `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place instead of
+  stopping at the first raw HTML; formulas and Mermaid diagrams, which passed before, are refused
+  too. Characters an output would lose are refused by that output, before its first byte is
+  written (no file is created): `toPdfBytes`, both `writePdf`, `toImages` and `toImage` for
+  missing glyphs and removed characters, `toDocxBytes` and both `writeDocx` for removed characters
+  only. Because `render` refuses first, a document with both problems reports only its
+  unsupported places; the outputs refuse the lost characters once those places are fixed.
+- **CLI `--strict`** prints `error: strict mode: N problems` and the list on stderr (at most 20,
+  then `… and K more`), writes no output file and nothing to stdout, and exits 1. Unsupported
+  Markdown used to be reported as `error: failed to render: strict mode: …` with the first place
+  only.
+- **Bulleted and task item text starts slightly further left (1.66 pt)**, because the gap after
+  the bullet or checkbox is now the same as after a number (see Fixed). Numbered items do not move.
+
+### Fixed
+- **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
+  their container.** They were sized to the page's content width: the PDF render failed, and in
+  DOCX the table ran past the right margin and the document was written without layout, so
+  headings lost `keepNext` and table rows `cantSplit`. Now each container hands its children the
+  width left inside it; top-level tables keep exactly their width. Images already fitted and are
+  unchanged.
+- **Tables with columns narrower than the cell padding render.** A table whose columns are
+  narrower than the cell's left and right padding (in a deeply nested container, or with very many
+  columns at the top level) failed; now only then does the side padding narrow, down to zero, and
+  every cell is kept. Tables whose columns hold the padding are unchanged. A container that leaves
+  no more than 2 pt fails with `No room for a table of N columns`.
+- **Bulleted, numbered and task lists share their item spacing.** The gap after a bullet or a
+  checkbox took the engine's larger default font, so those items stood further apart than numbered
+  ones, tight and loose alike, in PDF and DOCX. Still open: in DOCX a task list inside a blockquote
+  is about 1 pt taller per item than a numbered one (equal in PDF); and list text alignment — a
+  following paragraph, code block, quote or table in a list item still starts under the marker,
+  not under the item text, which needs a rendering-engine change.
+
 ## v0.5.0 — 2026-11-30
 
 Minor release: migrates the underlying layout engine to **GraphCompose `2.5.3`**, adds **beta
