@@ -29,9 +29,11 @@ import io.github.demchaav.markdown.theme.style.InlineStyle;
 import io.github.demchaav.markdown.theme.tokens.FontFamily;
 
 import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,8 +51,9 @@ import java.util.Optional;
  * colour glyph from the optional {@code graph-compose-emoji} artifact, else literal
  * {@code :shortcode:} text in the surrounding style. An inline image
  * ({@code ![alt](src)} amid other text) resolves through the theme's
- * {@link ImageResolver} to an inline image at line height (aspect ratio preserved),
- * falling back to its alt text when the source cannot be resolved.</p>
+ * {@link ImageResolver} to an inline image at line height, or at its own height when that is
+ * smaller (aspect ratio preserved), falling back to its alt text (its source when the alt
+ * text is empty) when the source cannot be resolved.</p>
  */
 public final class InlineRenderer {
 
@@ -182,9 +185,10 @@ public final class InlineRenderer {
             Optional<byte[]> bytes = imageResolver.resolve(image.source());
             if (bytes.isPresent() && bytes.get().length > 0) {
                 appendInlineImage(rich, bytes.get(), base, decor);
-            } else if (!image.alt().isEmpty()) {
-                // Unresolved (or no resolver): fall back to the alt text rather than dropping it.
-                emit(rich, image.alt(), base, decor, false);
+            } else {
+                // Unresolved (or no resolver): fall back to the alt text rather than dropping
+                // the image, or to its source when it has no alt text, as a block image does.
+                emit(rich, image.alt().isEmpty() ? image.source() : image.alt(), base, decor, false);
             }
         } else if (node instanceof FootnoteRefRun ref) {
             emitFootnoteRef(rich, ref, base);
@@ -223,23 +227,45 @@ public final class InlineRenderer {
     }
 
     /**
-     * Emits a resolved inline image at line height, preserving its aspect ratio (so a wide
-     * badge stays wide), and carrying any surrounding link annotation. If the bytes cannot be
-     * decoded for their dimensions, it falls back to a square box at line height.
+     * Emits a resolved inline image at line height, or at its own height (one pixel to one
+     * point) when that is smaller, so a small image is never enlarged; its aspect ratio is kept
+     * (so a wide badge stays wide), and it carries any surrounding link annotation. If the size
+     * cannot be read from the bytes, it falls back to a square box at line height.
      */
     private void appendInlineImage(RichText rich, byte[] data, InlineStyle base, Decor decor) {
         double height = base.size();
         double width = height;
-        try {
-            BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(data));
-            if (decoded != null && decoded.getHeight() > 0) {
-                width = height * ((double) decoded.getWidth() / decoded.getHeight());
-            }
-        } catch (IOException | RuntimeException ignored) {
-            // Undecodable bytes (e.g. SVG, which ImageIO does not read): keep the square box.
+        double[] size = pixelSize(data);
+        if (size != null) {
+            height = Math.min(height, size[1]);
+            width = height * size[0] / size[1];
         }
         rich.image(DocumentImageData.fromBytes(data), width, height,
                 InlineImageAlignment.CENTER, 0.0, linkOptionsOrNull(decor.linkUrl()));
+    }
+
+    /**
+     * The size of a picture in pixels, {@code {width, height}}, read from its header without
+     * decoding it, or {@code null} when no image reader reads it (an SVG, say) or a side is zero.
+     */
+    static double[] pixelSize(byte[] data) {
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
+            Iterator<ImageReader> readers = in == null ? null : ImageIO.getImageReaders(in);
+            if (readers == null || !readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                return width > 0 && height > 0 ? new double[]{width, height} : null;
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
     }
 
     private void emit(RichText rich, String text, InlineStyle base, Decor decor, boolean code) {

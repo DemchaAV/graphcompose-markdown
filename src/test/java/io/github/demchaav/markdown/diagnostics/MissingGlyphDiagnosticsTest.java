@@ -134,9 +134,10 @@ class MissingGlyphDiagnosticsTest {
                 Path.of("src/test/resources/markdown/benchmark/rendering-benchmark.md"), StandardCharsets.UTF_8);
         MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render(benchmark);
 
-        // the benchmark's HTML, formulas and Mermaid come first; every other diagnostic is a glyph
+        // the benchmark's HTML, formulas and Mermaid come first, then its two remote images, which
+        // the default resolver does not fetch; every other diagnostic is a glyph
         List<MarkdownDiagnostic> diagnostics = rendered.diagnostics().stream()
-                .filter(d -> !(d instanceof UnsupportedContent))
+                .filter(d -> !(d instanceof UnsupportedContent || d instanceof UnavailableImage))
                 .toList();
 
         assertThat(diagnostics).isNotEmpty().allMatch(d -> d instanceof MissingGlyph);

@@ -1,2 +1,0 @@
-check: pdf.small-image-size
-observed: the small image is stretched to the full content width

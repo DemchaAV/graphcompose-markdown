@@ -3,7 +3,6 @@ package io.github.demchaav.markdown.render;
 import com.demcha.compose.document.dsl.ParagraphBuilder;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
-import com.demcha.compose.document.image.DocumentImageFitMode;
 import com.demcha.compose.document.node.DocumentBookmarkOptions;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentCornerRadius;
@@ -274,15 +273,29 @@ public final class BuiltinRenderers {
         }
     }
 
-    /** Renders an image fitted to the content width, falling back to muted alt text. */
+    /**
+     * Renders an image at its own size, one pixel to one point, made smaller (aspect ratio kept)
+     * only to fit the width it stands in and the height of the page's text area; a small image is
+     * never enlarged. An image that cannot be resolved falls back to its alt text in muted italic
+     * (its source when the alt text is empty).
+     */
     public static final class ImageRenderer implements NodeRenderer<ImageNode> {
         @Override
         public void render(ImageNode node, SectionBuilder host, RenderContext ctx) {
-            double width = ctx.tokens().page().contentWidth();
             Optional<byte[]> bytes = ctx.images().resolve(node.source());
-            if (bytes.isPresent()) {
+            if (bytes.isPresent() && bytes.get().length > 0) {
                 byte[] data = bytes.get();
-                host.addImage(img -> img.source(data).fitToBounds(width, width).fitMode(DocumentImageFitMode.CONTAIN));
+                // Given no size, the engine draws an image at its own size; a larger one is given
+                // the size that fits, by one scale for both sides, so no box is left around it.
+                double[] size = InlineRenderer.pixelSize(data);
+                double scale = size == null ? 1.0
+                        : Math.min(1.0, Math.min(ctx.availableWidth() / size[0], pageTextHeight(ctx) / size[1]));
+                host.addImage(img -> {
+                    img.source(data);
+                    if (scale < 1.0) {
+                        img.size(size[0] * scale, size[1] * scale);
+                    }
+                });
             } else {
                 String alt = node.alt().isEmpty() ? node.source() : node.alt();
                 DocumentTextStyle muted = DocumentTextStyle.builder()
@@ -293,6 +306,12 @@ public final class BuiltinRenderers {
                         .build();
                 host.addParagraph(p -> p.text("[" + alt + "]").textStyle(muted));
             }
+        }
+
+        /** The height of the page's text area: the page less its top and bottom margins. */
+        private static double pageTextHeight(RenderContext ctx) {
+            var page = ctx.tokens().page();
+            return page.pageSize().height() - page.margin().top() - page.margin().bottom();
         }
     }
 

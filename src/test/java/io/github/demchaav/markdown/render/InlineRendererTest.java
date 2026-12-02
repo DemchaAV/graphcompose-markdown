@@ -48,7 +48,7 @@ class InlineRendererTest {
 
     @Test
     void resolvedInlineImageBecomesAnImageRunPreservingAspectRatio() {
-        byte[] wideBadge = png(4, 2); // width:height == 2:1
+        byte[] wideBadge = png(40, 20); // width:height == 2:1, taller than the line
         InlineRenderer renderer = new InlineRenderer(null, source -> Optional.of(wideBadge));
 
         RichText rich = renderer.render(
@@ -64,6 +64,26 @@ class InlineRendererTest {
         InlineImageRun image = (InlineImageRun) runs.get(1);
         assertThat(image.height()).isEqualTo(BASE.size());
         assertThat(image.width()).isCloseTo(BASE.size() * 2.0, within(0.001)); // aspect preserved
+    }
+
+    @Test
+    void anInlineImageSmallerThanTheLineKeepsItsOwnSize() {
+        byte[] tiny = png(4, 2);
+        InlineRenderer renderer = new InlineRenderer(null, source -> Optional.of(tiny));
+
+        InlineImageRun image = (InlineImageRun) renderer.render(
+                List.of(new ImageRun("tiny.png", "alt", null)), BASE).runs().get(0);
+
+        assertThat(image.width()).isEqualTo(4.0);
+        assertThat(image.height()).isEqualTo(2.0);
+    }
+
+    @Test
+    void anUnresolvedInlineImageWithoutAltTextShowsItsSource() {
+        RichText rich = new InlineRenderer().render(List.of(new ImageRun("missing.png", "", null)), BASE);
+
+        assertThat(rich.runs()).hasSize(1);
+        assertThat(((InlineTextRun) rich.runs().get(0)).text()).isEqualTo("missing.png");
     }
 
     @Test

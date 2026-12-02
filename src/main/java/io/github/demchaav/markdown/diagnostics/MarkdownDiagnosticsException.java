@@ -8,7 +8,8 @@ import java.util.List;
  * Thrown in strict mode when a document would not keep its content as written:
  * <ul>
  *   <li>by {@code MarkdownComposer.render(...)}, when the document holds content the library
- *       shows as its source ({@link UnsupportedContent}); every such place is listed;</li>
+ *       shows as its source ({@link UnsupportedContent}) or an image it cannot show
+ *       ({@link UnavailableImage}); every such place is listed;</li>
  *   <li>by an output that would lose characters: PDF and page-image output when a character has
  *       no glyph or is removed, DOCX output when a character is removed. It is thrown before the
  *       first byte is written, so no output file is created.</li>
