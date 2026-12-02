@@ -22,7 +22,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Renders a GFM table with even fixed columns, a styled header row, and per-column alignment. */
+/**
+ * Renders a GFM table with even fixed columns, a styled header row that repeats on every page
+ * the table continues on, and per-column alignment.
+ */
 public final class TableRenderer implements NodeRenderer<TableNode> {
 
     @Override
@@ -51,6 +54,9 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
                 columns[i] = DocumentTableColumn.fixed(colWidth);
             }
             table.columns(columns);
+            // The engine draws the header row again at the top of each page the table continues
+            // on, and marks it w:tblHeader in DOCX so that Word repeats it too.
+            table.repeatHeader();
             table.headerCells(buildRow(node.header(), node.alignments(), cols, ctx, headerInline, style,
                     cellPadding, border, true));
             for (List<TableCellNode> row : node.bodyRows()) {
