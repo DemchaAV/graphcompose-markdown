@@ -10,6 +10,10 @@ import com.demcha.compose.document.output.DocumentHeaderFooterZone;
 import com.demcha.compose.document.output.DocumentPageNumbering;
 import com.demcha.compose.document.output.DocumentViewerPreferences;
 import com.demcha.compose.document.style.DocumentColor;
+import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
+import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
+import io.github.demchaav.markdown.diagnostics.MissingGlyph;
+import io.github.demchaav.markdown.diagnostics.RemovedCharacter;
 import io.github.demchaav.markdown.extension.CustomBlockParser;
 import io.github.demchaav.markdown.extension.DefaultImageResolver;
 import io.github.demchaav.markdown.extension.ImageResolver;
@@ -83,7 +87,7 @@ public final class MarkdownComposer {
                 throw new UnsupportedMarkdownException("strict mode: " + unsupported);
             }
         }
-        return new Rendered(document, renderTheme, openOutline);
+        return new Rendered(document, renderTheme, openOutline, strict);
     }
 
     /** Parses Markdown into the semantic model, honouring the {@code customBlocks} setting. */
@@ -245,6 +249,12 @@ public final class MarkdownComposer {
          * …). In the default lenient mode that content is surfaced as raw text instead
          * of being silently dropped.
          *
+         * <p>Strict mode also refuses output that would lose characters: PDF and page-image
+         * output throw a {@link MarkdownDiagnosticsException} when the font has no glyph for a
+         * character or a character would be removed, and DOCX output throws it when a character
+         * would be removed (DOCX keeps characters the PDF font lacks). The exception is thrown
+         * before anything is written. See {@link Rendered#diagnostics()}.</p>
+         *
          * @param enabled whether to reject unsupported content
          * @return this builder
          */
@@ -294,17 +304,25 @@ public final class MarkdownComposer {
     /**
      * A parsed, themed document ready to be written to PDF, DOCX (beta), or page images.
      * May be rendered to more than one sink; each call builds a fresh session.
+     *
+     * <p>A {@code Rendered} may be used from several threads at once, as long as the theme's
+     * resolvers and custom renderers allow it.</p>
      */
     public static final class Rendered {
 
         private final MarkdownDocument document;
         private final MarkdownTheme theme;
         private final boolean openOutline;
+        private final boolean strict;
 
-        private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline) {
+        /** Computed once, at the first {@link #diagnostics()} call or PDF/image/strict output. */
+        private volatile List<MarkdownDiagnostic> diagnostics;
+
+        private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict) {
             this.document = document;
             this.theme = theme;
             this.openOutline = openOutline;
+            this.strict = strict;
         }
 
         /** @return the underlying semantic document tree */
@@ -313,14 +331,96 @@ public final class MarkdownComposer {
         }
 
         /**
+         * The characters this document loses in its output, in the order they first appear.
+         *
+         * <ul>
+         *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, so PDF and
+         *       page-image output draw {@code '?'}. DOCX output keeps the character.</li>
+         *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
+         *       character such as a tab outside a code block, which PDF and DOCX output both
+         *       drop without a trace.</li>
+         * </ul>
+         *
+         * <p>The check reads the built document and needs no layout; it logs nothing, so it
+         * reports the same problems on every call whatever the logging set-up. It runs once,
+         * at the first call of this method, the first PDF or page-image output, or (in strict
+         * mode) the first DOCX output, and the result is kept. In the default mode the outputs are written as before; in
+         * {@linkplain Builder#strictMode(boolean) strict mode} they throw a
+         * {@link MarkdownDiagnosticsException} instead.</p>
+         *
+         * <p>Not checked: text a custom renderer draws inside a chart or barcode node, and the
+         * markers of an engine list node a custom renderer adds (the library's own lists are
+         * checked, markers included). Unsupported Markdown (raw HTML and the like) is not reported here; strict mode
+         * refuses it in {@link MarkdownComposer#render(String)}.</p>
+         *
+         * @return an immutable list, empty when nothing is lost
+         * @throws DocumentRenderingException if the document cannot be built
+         */
+        public List<MarkdownDiagnostic> diagnostics() throws DocumentRenderingException {
+            List<MarkdownDiagnostic> known = diagnostics;
+            if (known != null) {
+                return known;
+            }
+            try (DocumentSession session = newSession()) {
+                populate(session, false);
+                return diagnosticsOf(session);
+            }
+        }
+
+        /** Computes the diagnostics from a populated session once, and keeps them. */
+        private List<MarkdownDiagnostic> diagnosticsOf(DocumentSession session) {
+            List<MarkdownDiagnostic> known = diagnostics;
+            if (known == null) {
+                synchronized (this) {
+                    known = diagnostics;
+                    if (known == null) {
+                        known = TextCoverage.check(session.roots(), theme);
+                        diagnostics = known;
+                    }
+                }
+            }
+            return known;
+        }
+
+        /**
+         * Before PDF or page-image output: computes the diagnostics and, in strict mode, refuses
+         * a document that loses any character.
+         */
+        private void checkPdf(DocumentSession session) {
+            List<MarkdownDiagnostic> found = diagnosticsOf(session);
+            if (strict && !found.isEmpty()) {
+                throw new MarkdownDiagnosticsException(found);
+            }
+        }
+
+        /**
+         * Before DOCX output: in strict mode, refuses a document whose characters would be
+         * removed. DOCX keeps the characters the PDF font lacks, so missing glyphs do not count.
+         */
+        private void checkDocx(DocumentSession session) {
+            if (!strict) {
+                return;
+            }
+            List<MarkdownDiagnostic> removed = diagnosticsOf(session).stream()
+                    .filter(d -> d instanceof RemovedCharacter)
+                    .toList();
+            if (!removed.isEmpty()) {
+                throw new MarkdownDiagnosticsException(removed);
+            }
+        }
+
+        /**
          * Renders to a PDF byte array.
          *
          * @return the PDF bytes
-         * @throws DocumentRenderingException if rendering fails
+         * @throws MarkdownDiagnosticsException in strict mode, if the PDF would lose characters
+         *                                      (see {@link #diagnostics()})
+         * @throws DocumentRenderingException   if rendering fails
          */
         public byte[] toPdfBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, true);
+                checkPdf(session);
                 return session.toPdfBytes();
             }
         }
@@ -329,11 +429,14 @@ public final class MarkdownComposer {
          * Renders to a PDF file.
          *
          * @param path the output file
-         * @throws DocumentRenderingException if rendering fails
+         * @throws MarkdownDiagnosticsException in strict mode, if the PDF would lose characters
+         *                                      (see {@link #diagnostics()}); no file is written
+         * @throws DocumentRenderingException   if rendering fails
          */
         public void writePdf(Path path) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, true);
+                checkPdf(session);
                 session.buildPdf(path);
             }
         }
@@ -342,11 +445,14 @@ public final class MarkdownComposer {
          * Renders to a PDF output stream.
          *
          * @param output the output stream
-         * @throws DocumentRenderingException if rendering fails
+         * @throws MarkdownDiagnosticsException in strict mode, if the PDF would lose characters
+         *                                      (see {@link #diagnostics()}); nothing is written
+         * @throws DocumentRenderingException   if rendering fails
          */
         public void writePdf(OutputStream output) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, true);
+                checkPdf(session);
                 session.writePdf(output);
             }
         }
@@ -360,12 +466,15 @@ public final class MarkdownComposer {
          * DOCX output is in beta — layout fidelity and API details may evolve.</p>
          *
          * @return the DOCX bytes
+         * @throws MarkdownDiagnosticsException in strict mode, if the DOCX would remove characters
+         *                                      (see {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
         public byte[] toDocxBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, false);
+                checkDocx(session);
                 return session.toDocxBytes();
             } catch (MissingBackendException e) {
                 throw new DocumentRenderingException(e.getMessage(), e);
@@ -382,6 +491,8 @@ public final class MarkdownComposer {
          *
          * @param path the output file; must not be {@code null}
          * @throws NullPointerException       if {@code path} is {@code null}
+         * @throws MarkdownDiagnosticsException in strict mode, if the DOCX would remove characters
+         *                                      (see {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
@@ -389,6 +500,7 @@ public final class MarkdownComposer {
             Objects.requireNonNull(path, "path");
             try (DocumentSession session = newSession()) {
                 populate(session, false);
+                checkDocx(session);
                 session.buildDocx(path);
             } catch (MissingBackendException e) {
                 throw new DocumentRenderingException(e.getMessage(), e);
@@ -405,6 +517,8 @@ public final class MarkdownComposer {
          *
          * @param output the output stream; must not be {@code null}
          * @throws NullPointerException       if {@code output} is {@code null}
+         * @throws MarkdownDiagnosticsException in strict mode, if the DOCX would remove characters
+         *                                      (see {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
@@ -412,6 +526,7 @@ public final class MarkdownComposer {
             Objects.requireNonNull(output, "output");
             try (DocumentSession session = newSession()) {
                 populate(session, false);
+                checkDocx(session);
                 session.writeDocx(output);
             } catch (MissingBackendException e) {
                 throw new DocumentRenderingException(e.getMessage(), e);
@@ -425,11 +540,14 @@ public final class MarkdownComposer {
          * @param dpi the render resolution in dots per inch (e.g. 96 for screen, 150+ for print)
          * @return one {@link BufferedImage} per page, in page order
          * @throws IllegalArgumentException   if {@code dpi <= 0}
+         * @throws MarkdownDiagnosticsException in strict mode, if the page images would lose
+         *                                      characters (see {@link #diagnostics()})
          * @throws DocumentRenderingException if rendering fails
          */
         public List<BufferedImage> toImages(int dpi) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, true);
+                checkPdf(session);
                 return session.toImages(dpi);
             }
         }
@@ -442,11 +560,14 @@ public final class MarkdownComposer {
          * @return the page as a {@link BufferedImage}
          * @throws IllegalArgumentException   if {@code dpi <= 0}
          * @throws IndexOutOfBoundsException  if {@code pageIndex} is out of range
+         * @throws MarkdownDiagnosticsException in strict mode, if the page images would lose
+         *                                      characters (see {@link #diagnostics()})
          * @throws DocumentRenderingException if rendering fails
          */
         public BufferedImage toImage(int pageIndex, int dpi) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, true);
+                checkPdf(session);
                 return session.toImage(pageIndex, dpi);
             }
         }

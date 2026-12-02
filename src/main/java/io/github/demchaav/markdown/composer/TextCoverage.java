@@ -1,0 +1,409 @@
+package io.github.demchaav.markdown.composer;
+
+import com.demcha.compose.document.node.DocumentNode;
+import com.demcha.compose.document.node.InlineHighlightRun;
+import com.demcha.compose.document.node.InlineRun;
+import com.demcha.compose.document.node.InlineTextRun;
+import com.demcha.compose.document.node.ListItem;
+import com.demcha.compose.document.node.ListNode;
+import com.demcha.compose.document.node.PageFieldNode;
+import com.demcha.compose.document.node.PageReferenceNode;
+import com.demcha.compose.document.node.ParagraphNode;
+import com.demcha.compose.document.node.TableNode;
+import com.demcha.compose.document.style.DocumentTextDecoration;
+import com.demcha.compose.document.style.DocumentTextStyle;
+import com.demcha.compose.document.table.DocumentTableCell;
+import com.demcha.compose.document.table.DocumentTableStyle;
+import com.demcha.compose.font.DefaultFonts;
+import com.demcha.compose.font.FontFamilyDefinition;
+import com.demcha.compose.font.FontLibrary;
+import com.demcha.compose.font.FontName;
+import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
+import io.github.demchaav.markdown.diagnostics.MissingGlyph;
+import io.github.demchaav.markdown.diagnostics.RemovedCharacter;
+import io.github.demchaav.markdown.theme.MarkdownTheme;
+import io.github.demchaav.markdown.theme.tokens.FooterTokens;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Finds the characters a document will lose: those its PDF font has no glyph for (the PDF draws
+ * {@code '?'}) and those the renderer removes without a trace.
+ *
+ * <p>It reads the document the composer built, through the public node records of the session
+ * ({@code DocumentSession.roots()}), plus the footer text, which is not a node. It needs no
+ * layout and logs nothing, so it gives the same answer on every call, whatever the logging
+ * set-up. A font face is resolved the way the engine resolves it ({@link FontLibrary#resolveFamily}
+ * and the text decoration) and asked whether it can encode each character: the WinAnsi encoding
+ * for the standard 14 fonts, the font's own character map for a registered font.</p>
+ *
+ * <p>A plain-text table cell (not a composed one) is checked in its own style or the table's
+ * default cell style; row and column styles are not applied. The library's own cells are
+ * composed paragraphs, so this only concerns a custom renderer.</p>
+ *
+ * <p>Not seen: text drawn inside a chart or a barcode node, and the markers of the engine's own
+ * list node, which the engine chooses and may replace while it lays the list out. The library
+ * never creates those nodes (its lists are paragraphs with their markers as text); a custom
+ * renderer that adds one gets no diagnostics for that text.</p>
+ */
+final class TextCoverage {
+
+    /** Context kept on each side of a character in an excerpt, in code points. */
+    private static final int EXCERPT_SIDE = 20;
+
+    private final Map<FontName, FontFamilyDefinition> families = new HashMap<>();
+    private final Map<String, Face> faces = new HashMap<>();
+    private final Map<Object, Finding> findings = new LinkedHashMap<>();
+    private final PDDocument scratch = new PDDocument();
+
+    private TextCoverage(MarkdownTheme theme) {
+        for (FontFamilyDefinition family : DefaultFonts.bundledFamilies()) {
+            families.put(family.name(), family);
+        }
+        for (FontFamilyDefinition family : theme.fontFamilies()) {
+            families.put(family.name(), family);
+        }
+    }
+
+    /**
+     * Checks a populated document.
+     *
+     * @param roots the session's root nodes
+     * @param theme the theme the session was built from (fonts and footer)
+     * @return the diagnostics in the order their characters first appear; empty when nothing is lost
+     */
+    static List<MarkdownDiagnostic> check(List<DocumentNode> roots, MarkdownTheme theme) {
+        TextCoverage coverage = new TextCoverage(theme);
+        try {
+            for (DocumentNode root : roots) {
+                coverage.walk(root);
+            }
+            coverage.footer(theme.tokens().footer());
+            List<MarkdownDiagnostic> result = new ArrayList<>(coverage.findings.size());
+            for (Finding finding : coverage.findings.values()) {
+                result.add(finding.toDiagnostic());
+            }
+            return List.copyOf(result);
+        } finally {
+            try {
+                coverage.scratch.close();
+            } catch (IOException ignored) {
+                // an in-memory document that was never saved
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- walk
+
+    private void walk(DocumentNode node) {
+        if (node == null) {
+            return;
+        }
+        if (node instanceof ParagraphNode paragraph) {
+            DocumentTextStyle style = paragraph.textStyle();
+            if (paragraph.inlineRuns() != null && !paragraph.inlineRuns().isEmpty()) {
+                runs(paragraph.inlineRuns(), style);
+            } else {
+                text(paragraph.text(), style, null, false);
+            }
+        } else if (node instanceof ListNode list) {
+            DocumentTextStyle style = list.textStyle();
+            for (String item : list.items()) {
+                text(item, style, null, false);
+            }
+            for (ListItem item : list.nestedItems()) {
+                listItem(item, style);
+            }
+        } else if (node instanceof TableNode table) {
+            for (List<DocumentTableCell> row : table.rows()) {
+                for (DocumentTableCell cell : row) {
+                    if (cell.hasComposedContent()) {
+                        walk(cell.content());
+                    } else {
+                        DocumentTextStyle style = cellStyle(cell.style());
+                        if (style == null) {
+                            style = cellStyle(table.defaultCellStyle());
+                        }
+                        for (String line : cell.lines()) {
+                            text(line, style, null, false);
+                        }
+                    }
+                }
+            }
+            return; // a table's cells are its content; children() would visit them twice
+        } else if (node instanceof PageReferenceNode reference) {
+            text("0123456789", reference.textStyle(), null, false);
+        } else if (node instanceof PageFieldNode field) {
+            text("0123456789", field.textStyle(), null, false);
+        }
+        List<DocumentNode> children = node.children();
+        if (children != null) {
+            for (DocumentNode child : children) {
+                walk(child);
+            }
+        }
+    }
+
+    private static DocumentTextStyle cellStyle(DocumentTableStyle style) {
+        return style == null ? null : style.textStyle();
+    }
+
+    private void listItem(ListItem item, DocumentTextStyle style) {
+        if (item.isRich()) {
+            runs(item.runs(), style);
+        } else {
+            text(item.label(), style, null, false);
+        }
+        for (ListItem child : item.children()) {
+            listItem(child, style);
+        }
+    }
+
+    /** Checks each run in its own style; excerpts come from the text of all the runs together. */
+    private void runs(List<InlineRun> runs, DocumentTextStyle parent) {
+        StringBuilder joined = new StringBuilder();
+        for (InlineRun run : runs) {
+            String text = runText(run);
+            if (text != null) {
+                joined.append(text);
+            }
+        }
+        String context = joined.toString();
+        int offset = 0;
+        for (InlineRun run : runs) {
+            String text = runText(run);
+            if (text == null) {
+                continue; // image, SVG and shape runs draw no characters
+            }
+            DocumentTextStyle style = run instanceof InlineTextRun textRun
+                    ? textRun.textStyle() : ((InlineHighlightRun) run).textStyle();
+            check(text, style, parent, false, context, offset);
+            offset += text.length();
+        }
+    }
+
+    private static String runText(InlineRun run) {
+        if (run instanceof InlineTextRun textRun) {
+            return textRun.text();
+        }
+        if (run instanceof InlineHighlightRun highlight) {
+            return highlight.text();
+        }
+        return null;
+    }
+
+    private void footer(FooterTokens footer) {
+        if (!footer.enabled()) {
+            return;
+        }
+        for (String text : new String[] {footer.leftText(), footer.centerText(), footer.rightText()}) {
+            // The composer sets no footer font; the engine draws the footer in Helvetica. The
+            // placeholders ({page}, {pages}, {date}) and the digits and date that replace them
+            // are all in Helvetica's encoding, so the text is checked as written.
+            text(text, null, null, true);
+        }
+    }
+
+    // ---------------------------------------------------------------- check
+
+    /**
+     * Checks one piece of text drawn in one style.
+     *
+     * @param footer footer text is drawn by another route: it does not remove control, private-use
+     *               or unassigned characters but draws {@code '?'} for them like any other
+     *               character the font lacks
+     */
+    private void text(String text, DocumentTextStyle style, DocumentTextStyle parent, boolean footer) {
+        check(text, style, parent, footer, text, 0);
+    }
+
+    /**
+     * Checks {@code text}, which starts at {@code offset} in {@code context}, the larger text an
+     * excerpt is taken from.
+     */
+    private void check(String text, DocumentTextStyle style, DocumentTextStyle parent, boolean footer,
+                       String context, int offset) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        Face face = face(style, parent);
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            int at = i;
+            i += Character.charCount(cp);
+            if (cp == '\n' || cp == '\r') {
+                continue;
+            }
+            if (footer && isDirectionOrJoinControl(cp)) {
+                continue; // the footer drops these without drawing anything
+            }
+            if (!footer) {
+                int type = Character.getType(cp);
+                if (type == Character.FORMAT) {
+                    continue; // invisible; removed, but a reader sees no difference
+                }
+                if (type == Character.CONTROL || type == Character.PRIVATE_USE
+                        || type == Character.UNASSIGNED || type == Character.SURROGATE) {
+                    record(cp, cp, null, context, offset + at);
+                    continue;
+                }
+            }
+            if (face != null && !face.canEncode(cp)) {
+                record(List.of(cp, face.name), cp, face.name, context, offset + at);
+            }
+        }
+    }
+
+    /** Zero-width joiners and direction marks, embeddings, overrides and isolates. */
+    private static boolean isDirectionOrJoinControl(int cp) {
+        return (cp >= 0x200C && cp <= 0x200F) || (cp >= 0x202A && cp <= 0x202E)
+                || (cp >= 0x2066 && cp <= 0x2069) || cp == 0x061C;
+    }
+
+    private void record(Object key, int cp, String font, String text, int at) {
+        Finding finding = findings.get(key);
+        if (finding == null) {
+            findings.put(key, new Finding(cp, font, excerpt(text, at)));
+        } else {
+            finding.occurrences++;
+        }
+    }
+
+    private static String excerpt(String text, int at) {
+        int from = at;
+        for (int n = 0; n < EXCERPT_SIDE && from > 0; n++) {
+            from = text.offsetByCodePoints(from, -1);
+        }
+        int to = at;
+        for (int n = 0; n <= EXCERPT_SIDE && to < text.length(); n++) {
+            to = text.offsetByCodePoints(to, 1);
+        }
+        return text.substring(from, to).replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ').strip();
+    }
+
+    // ---------------------------------------------------------------- fonts
+
+    /** The face the engine draws a style in, or {@code null} when it cannot be known or opened. */
+    private Face face(DocumentTextStyle style, DocumentTextStyle parent) {
+        // a styled run is drawn in its own style as a whole, not merged with its paragraph's
+        DocumentTextStyle effective = style != null ? style : parent;
+        FontName requested = effective == null ? null : effective.fontName();
+        DocumentTextDecoration decoration = effective == null
+                ? DocumentTextDecoration.DEFAULT : effective.decoration();
+        FontFamilyDefinition family = families.get(FontLibrary.resolveFamily(requested));
+        if (family == null) {
+            return null; // an unknown family fails the render itself, with the engine's error
+        }
+        String key = family.name().name() + '/' + variant(decoration);
+        if (faces.containsKey(key)) {
+            return faces.get(key);
+        }
+        Face face = open(family, decoration);
+        faces.put(key, face);
+        return face;
+    }
+
+    private Face open(FontFamilyDefinition family, DocumentTextDecoration decoration) {
+        try {
+            if (family.standard14Family().isPresent()) {
+                FontFamilyDefinition.Standard14Family faces = family.standard14Family().get();
+                String face = switch (variant(decoration)) {
+                    case BOLD -> faces.bold();
+                    case ITALIC -> faces.italic();
+                    case BOLD_ITALIC -> faces.boldItalic();
+                    default -> faces.regular();
+                };
+                Standard14Fonts.FontName standard = standard14(face);
+                return standard == null ? null : new Face(new PDType1Font(standard));
+            }
+            if (family.fontSourceSet().isPresent()) {
+                FontFamilyDefinition.FontSourceSet sources = family.fontSourceSet().get();
+                FontFamilyDefinition.FontBinarySource source = switch (variant(decoration)) {
+                    case BOLD -> sources.bold();
+                    case ITALIC -> sources.italic();
+                    case BOLD_ITALIC -> sources.boldItalic();
+                    default -> sources.regular();
+                };
+                try (InputStream in = source.openStream()) {
+                    return new Face(PDType0Font.load(scratch, in, false));
+                }
+            }
+        } catch (IOException | RuntimeException cannotOpen) {
+            // A font the check cannot open (a missing font artifact, say) fails the render
+            // itself with the engine's own error; the check skips it rather than guess.
+        }
+        return null;
+    }
+
+    private static Standard14Fonts.FontName standard14(String face) {
+        try {
+            return Standard14Fonts.FontName.valueOf(face);
+        } catch (IllegalArgumentException notAConstant) {
+            return Standard14Fonts.getMappedFontName(face);
+        }
+    }
+
+    /** Underline and strikethrough are drawn over the regular face. */
+    private static DocumentTextDecoration variant(DocumentTextDecoration decoration) {
+        return switch (decoration) {
+            case BOLD, ITALIC, BOLD_ITALIC -> decoration;
+            default -> DocumentTextDecoration.DEFAULT;
+        };
+    }
+
+    /** One opened font face and the answers it has given so far. */
+    private static final class Face {
+        private final PDFont font;
+        private final String name;
+        private final Map<Integer, Boolean> encodable = new HashMap<>();
+
+        Face(PDFont font) {
+            this.font = font;
+            this.name = String.valueOf(font.getName()); // loaded whole, so no subset prefix
+        }
+
+        boolean canEncode(int cp) {
+            return encodable.computeIfAbsent(cp, this::tryEncode);
+        }
+
+        private boolean tryEncode(int cp) {
+            try {
+                font.encode(Character.toString(cp));
+                return true;
+            } catch (IOException | IllegalArgumentException noGlyph) {
+                return false;
+            }
+        }
+    }
+
+    /** Every occurrence of one lost character (in one face, for a missing glyph). */
+    private static final class Finding {
+        private final int codePoint;
+        private final String font;
+        private final String excerpt;
+        private int occurrences = 1;
+
+        Finding(int codePoint, String font, String excerpt) {
+            this.codePoint = codePoint;
+            this.font = font;
+            this.excerpt = excerpt;
+        }
+
+        MarkdownDiagnostic toDiagnostic() {
+            return font == null
+                    ? new RemovedCharacter(codePoint, occurrences, excerpt)
+                    : new MissingGlyph(codePoint, font, occurrences, excerpt);
+        }
+    }
+}
