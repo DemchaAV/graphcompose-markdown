@@ -1,5 +1,6 @@
 package io.github.demchaav.markdown.tables;
 
+import com.demcha.compose.document.exceptions.AtomicNodeTooLargeException;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import org.apache.pdfbox.Loader;
@@ -24,6 +25,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A table's header row repeats at the top of every page the table continues on: in PDF the
@@ -122,6 +124,24 @@ class RepeatedTableHeaderTest {
         assertThat(pages.tablePages()).as("pages the table is on").isGreaterThanOrEqualTo(2);
         pages.assertHeaderAboveRowsOnEveryPage();
         pages.assertRowsInOrder(60);
+    }
+
+    /**
+     * Pins a known engine limit, not a wanted behaviour. With the header repeated, GraphCompose
+     * 2.5.3 keeps the header row together with the row after it, so a header plus first row
+     * taller than a page cannot be placed and the PDF render throws. Without the repeat the same
+     * table renders over two pages. The DOCX of the same document is still written.
+     * This test changes when the engine splits such a table instead of throwing.
+     */
+    @Test
+    void headerPlusFirstRowTallerThanAPageFailsThePdfRenderOnEngineLimit() {
+        String words = "word ".repeat(300).strip();
+        String markdown = "| HSTART " + words + " HEND | Value |\n|---|---|\n"
+                + "| R001 " + words + " | v |\n| R002 | v |\n";
+
+        assertThatThrownBy(() -> composer().render(markdown).toPdfBytes())
+                .isInstanceOf(AtomicNodeTooLargeException.class);
+        assertOnlyHeaderMarked(composer().render(markdown).toDocxBytes(), 2, true);
     }
 
     @Test
@@ -302,6 +322,7 @@ class RepeatedTableHeaderTest {
                 assertThat(page.stream().filter(l -> l.contains("HSTART")).count())
                         .as("headers on page %d", p + 1).isEqualTo(1);
             }
+            assertThat(headers()).as("headers drawn, one per page with rows").isEqualTo(tablePages());
         }
 
         /** The data rows are {@code R001} to {@code rows}, each once, in reading order across pages. */
