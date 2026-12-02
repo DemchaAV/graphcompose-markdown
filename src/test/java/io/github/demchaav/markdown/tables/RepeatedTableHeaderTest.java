@@ -25,6 +25,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -129,16 +130,24 @@ class RepeatedTableHeaderTest {
     /**
      * Pins a known engine limit, not a wanted behaviour. With the header repeated, GraphCompose
      * 2.5.3 keeps the header row together with the row after it, so a header plus first row
-     * taller than a page cannot be placed and the PDF render throws. Without the repeat the same
-     * table renders over two pages. The DOCX of the same document is still written.
+     * taller than a page cannot be placed and the PDF render throws, although each of the two rows
+     * fits on a page by itself. The DOCX of the same document is still written.
      * This test changes when the engine splits such a table instead of throwing.
      */
     @Test
     void headerPlusFirstRowTallerThanAPageFailsThePdfRenderOnEngineLimit() {
-        String words = "word ".repeat(300).strip();
+        // Columns share the width by content, so the long column gets most of it: 600 words
+        // keep the header and the first row each under a page, and the two together over one.
+        String words = "word ".repeat(600).strip();
         String markdown = "| HSTART " + words + " HEND | Value |\n|---|---|\n"
                 + "| R001 " + words + " | v |\n| R002 | v |\n";
+        String longHeaderOnly = "| HSTART " + words + " HEND | Value |\n|---|---|\n| R001 | v |\n| R002 | v |\n";
+        String longFirstRowOnly = "| HSTART HEND | Value |\n|---|---|\n| R001 " + words + " | v |\n| R002 | v |\n";
 
+        assertThatCode(() -> composer().render(longHeaderOnly).toPdfBytes())
+                .as("the long header row with a short first row").doesNotThrowAnyException();
+        assertThatCode(() -> composer().render(longFirstRowOnly).toPdfBytes())
+                .as("a short header row with the long first row").doesNotThrowAnyException();
         assertThatThrownBy(() -> composer().render(markdown).toPdfBytes())
                 .isInstanceOf(AtomicNodeTooLargeException.class);
         assertOnlyHeaderMarked(composer().render(markdown).toDocxBytes(), 2, true);

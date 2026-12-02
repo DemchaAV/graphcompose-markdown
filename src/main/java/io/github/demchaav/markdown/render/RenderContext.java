@@ -3,6 +3,7 @@ package io.github.demchaav.markdown.render;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
 import com.demcha.compose.document.style.DocumentColor;
+import com.demcha.compose.font.FontFamilyDefinition;
 import io.github.demchaav.markdown.extension.ImageResolver;
 import io.github.demchaav.markdown.extension.SyntaxHighlighter;
 import io.github.demchaav.markdown.model.AlertNode;
@@ -151,6 +152,16 @@ public final class RenderContext {
      */
     public double availableWidth() {
         return availableWidth;
+    }
+
+    /**
+     * The font families the theme registers in the render session, for a renderer that measures
+     * its content in a session of its own (tables do) and must see the same fonts.
+     *
+     * @return the theme's font families
+     */
+    List<FontFamilyDefinition> fontFamilies() {
+        return theme.fontFamilies();
     }
 
     /**
