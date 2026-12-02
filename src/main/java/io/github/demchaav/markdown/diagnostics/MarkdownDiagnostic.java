@@ -15,10 +15,16 @@ import java.util.OptionalInt;
  *   <li>{@link RemovedCharacter}: a character the renderer drops from the output without a
  *       trace (a private-use or unassigned code point, a tab or another control character);</li>
  *   <li>{@link UnsupportedContent}: Markdown the library shows as its source text instead of
- *       rendering it.</li>
+ *       rendering it;</li>
+ *   <li>{@link UnavailableImage}: an image the outputs cannot show, so they show its alt text
+ *       instead.</li>
  * </ul>
+ *
+ * <p>The hierarchy is sealed and may grow in a later release: a {@code switch} over it should
+ * keep a {@code default} branch.</p>
  */
-public sealed interface MarkdownDiagnostic permits MissingGlyph, RemovedCharacter, UnsupportedContent {
+public sealed interface MarkdownDiagnostic
+        permits MissingGlyph, RemovedCharacter, UnsupportedContent, UnavailableImage {
 
     /**
      * A one-line, human-readable description of the problem.

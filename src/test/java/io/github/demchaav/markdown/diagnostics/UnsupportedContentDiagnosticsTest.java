@@ -212,7 +212,7 @@ class UnsupportedContentDiagnosticsTest {
             "Line<br>break and <br/> and <br />.",
             "Empty $$ $$ display.",
             "A span $a `x` b$ is cut by the code in it.",
-            "An image ![$x$ <u>](missing.png) alt.",
+            "An image ![$x$ <u>](images/small.png) alt.",
             "A link to [docs](https://example.com/$x$).",
             "&lt;u&gt; is an entity, not a tag.",
             "| a | b |\n|---|---|\n| `$x$` | \\<u> |"})

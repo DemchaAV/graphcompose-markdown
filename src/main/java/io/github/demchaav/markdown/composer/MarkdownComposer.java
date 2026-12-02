@@ -14,13 +14,32 @@ import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
 import io.github.demchaav.markdown.diagnostics.MissingGlyph;
 import io.github.demchaav.markdown.diagnostics.RemovedCharacter;
+import io.github.demchaav.markdown.diagnostics.UnavailableImage;
 import io.github.demchaav.markdown.diagnostics.UnsupportedContent;
 import io.github.demchaav.markdown.extension.CustomBlockParser;
 import io.github.demchaav.markdown.extension.DefaultImageResolver;
 import io.github.demchaav.markdown.extension.ImageResolver;
 import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
+import io.github.demchaav.markdown.model.AlertNode;
+import io.github.demchaav.markdown.model.CustomBlockNode;
+import io.github.demchaav.markdown.model.FootnoteDefinitionNode;
+import io.github.demchaav.markdown.model.FootnotesNode;
+import io.github.demchaav.markdown.model.HeadingNode;
+import io.github.demchaav.markdown.model.ImageNode;
+import io.github.demchaav.markdown.model.ListItemNode;
+import io.github.demchaav.markdown.model.ListNode;
 import io.github.demchaav.markdown.model.MarkdownDocument;
 import io.github.demchaav.markdown.model.MarkdownNode;
+import io.github.demchaav.markdown.model.ParagraphNode;
+import io.github.demchaav.markdown.model.QuoteNode;
+import io.github.demchaav.markdown.model.TableCellNode;
+import io.github.demchaav.markdown.model.TableNode;
+import io.github.demchaav.markdown.model.inline.EmphasisRun;
+import io.github.demchaav.markdown.model.inline.ImageRun;
+import io.github.demchaav.markdown.model.inline.InlineNode;
+import io.github.demchaav.markdown.model.inline.LinkRun;
+import io.github.demchaav.markdown.model.inline.StrikethroughRun;
+import io.github.demchaav.markdown.model.inline.StrongRun;
 import io.github.demchaav.markdown.parser.FlexmarkMarkdownParser;
 import io.github.demchaav.markdown.render.InlineRenderer;
 import io.github.demchaav.markdown.render.RenderContext;
@@ -30,15 +49,35 @@ import io.github.demchaav.markdown.theme.style.MarkdownStyles;
 import io.github.demchaav.markdown.theme.tokens.FooterTokens;
 import io.github.demchaav.markdown.theme.tokens.PageTokens;
 
+import com.vladsch.flexmark.ast.Image;
+import com.vladsch.flexmark.ast.ImageRef;
+import com.vladsch.flexmark.ast.LinkRef;
+import com.vladsch.flexmark.ast.Reference;
+import com.vladsch.flexmark.ext.footnotes.FootnoteBlock;
+import com.vladsch.flexmark.util.ast.Node;
+
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -76,20 +115,43 @@ public final class MarkdownComposer {
     }
 
     /**
-     * Builds a {@link Rendered} after finding the content the document shows as source. Strict
-     * mode refuses such content, listing every place; the default mode keeps it as text and
-     * reports it through {@link Rendered#diagnostics()}.
+     * Builds a {@link Rendered} after finding the content the document shows as source and the
+     * images it cannot show. Strict mode refuses both, listing every place; the default mode
+     * shows the source text or the alt text and reports them through {@link Rendered#diagnostics()}.
      *
      * @param source gives the Flexmark tree the document was mapped from, or {@code null} for a
      *               model built by hand
      */
     private Rendered toRendered(MarkdownDocument document, Supplier<com.vladsch.flexmark.util.ast.Document> source,
                                 MarkdownTheme renderTheme) {
-        List<UnsupportedContent> unsupported = UnsupportedScanner.scan(document, source, mapper);
-        if (strict && !unsupported.isEmpty()) {
-            throw new MarkdownDiagnosticsException(unsupported);
+        Supplier<com.vladsch.flexmark.util.ast.Document> once = source == null ? null : new Once<>(source);
+        List<UnsupportedContent> unsupported = UnsupportedScanner.scan(document, once, mapper);
+        ImageCheck images = ImageCheck.of(document, once, mapper, renderTheme.imageResolver());
+        if (strict && !(unsupported.isEmpty() && images.unavailable().isEmpty())) {
+            List<MarkdownDiagnostic> refused = new ArrayList<>(unsupported);
+            refused.addAll(images.unavailable());
+            throw new MarkdownDiagnosticsException(refused);
         }
-        return new Rendered(document, renderTheme, openOutline, strict, unsupported);
+        return new Rendered(document, renderTheme, openOutline, strict, unsupported, images);
+    }
+
+    /** A supplier that calls the one it wraps at most once, so the source is parsed at most once. */
+    private static final class Once<T> implements Supplier<T> {
+        private Supplier<T> source;
+        private T value;
+
+        Once(Supplier<T> source) {
+            this.source = source;
+        }
+
+        @Override
+        public T get() {
+            if (source != null) {
+                value = source.get();
+                source = null;
+            }
+            return value;
+        }
     }
 
     /** Parses and renders Markdown source, honouring the {@code customBlocks} setting. */
@@ -133,11 +195,17 @@ public final class MarkdownComposer {
     /**
      * Parses Markdown into a renderable document.
      *
+     * <p>Every image is resolved once here, through the theme's image resolver, to find the
+     * images the outputs cannot show (see {@link UnavailableImage}); every picture but a JPEG is
+     * decoded once, at a small size, to check it. An exception the resolver throws is thrown from
+     * here. The outputs draw the bytes found here; the {@code Rendered} keeps them.</p>
+     *
      * @param markdown the Markdown source ({@code null} is treated as empty)
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      * @throws MarkdownDiagnosticsException in {@linkplain Builder#strictMode(boolean) strict mode},
      *                                      if the document holds content the library shows as
-     *                                      its source; it lists every such place
+     *                                      its source or an image it cannot show; it lists every
+     *                                      such place
      */
     public Rendered render(String markdown) {
         return renderSource(markdown, theme);
@@ -265,9 +333,10 @@ public final class MarkdownComposer {
          * Enables strict mode (default off). In strict mode {@link #render} throws a
          * {@link MarkdownDiagnosticsException} (an {@link UnsupportedMarkdownException}) if the
          * document contains content the library shows as its source instead of rendering it: a
-         * raw HTML block, inline HTML, a formula or a Mermaid diagram. The exception lists every
-         * such place, with its source line where it is known. In the default lenient mode that
-         * content is kept as text, never dropped, and {@link Rendered#diagnostics()} reports it.
+         * raw HTML block, inline HTML, a formula or a Mermaid diagram, or an image the outputs
+         * cannot show ({@link UnavailableImage}). The exception lists every such place, with its
+         * source line where it is known. In the default lenient mode that content is kept as text,
+         * an image as its alt text, never dropped, and {@link Rendered#diagnostics()} reports it.
          *
          * <p>Strict mode also refuses output that would lose characters: PDF and page-image
          * output throw a {@link MarkdownDiagnosticsException} when the font has no glyph for a
@@ -327,6 +396,9 @@ public final class MarkdownComposer {
      *
      * <p>A {@code Rendered} may be used from several threads at once, as long as the theme's
      * resolvers and custom renderers allow it.</p>
+     *
+     * <p>It keeps a copy of the bytes of every image it shows, read once when it was rendered,
+     * so each output draws the same pictures without resolving them again.</p>
      */
     public static final class Rendered {
 
@@ -336,6 +408,8 @@ public final class MarkdownComposer {
         private final boolean strict;
         /** The content shown as source; found at render time, before anything is built. */
         private final List<UnsupportedContent> unsupported;
+        /** The images the outputs cannot show; found at render time, before anything is built. */
+        private final ImageCheck images;
 
         /**
          * The characters the output loses; computed once, at the first {@link #diagnostics()}
@@ -347,12 +421,13 @@ public final class MarkdownComposer {
         private final Object diagnosticsLock = new Object();
 
         private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict,
-                         List<UnsupportedContent> unsupported) {
+                         List<UnsupportedContent> unsupported, ImageCheck images) {
             this.document = document;
             this.theme = theme;
             this.openOutline = openOutline;
             this.strict = strict;
             this.unsupported = unsupported;
+            this.images = images;
         }
 
         /** @return the underlying semantic document tree */
@@ -361,14 +436,19 @@ public final class MarkdownComposer {
         }
 
         /**
-         * What this document cannot keep as written: first the content it shows as source, in
-         * document order, then the characters its output loses, in the order they first appear.
+         * What this document cannot keep as written: first the content it shows as source, then
+         * the images it cannot show, each in document order, then the characters its output
+         * loses, in the order they first appear.
          *
          * <ul>
          *   <li>{@link UnsupportedContent}: a raw HTML block, inline HTML, a formula
          *       ({@code $...$}, {@code $$...$$}) or a Mermaid diagram, which every output shows
          *       as its source text; with its source line where it is known. Found when the
          *       document is rendered; in strict mode {@code render} refuses it instead.</li>
+         *   <li>{@link UnavailableImage}: an image the theme's resolver gives no bytes for, or
+         *       whose bytes are not a picture the outputs can draw; every output shows its alt
+         *       text instead. Found when the document is rendered, by resolving each image once;
+         *       in strict mode {@code render} refuses it instead.</li>
          *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, so PDF and
          *       page-image output draw {@code '?'}. DOCX output keeps the character.</li>
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
@@ -398,11 +478,11 @@ public final class MarkdownComposer {
                     characters = diagnosticsOf(session);
                 }
             }
-            if (unsupported.isEmpty()) {
+            if (unsupported.isEmpty() && images.unavailable().isEmpty()) {
                 return characters;
             }
-            List<MarkdownDiagnostic> all = new ArrayList<>(unsupported.size() + characters.size());
-            all.addAll(unsupported);
+            List<MarkdownDiagnostic> all = new ArrayList<>(unsupported);
+            all.addAll(images.unavailable());
             all.addAll(characters);
             return List.copyOf(all);
         }
@@ -640,8 +720,13 @@ public final class MarkdownComposer {
 
         private void populate(DocumentSession session, boolean applyPdfViewerPreferences) {
             MarkdownStyles styles = new MarkdownStyles(theme.tokens());
+            // The built-in renderers draw through the inline renderer's resolver: the bytes found
+            // drawable at render time, nothing for an unavailable image, so they show its alt
+            // text instead of handing the engine bytes it cannot draw. ctx.images() stays the
+            // theme's own resolver, so a custom image renderer still gets every source's bytes.
+            ImageResolver shown = images.shown(theme.imageResolver());
             RenderContext ctx = new RenderContext(theme, styles,
-                    new InlineRenderer(theme.emojiResolver(), theme.imageResolver()), theme.imageResolver());
+                    new InlineRenderer(theme.emojiResolver(), shown), theme.imageResolver());
             // Plan heading slugs (and the TOC entry list) up front so a [TOC] above its headings
             // links to the same anchors the headings declare.
             ctx.planHeadings(document);
@@ -661,6 +746,242 @@ public final class MarkdownComposer {
                     ctx.renderBlock(block, body);
                 }
             }));
+        }
+    }
+
+    /**
+     * The images of one document that the outputs cannot show, found once when it is rendered.
+     *
+     * <p>An image is shown when the resolver gives bytes that the PDF and DOCX backends can
+     * draw: a JPEG, PNG, GIF, BMP or TIFF picture (the formats the PDF backend accepts) whose
+     * size an image reader reads and, for every format but JPEG, whose data it reads to the end.
+     * The PDF backend copies JPEG data as it is but may decode the other formats, so a damaged
+     * PNG would otherwise stop the output. Each distinct source is resolved once here, and the
+     * bytes found drawable are kept for the outputs, so they draw exactly the bytes checked.</p>
+     *
+     * <p>The model gives each image and the order it is rendered in, but no position. When the
+     * Flexmark tree of the source is at hand, each model image is matched, in that order, to the
+     * next image of the tree with the same address, which gives its line.</p>
+     */
+    private static final class ImageCheck {
+
+        private static final ImageCheck NONE = new ImageCheck(List.of(), Map.of());
+
+        /** The image reader format names the PDF backend draws. */
+        private static final Set<String> DRAWN_FORMATS = Set.of("jpeg", "png", "gif", "bmp", "tif");
+
+        private final List<UnavailableImage> unavailable;
+        /** Each source of the document: its drawable bytes, or {@code null} when it is unavailable. */
+        private final Map<String, byte[]> checked;
+
+        private ImageCheck(List<UnavailableImage> unavailable, Map<String, byte[]> checked) {
+            this.unavailable = unavailable;
+            this.checked = checked;
+        }
+
+        /** An image of the model: its source and alt text, in render order. */
+        private record Place(String source, String alt) {
+        }
+
+        /** An image of the Flexmark tree: its address and 1-based line. */
+        private record SourceImage(String address, int line) {
+        }
+
+        static ImageCheck of(MarkdownDocument document, Supplier<com.vladsch.flexmark.util.ast.Document> source,
+                             FlexmarkAstMapper mapper, ImageResolver resolver) {
+            List<Place> places = new ArrayList<>();
+            blocks(document.blocks(), places);
+            if (places.isEmpty()) {
+                return NONE;
+            }
+            Map<String, byte[]> checked = new HashMap<>();
+            for (Place place : places) {
+                if (!checked.containsKey(place.source())) {
+                    byte[] bytes = resolver.resolve(place.source()).orElse(null);
+                    // A copy, so a resolver that reuses its array cannot change what was checked.
+                    checked.put(place.source(), drawable(bytes) ? bytes.clone() : null);
+                }
+            }
+            if (!checked.containsValue(null)) {
+                return new ImageCheck(List.of(), checked);
+            }
+            List<SourceImage> sourceImages = source == null ? List.of() : sourceImages(source.get(), mapper);
+            List<UnavailableImage> found = new ArrayList<>();
+            int cursor = 0;
+            for (Place place : places) {
+                OptionalInt line = OptionalInt.empty();
+                for (int i = cursor; i < sourceImages.size(); i++) {
+                    if (sourceImages.get(i).address().equals(place.source())) {
+                        line = OptionalInt.of(sourceImages.get(i).line());
+                        cursor = i + 1;
+                        break;
+                    }
+                }
+                if (checked.get(place.source()) == null) {
+                    found.add(new UnavailableImage(place.source(), place.alt(), line));
+                }
+            }
+            return new ImageCheck(List.copyOf(found), checked);
+        }
+
+        /** @return the images the outputs cannot show, in document order */
+        List<UnavailableImage> unavailable() {
+            return unavailable;
+        }
+
+        /**
+         * The resolver the built-in renderers use: the checked bytes of a source of the document,
+         * nothing for an unavailable one, and {@code resolver}'s bytes for any other source.
+         */
+        ImageResolver shown(ImageResolver resolver) {
+            if (checked.isEmpty()) {
+                return resolver;
+            }
+            return s -> checked.containsKey(s) ? Optional.ofNullable(checked.get(s)) : resolver.resolve(s);
+        }
+
+        /** Whether the backends can draw these bytes; see the class comment. */
+        static boolean drawable(byte[] bytes) {
+            if (bytes == null || bytes.length == 0) {
+                return false;
+            }
+            try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+                Iterator<ImageReader> readers = in == null ? null : ImageIO.getImageReaders(in);
+                if (readers == null || !readers.hasNext()) {
+                    return false;
+                }
+                ImageReader reader = readers.next();
+                try {
+                    reader.setInput(in, true, true);
+                    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                    int width = reader.getWidth(0);
+                    int height = reader.getHeight(0);
+                    if (!DRAWN_FORMATS.contains(format) || width < 1 || height < 1) {
+                        return false;
+                    }
+                    if (!format.equals("jpeg")) {
+                        // Every row is still read, so a picture cut short fails, but at most
+                        // 64 x 64 pixels are kept in memory.
+                        ImageReadParam sample = reader.getDefaultReadParam();
+                        sample.setSourceSubsampling(
+                                Math.max(1, (width + 63) / 64), Math.max(1, (height + 63) / 64), 0, 0);
+                        reader.read(0, sample);
+                    }
+                    return true;
+                } finally {
+                    reader.dispose();
+                }
+            } catch (IOException | RuntimeException notAPicture) {
+                return false;
+            }
+        }
+
+        private static void blocks(List<MarkdownNode> blocks, List<Place> places) {
+            for (MarkdownNode block : blocks) {
+                if (block instanceof ImageNode image) {
+                    places.add(new Place(image.source(), image.alt()));
+                } else if (block instanceof HeadingNode heading) {
+                    inlines(heading.content(), places);
+                } else if (block instanceof ParagraphNode paragraph) {
+                    inlines(paragraph.content(), places);
+                } else if (block instanceof QuoteNode quote) {
+                    blocks(quote.content(), places);
+                } else if (block instanceof CustomBlockNode custom) {
+                    blocks(custom.content(), places);
+                } else if (block instanceof AlertNode alert) {
+                    blocks(alert.content(), places);
+                } else if (block instanceof ListNode list) {
+                    for (ListItemNode item : list.items()) {
+                        blocks(item.content(), places);
+                    }
+                } else if (block instanceof TableNode table) {
+                    for (TableCellNode cell : table.header()) {
+                        inlines(cell.content(), places);
+                    }
+                    for (List<TableCellNode> row : table.bodyRows()) {
+                        for (TableCellNode cell : row) {
+                            inlines(cell.content(), places);
+                        }
+                    }
+                } else if (block instanceof FootnotesNode footnotes) {
+                    for (FootnoteDefinitionNode definition : footnotes.definitions()) {
+                        blocks(definition.content(), places);
+                    }
+                }
+            }
+        }
+
+        private static void inlines(List<InlineNode> nodes, List<Place> places) {
+            for (InlineNode node : nodes) {
+                if (node instanceof ImageRun image) {
+                    places.add(new Place(image.source(), image.alt()));
+                } else if (node instanceof StrongRun strong) {
+                    inlines(strong.children(), places);
+                } else if (node instanceof EmphasisRun emphasis) {
+                    inlines(emphasis.children(), places);
+                } else if (node instanceof StrikethroughRun strike) {
+                    inlines(strike.children(), places);
+                } else if (node instanceof LinkRun link) {
+                    inlines(link.children(), places);
+                }
+            }
+        }
+
+        /**
+         * The images of the source tree, in the order the model renders them: the body (footnote
+         * definitions left out), then each referenced footnote definition by its number. A
+         * reference image ({@code ![alt][ref]}) counts when its reference is defined; an image's
+         * alt text is not searched.
+         */
+        private static List<SourceImage> sourceImages(com.vladsch.flexmark.util.ast.Document source,
+                                                      FlexmarkAstMapper mapper) {
+            List<SourceImage> found = new ArrayList<>();
+            collect(source, source, found);
+            Map<String, Integer> numbers = mapper.numberFootnotes(source);
+            List<FootnoteBlock> definitions = new ArrayList<>();
+            for (Node child = source.getFirstChild(); child != null; child = child.getNext()) {
+                if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
+                    definitions.add(block);
+                }
+            }
+            definitions.sort(Comparator.comparingInt(block -> numbers.get(label(block))));
+            for (FootnoteBlock definition : definitions) {
+                for (Node child = definition.getFirstChild(); child != null; child = child.getNext()) {
+                    collect(child, source, found);
+                }
+            }
+            return found;
+        }
+
+        private static void collect(Node node, com.vladsch.flexmark.util.ast.Document source,
+                                    List<SourceImage> found) {
+            if (node instanceof Image image) {
+                found.add(new SourceImage(image.getUrl().toString(), line(source, node)));
+                return;
+            }
+            if (node instanceof ImageRef ref) {
+                Reference definition = ref.getReferenceNode(ref.getDocument());
+                if (definition != null) {
+                    found.add(new SourceImage(definition.getUrl().toString(), line(source, node)));
+                }
+                return;
+            }
+            if (node instanceof LinkRef ref && ref.getReferenceNode(ref.getDocument()) == null) {
+                return; // a reference with no definition is shown as its source text, images and all
+            }
+            for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+                if (!(child instanceof FootnoteBlock)) {
+                    collect(child, source, found);
+                }
+            }
+        }
+
+        private static int line(com.vladsch.flexmark.util.ast.Document source, Node node) {
+            return source.getLineNumber(node.getStartOffset()) + 1;
+        }
+
+        private static String label(FootnoteBlock block) {
+            return block.getText() == null ? "" : block.getText().toString().trim();
         }
     }
 }
