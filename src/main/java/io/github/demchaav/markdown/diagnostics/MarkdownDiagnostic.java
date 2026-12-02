@@ -1,0 +1,36 @@
+package io.github.demchaav.markdown.diagnostics;
+
+import java.util.OptionalInt;
+
+/**
+ * One problem found in a rendered Markdown document: content the output cannot keep as written.
+ *
+ * <p>Read them from {@code MarkdownComposer.Rendered.diagnostics()}. In strict mode the outputs
+ * that would lose the content throw a {@link MarkdownDiagnosticsException} carrying the same
+ * diagnostics instead of writing anything.</p>
+ *
+ * <ul>
+ *   <li>{@link MissingGlyph}: the PDF font has no glyph for a character, so the PDF and page
+ *       images draw {@code '?'} in its place;</li>
+ *   <li>{@link RemovedCharacter}: a character the renderer drops from the output without a
+ *       trace (a private-use or unassigned code point, a tab or another control character);</li>
+ *   <li>{@link UnsupportedContent}: Markdown the library shows as its source text instead of
+ *       rendering it.</li>
+ * </ul>
+ */
+public sealed interface MarkdownDiagnostic permits MissingGlyph, RemovedCharacter, UnsupportedContent {
+
+    /**
+     * A one-line, human-readable description of the problem.
+     *
+     * @return the description, never {@code null}
+     */
+    String message();
+
+    /**
+     * The 1-based line of the Markdown source the problem comes from, when it is known.
+     *
+     * @return the source line, or empty when the location is not known
+     */
+    OptionalInt line();
+}
