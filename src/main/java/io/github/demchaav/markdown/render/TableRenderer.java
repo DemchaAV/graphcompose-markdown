@@ -22,7 +22,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Renders a GFM table with even fixed columns, a styled header row, and per-column alignment. */
+/**
+ * Renders a GFM table with a styled header row and per-column alignment. The table takes the
+ * width its container leaves; its columns share that width by their content
+ * ({@link TableColumnWidths}), so a column of short values stays narrow and long text gets the
+ * room. The widths are fixed columns, the same for every output format.
+ */
 public final class TableRenderer implements NodeRenderer<TableNode> {
 
     @Override
@@ -34,41 +39,68 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
         MarkdownStyles.TableStyle style = ctx.styles().table();
         // The width left inside the enclosing containers; at the top level it is the theme's
         // content width, so top-level tables keep their size.
-        double colWidth = (ctx.availableWidth() - 2.0) / cols;
-        if (!(colWidth > 0)) {
+        double tableWidth = ctx.availableWidth() - 2.0;
+        if (!(tableWidth > 0)) {
             throw new IllegalStateException(String.format(Locale.ROOT,
                     "No room for a table of %d columns: the container leaves %.2f pt", cols, ctx.availableWidth()));
         }
-        DocumentInsets cellPadding = cellPadding(style, colWidth);
         DocumentStroke border = new DocumentStroke(style.border(), style.borderWidth());
         InlineStyle base = ctx.styles().paragraphInline();
         InlineStyle headerInline = cellInline(base, style, style.headerText(), true);
         InlineStyle bodyInline = cellInline(base, style, style.bodyText(), false);
 
+        List<List<TableCellNode>> rows = new ArrayList<>();
+        rows.add(node.header());
+        rows.addAll(node.bodyRows());
+        List<List<RichText>> texts = new ArrayList<>(rows.size());
+        List<List<RichText>> columnTexts = new ArrayList<>(cols);
+        for (int i = 0; i < cols; i++) {
+            columnTexts.add(new ArrayList<>(rows.size()));
+        }
+        for (int r = 0; r < rows.size(); r++) {
+            List<TableCellNode> row = rows.get(r);
+            InlineStyle inline = r == 0 ? headerInline : bodyInline;
+            List<RichText> rowTexts = new ArrayList<>(cols);
+            for (int i = 0; i < cols; i++) {
+                RichText rich = ctx.inline().render(i < row.size() ? row.get(i).content() : List.of(), inline);
+                rowTexts.add(rich);
+                columnTexts.get(i).add(rich);
+            }
+            texts.add(rowTexts);
+        }
+        TableColumnWidths.Content content = TableColumnWidths.measure(columnTexts, ctx.fontFamilies());
+        double[] widths = TableColumnWidths.share(tableWidth, content.natural(), content.word(), style.cellPadding());
+        DocumentInsets[] paddings = new DocumentInsets[cols];
+        for (int i = 0; i < cols; i++) {
+            paddings[i] = cellPadding(style, widths[i]);
+        }
+
         host.addTable(table -> {
             DocumentTableColumn[] columns = new DocumentTableColumn[cols];
             for (int i = 0; i < cols; i++) {
-                columns[i] = DocumentTableColumn.fixed(colWidth);
+                columns[i] = DocumentTableColumn.fixed(widths[i]);
             }
             table.columns(columns);
-            table.headerCells(buildRow(node.header(), node.alignments(), cols, ctx, headerInline, style,
-                    cellPadding, border, true));
-            for (List<TableCellNode> row : node.bodyRows()) {
-                table.rowCells(buildRow(row, node.alignments(), cols, ctx, bodyInline, style, cellPadding, border,
+            table.headerCells(buildRow(rows.get(0), texts.get(0), node.alignments(), ctx, style, paddings, border,
+                    true));
+            for (int r = 1; r < rows.size(); r++) {
+                table.rowCells(buildRow(rows.get(r), texts.get(r), node.alignments(), ctx, style, paddings, border,
                         false));
             }
         });
     }
 
-    private static List<DocumentTableCell> buildRow(List<TableCellNode> cells, List<ColumnAlignment> alignments,
-                                                    int cols, RenderContext ctx, InlineStyle inlineStyle,
-                                                    MarkdownStyles.TableStyle style, DocumentInsets cellPadding,
+    private static List<DocumentTableCell> buildRow(List<TableCellNode> cells, List<RichText> texts,
+                                                    List<ColumnAlignment> alignments, RenderContext ctx,
+                                                    MarkdownStyles.TableStyle style, DocumentInsets[] paddings,
                                                     DocumentStroke border, boolean header) {
+        int cols = texts.size();
         List<DocumentTableCell> out = new ArrayList<>(cols);
         for (int i = 0; i < cols; i++) {
             ColumnAlignment alignment = i < alignments.size() ? alignments.get(i) : ColumnAlignment.NONE;
             List<InlineNode> content = i < cells.size() ? cells.get(i).content() : List.of();
-            RichText rich = ctx.inline().render(content, inlineStyle);
+            RichText rich = texts.get(i);
+            DocumentInsets cellPadding = paddings[i];
             // Cell paragraphs bypass ParagraphRenderer, so place the footnote back-anchor here
             // too — otherwise a footnote first cited in a table cell has a dead back-link.
             // anchor(null) is a no-op on the builder.
@@ -86,12 +118,10 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
     }
 
     /**
-     * The theme's cell padding, unless a column is too narrow for it. The engine refuses a fixed
-     * column narrower than its left and right padding, so only then — in a very narrow container
-     * or with very many columns — the side padding shrinks to leave the text one font size of
-     * room, down to zero. A column just wide enough for the padding keeps it, with little room
-     * left for text; such columns are an item for content-based column widths, not for this
-     * guard. Top and bottom padding never change.
+     * The theme's cell padding, unless this column is too narrow for it. The engine refuses a
+     * fixed column narrower than its left and right padding, so only then — in a very narrow
+     * container or with very many columns — the side padding of that column shrinks to leave the
+     * text one font size of room, down to zero. Top and bottom padding never change.
      */
     private static DocumentInsets cellPadding(MarkdownStyles.TableStyle style, double colWidth) {
         double padding = style.cellPadding();
