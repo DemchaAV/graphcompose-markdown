@@ -94,6 +94,16 @@ public final class InlineRenderer {
     }
 
     /**
+     * The image resolver this renderer was given, or {@code null} when it has none. The built-in
+     * block image renderer draws through it too, so block and inline images resolve alike.
+     *
+     * @return the resolver, or {@code null}
+     */
+    ImageResolver imageResolverOrNull() {
+        return imageResolver == NO_IMAGES ? null : imageResolver;
+    }
+
+    /**
      * Renders inline nodes into a new rich-text run list.
      *
      * @param nodes the inline nodes

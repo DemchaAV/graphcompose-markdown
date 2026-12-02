@@ -10,6 +10,7 @@ import com.demcha.compose.document.style.DocumentInsets;
 import com.demcha.compose.document.style.DocumentTextDecoration;
 import com.demcha.compose.document.style.DocumentTextStyle;
 import io.github.demchaav.markdown.extension.CodeToken;
+import io.github.demchaav.markdown.extension.ImageResolver;
 import io.github.demchaav.markdown.model.AlertNode;
 import io.github.demchaav.markdown.model.AlertType;
 import io.github.demchaav.markdown.model.CodeBlockNode;
@@ -282,7 +283,10 @@ public final class BuiltinRenderers {
     public static final class ImageRenderer implements NodeRenderer<ImageNode> {
         @Override
         public void render(ImageNode node, SectionBuilder host, RenderContext ctx) {
-            Optional<byte[]> bytes = ctx.images().resolve(node.source());
+            // The inline renderer's resolver, when it has one, is the composer's: it gives nothing
+            // for an image the outputs cannot draw. ctx.images() is the theme's own resolver.
+            ImageResolver resolver = ctx.inline().imageResolverOrNull();
+            Optional<byte[]> bytes = (resolver == null ? ctx.images() : resolver).resolve(node.source());
             if (bytes.isPresent() && bytes.get().length > 0) {
                 byte[] data = bytes.get();
                 // Given no size, the engine draws an image at its own size; a larger one is given

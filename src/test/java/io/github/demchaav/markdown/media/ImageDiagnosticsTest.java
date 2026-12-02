@@ -12,6 +12,7 @@ import io.github.demchaav.markdown.model.MarkdownDocument;
 import io.github.demchaav.markdown.model.ParagraphNode;
 import io.github.demchaav.markdown.model.inline.ImageRun;
 import io.github.demchaav.markdown.model.inline.TextRun;
+import io.github.demchaav.markdown.render.NodeRenderer;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -187,19 +189,45 @@ class ImageDiagnosticsTest {
     @Test
     void eachSourceIsResolvedOnceWhenTheDocumentIsRendered() {
         AtomicInteger calls = new AtomicInteger();
+        byte[] small = ImageReadBack.bytes("small.png");
         ImageResolver counting = source -> {
             calls.incrementAndGet();
-            return Optional.empty();
+            return source.equals("small.png") ? Optional.of(small) : Optional.empty();
         };
         MarkdownComposer composer = MarkdownComposer.create(theme(counting));
 
-        MarkdownComposer.Rendered rendered = composer.render("![a](x.png) ![b](x.png) ![c](y.png)\n");
+        MarkdownComposer.Rendered rendered = composer.render(
+                "![a](x.png) ![b](x.png) ![c](y.png)\n\n![shown](small.png)\n\nand ![inline](small.png)\n");
 
-        assertThat(calls).hasValue(2);
+        assertThat(calls).hasValue(3);
         assertThat(unavailable(rendered)).hasSize(3);
-        // An unavailable source is not resolved again by the outputs.
-        rendered.toPdfBytes();
-        assertThat(calls).hasValue(2);
+        // The outputs draw the bytes checked at render time: no source is resolved again.
+        byte[] pdf = rendered.toPdfBytes();
+        rendered.toDocxBytes();
+        assertThat(calls).hasValue(3);
+        assertThat(ImageReadBack.pdfImages(pdf)).hasSize(2);
+    }
+
+    @Test
+    void aCustomImageRendererStillGetsTheBytesOfEverySource() {
+        byte[] svg = ImageReadBack.bytes("vector.svg");
+        AtomicReference<byte[]> given = new AtomicReference<>();
+        NodeRenderer<ImageNode> custom = (node, host, ctx) -> {
+            given.set(ctx.images().resolve(node.source()).orElse(null));
+            host.addParagraph(p -> p.text("drawn by the custom renderer"));
+        };
+        MarkdownTheme theme = MarkdownTheme.builder(theme(source -> Optional.of(svg)))
+                .renderer(ImageNode.class, custom).build();
+
+        MarkdownComposer.Rendered rendered = MarkdownComposer.create(theme).render("![Vector](vector.svg)\n");
+        byte[] pdf = rendered.toPdfBytes();
+
+        // The built-in renderers cannot draw SVG, so it is reported; a renderer of its own still
+        // gets the bytes from ctx.images() and decides what to draw.
+        assertThat(unavailable(rendered)).containsExactly(
+                new UnavailableImage("vector.svg", "Vector", OptionalInt.of(1)));
+        assertThat(given.get()).isEqualTo(svg);
+        assertThat(ImageReadBack.pdfText(pdf)).contains("drawn by the custom renderer");
     }
 
     @Test

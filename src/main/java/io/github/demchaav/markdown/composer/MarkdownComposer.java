@@ -79,7 +79,6 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * The library's entry point: parse Markdown, apply a {@link MarkdownTheme}, and
@@ -197,8 +196,9 @@ public final class MarkdownComposer {
      * Parses Markdown into a renderable document.
      *
      * <p>Every image is resolved once here, through the theme's image resolver, to find the
-     * images the outputs cannot show (see {@link UnavailableImage}). An exception the resolver
-     * throws is thrown from here; the outputs resolve the images they show again.</p>
+     * images the outputs cannot show (see {@link UnavailableImage}); every picture but a JPEG is
+     * decoded once, at a small size, to check it. An exception the resolver throws is thrown from
+     * here. The outputs draw the bytes found here; the {@code Rendered} keeps them.</p>
      *
      * @param markdown the Markdown source ({@code null} is treated as empty)
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
@@ -717,11 +717,13 @@ public final class MarkdownComposer {
 
         private void populate(DocumentSession session, boolean applyPdfViewerPreferences) {
             MarkdownStyles styles = new MarkdownStyles(theme.tokens());
-            // The images found unavailable at render time resolve to nothing, so every renderer
-            // shows their alt text instead of handing the engine bytes it cannot draw.
+            // The built-in renderers draw through the inline renderer's resolver: the bytes found
+            // drawable at render time, nothing for an unavailable image, so they show its alt
+            // text instead of handing the engine bytes it cannot draw. ctx.images() stays the
+            // theme's own resolver, so a custom image renderer still gets every source's bytes.
             ImageResolver shown = images.shown(theme.imageResolver());
             RenderContext ctx = new RenderContext(theme, styles,
-                    new InlineRenderer(theme.emojiResolver(), shown), shown);
+                    new InlineRenderer(theme.emojiResolver(), shown), theme.imageResolver());
             // Plan heading slugs (and the TOC entry list) up front so a [TOC] above its headings
             // links to the same anchors the headings declare.
             ctx.planHeadings(document);
@@ -751,8 +753,8 @@ public final class MarkdownComposer {
      * draw: a JPEG, PNG, GIF, BMP or TIFF picture (the formats the PDF backend accepts) whose
      * size an image reader reads and, for every format but JPEG, whose data it reads to the end.
      * The PDF backend copies JPEG data as it is but may decode the other formats, so a damaged
-     * PNG would otherwise stop the output. Each distinct source is resolved once here; the
-     * outputs resolve the shown ones again.</p>
+     * PNG would otherwise stop the output. Each distinct source is resolved once here, and the
+     * bytes found drawable are kept for the outputs, so they draw exactly the bytes checked.</p>
      *
      * <p>The model gives each image and the order it is rendered in, but no position. When the
      * Flexmark tree of the source is at hand, each model image is matched, in that order, to the
@@ -760,17 +762,18 @@ public final class MarkdownComposer {
      */
     private static final class ImageCheck {
 
-        private static final ImageCheck NONE = new ImageCheck(List.of(), Set.of());
+        private static final ImageCheck NONE = new ImageCheck(List.of(), Map.of());
 
         /** The image reader format names the PDF backend draws. */
         private static final Set<String> DRAWN_FORMATS = Set.of("jpeg", "png", "gif", "bmp", "tif");
 
         private final List<UnavailableImage> unavailable;
-        private final Set<String> unavailableSources;
+        /** Each source of the document: its drawable bytes, or {@code null} when it is unavailable. */
+        private final Map<String, byte[]> checked;
 
-        private ImageCheck(List<UnavailableImage> unavailable, Set<String> unavailableSources) {
+        private ImageCheck(List<UnavailableImage> unavailable, Map<String, byte[]> checked) {
             this.unavailable = unavailable;
-            this.unavailableSources = unavailableSources;
+            this.checked = checked;
         }
 
         /** An image of the model: its source and alt text, in render order. */
@@ -785,12 +788,18 @@ public final class MarkdownComposer {
                              FlexmarkAstMapper mapper, ImageResolver resolver) {
             List<Place> places = new ArrayList<>();
             blocks(document.blocks(), places);
-            Map<String, Boolean> drawable = new HashMap<>();
-            for (Place place : places) {
-                drawable.computeIfAbsent(place.source(), s -> drawable(resolver.resolve(s).orElse(null)));
-            }
-            if (!drawable.containsValue(false)) {
+            if (places.isEmpty()) {
                 return NONE;
+            }
+            Map<String, byte[]> checked = new HashMap<>();
+            for (Place place : places) {
+                if (!checked.containsKey(place.source())) {
+                    byte[] bytes = resolver.resolve(place.source()).orElse(null);
+                    checked.put(place.source(), drawable(bytes) ? bytes : null);
+                }
+            }
+            if (!checked.containsValue(null)) {
+                return new ImageCheck(List.of(), checked);
             }
             List<SourceImage> sourceImages = source == null ? List.of() : sourceImages(source.get(), mapper);
             List<UnavailableImage> found = new ArrayList<>();
@@ -804,13 +813,11 @@ public final class MarkdownComposer {
                         break;
                     }
                 }
-                if (!drawable.get(place.source())) {
+                if (checked.get(place.source()) == null) {
                     found.add(new UnavailableImage(place.source(), place.alt(), line));
                 }
             }
-            Set<String> sources = drawable.entrySet().stream()
-                    .filter(e -> !e.getValue()).map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
-            return new ImageCheck(List.copyOf(found), sources);
+            return new ImageCheck(List.copyOf(found), checked);
         }
 
         /** @return the images the outputs cannot show, in document order */
@@ -818,12 +825,15 @@ public final class MarkdownComposer {
             return unavailable;
         }
 
-        /** The resolver the renderers use: nothing for an unavailable source, else {@code resolver}'s bytes. */
+        /**
+         * The resolver the built-in renderers use: the checked bytes of a source of the document,
+         * nothing for an unavailable one, and {@code resolver}'s bytes for any other source.
+         */
         ImageResolver shown(ImageResolver resolver) {
-            if (unavailableSources.isEmpty()) {
+            if (checked.isEmpty()) {
                 return resolver;
             }
-            return s -> unavailableSources.contains(s) ? Optional.empty() : resolver.resolve(s);
+            return s -> checked.containsKey(s) ? Optional.ofNullable(checked.get(s)) : resolver.resolve(s);
         }
 
         /** Whether the backends can draw these bytes; see the class comment. */
