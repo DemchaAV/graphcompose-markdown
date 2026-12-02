@@ -1,6 +1,9 @@
 package io.github.demchaav.markdown.cli;
 
 import io.github.demchaav.markdown.composer.MarkdownComposer;
+import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
+import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
+import io.github.demchaav.markdown.diagnostics.MissingGlyph;
 import io.github.demchaav.markdown.extension.BundledFonts;
 import io.github.demchaav.markdown.extension.DefaultImageResolver;
 import io.github.demchaav.markdown.extension.EmojiResolver;
@@ -19,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
@@ -36,6 +40,9 @@ import java.util.concurrent.Callable;
         sortOptions = false,
         description = "Render a Markdown file to a themed PDF or DOCX (beta) (powered by graph-compose-markdown).")
 public final class MarkdownCli implements Callable<Integer> {
+
+    /** At most this many diagnostics are printed; the rest are counted. */
+    private static final int MAX_LISTED = 20;
 
     private enum OutputFormat {
         PDF(".pdf"),
@@ -79,7 +86,8 @@ public final class MarkdownCli implements Callable<Integer> {
     private boolean monoJetbrains;
 
     @Option(names = {"--strict"},
-            description = "Fail on unsupported Markdown instead of degrading gracefully.")
+            description = "Fail on unsupported Markdown, or on characters the output would lose, "
+                    + "instead of degrading gracefully; no output is written.")
     private boolean strict;
 
     @Override
@@ -137,20 +145,24 @@ public final class MarkdownCli implements Callable<Integer> {
         // The status line always goes to stderr, so stdout can carry the raw document bytes for piping.
         String formatNote = outputFormat == OutputFormat.DOCX ? " [docx beta]" : "";
         if (toStdout) {
+            MarkdownComposer.Rendered rendered;
             try {
-                MarkdownComposer.Rendered rendered = composer.render(markdown);
+                rendered = composer.render(markdown);
                 if (outputFormat == OutputFormat.DOCX) {
                     rendered.writeDocx(System.out);
                 } else {
                     rendered.writePdf(System.out);
                 }
                 System.out.flush();
+            } catch (MarkdownDiagnosticsException e) {
+                return strictModeFailure(e);
             } catch (Exception e) {
                 System.err.println("error: failed to render: "
                         + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
                 return 1;
             }
             System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> <stdout>" + formatNote);
+            printWarnings(rendered, outputFormat);
             return 0;
         }
 
@@ -159,13 +171,16 @@ public final class MarkdownCli implements Callable<Integer> {
         if (parent != null) {
             Files.createDirectories(parent);
         }
+        MarkdownComposer.Rendered rendered;
         try {
-            MarkdownComposer.Rendered rendered = composer.render(markdown);
+            rendered = composer.render(markdown);
             if (outputFormat == OutputFormat.DOCX) {
                 rendered.writeDocx(out);
             } else {
                 rendered.writePdf(out);
             }
+        } catch (MarkdownDiagnosticsException e) {
+            return strictModeFailure(e);
         } catch (Exception e) {
             System.err.println("error: failed to render: "
                     + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
@@ -174,7 +189,44 @@ public final class MarkdownCli implements Callable<Integer> {
 
         System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> " + out
                 + " (" + Files.size(out) + " bytes)" + formatNote);
+        printWarnings(rendered, outputFormat);
         return 0;
+    }
+
+    /**
+     * Warns on stderr about the characters the written output lost. DOCX keeps the characters
+     * the PDF font lacks, so a DOCX gets no missing-glyph warnings.
+     */
+    private static void printWarnings(MarkdownComposer.Rendered rendered, OutputFormat outputFormat) {
+        List<MarkdownDiagnostic> found;
+        try {
+            found = rendered.diagnostics(); // kept from the PDF output; a DOCX builds it once more
+        } catch (RuntimeException e) {
+            System.err.println("warning: could not check for lost characters: "
+                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+            return;
+        }
+        List<MarkdownDiagnostic> lost = found.stream()
+                .filter(d -> outputFormat != OutputFormat.DOCX || !(d instanceof MissingGlyph))
+                .toList();
+        printList("warning: ", lost);
+    }
+
+    /** Strict mode refused the output before anything was written: list why, exit 1. */
+    private static int strictModeFailure(MarkdownDiagnosticsException e) {
+        List<MarkdownDiagnostic> problems = e.diagnostics();
+        System.err.println("error: strict mode: " + problems.size()
+                + (problems.size() == 1 ? " problem" : " problems"));
+        printList("  ", problems);
+        return 1;
+    }
+
+    /** Prints at most {@link #MAX_LISTED} diagnostics, then how many more there are. */
+    private static void printList(String prefix, List<MarkdownDiagnostic> diagnostics) {
+        diagnostics.stream().limit(MAX_LISTED).forEach(d -> System.err.println(prefix + d.message()));
+        if (diagnostics.size() > MAX_LISTED) {
+            System.err.println(prefix + "… and " + (diagnostics.size() - MAX_LISTED) + " more");
+        }
     }
 
     private static OutputFormat resolveFormat(String explicitFormat, Path outputPath) {

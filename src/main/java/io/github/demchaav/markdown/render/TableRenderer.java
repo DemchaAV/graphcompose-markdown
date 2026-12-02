@@ -23,10 +23,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Renders a GFM table with a styled header row and per-column alignment. The table takes the
- * width its container leaves; its columns share that width by their content
- * ({@link TableColumnWidths}), so a column of short values stays narrow and long text gets the
- * room. The widths are fixed columns, the same for every output format.
+ * Renders a GFM table with a styled header row that repeats on every page the table continues
+ * on, and per-column alignment. The table takes the width its container leaves; its columns
+ * share that width by their content ({@link TableColumnWidths}), so a column of short values
+ * stays narrow and long text gets the room. The widths are fixed columns, the same for every
+ * output format.
  */
 public final class TableRenderer implements NodeRenderer<TableNode> {
 
@@ -81,6 +82,9 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
                 columns[i] = DocumentTableColumn.fixed(widths[i]);
             }
             table.columns(columns);
+            // The engine draws the header row again at the top of each page the table continues
+            // on, and marks it w:tblHeader in DOCX so that Word repeats it too.
+            table.repeatHeader();
             table.headerCells(buildRow(rows.get(0), texts.get(0), node.alignments(), ctx, style, paddings, border,
                     true));
             for (int r = 1; r < rows.size(); r++) {

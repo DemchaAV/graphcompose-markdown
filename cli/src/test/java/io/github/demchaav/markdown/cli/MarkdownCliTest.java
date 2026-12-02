@@ -288,6 +288,135 @@ class MarkdownCliTest {
     }
 
     @Test
+    void lostCharactersAreWarnedOnStderrAndTheOutputIsStillWritten() throws IOException {
+        // the CLI runs with slf4j-nop: the warnings do not come from the engine's log
+        Path input = writeMarkdown("lost.md", "Привет []\n");
+        Path out = tmp.resolve("lost.pdf");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.outBytes()).isEmpty();
+        assertValidPdf(Files.readAllBytes(out));
+        assertThat(result.err().lines()).hasSize(8);
+        assertThat(result.err()).contains(
+                "warning: font Helvetica has no glyph for U+041F 'П': the PDF draws '?' (1 time) near \"Привет [<U+E000>]\"",
+                "warning: U+E000 is removed from the output (1 time) near \"Привет [<U+E000>]\"");
+    }
+
+    @Test
+    void warningsRepeatInOneJvmWithTheSlf4jNopBinding() throws Exception {
+        // The CLI ships slf4j-nop, and the engine logs a missing glyph only once per JVM:
+        // the second run must warn exactly like the first.
+        assertThat(Class.forName("org.slf4j.nop.NOPServiceProvider")).isNotNull();
+        Path input = writeMarkdown("again.md", "Жук\n");
+
+        for (int i = 0; i < 2; i++) {
+            CliResult result = run(input.toString(), "-o", tmp.resolve("again" + i + ".pdf").toString());
+            assertThat(result.exitCode()).isZero();
+            assertThat(result.err()).contains(
+                    "warning: font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"");
+        }
+    }
+
+    @Test
+    void warningsStopAtTwentyLinesAndCountTheRest() throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 25; i++) {
+            text.appendCodePoint(0x0410 + i);
+        }
+        Path input = writeMarkdown("many.md", text + "\n");
+
+        CliResult result = run(input.toString(), "-o", tmp.resolve("many.pdf").toString());
+
+        assertThat(result.exitCode()).isZero();
+        List<String> warnings = result.err().lines().filter(l -> l.startsWith("warning: ")).toList();
+        assertThat(warnings).hasSize(21);
+        assertThat(warnings.get(20)).isEqualTo("warning: … and 5 more");
+    }
+
+    @Test
+    void stdoutCarriesOnlyTheDocumentWhileWarningsGoToStderr() throws IOException {
+        Path input = writeMarkdown("pipe.md", "Жук\n");
+
+        CliResult result = run(input.toString(), "-o", "-");
+
+        assertThat(result.exitCode()).isZero();
+        assertValidPdf(result.outBytes());
+        assertThat(result.err()).contains("warning: font Helvetica has no glyph for U+0416 'Ж'");
+    }
+
+    @Test
+    void docxGetsNoMissingGlyphWarningsButStillGetsRemovedCharacterWarnings() throws IOException {
+        Path input = writeMarkdown("docx.md", "Жук []\n");
+        Path out = tmp.resolve("docx.docx");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertValidDocxZip(Files.readAllBytes(out));
+        assertThat(result.err()).doesNotContain("no glyph")
+                .contains("warning: U+E000 is removed from the output (1 time)");
+    }
+
+    @Test
+    void strictModeListsTheProblemsWritesNoFileAndExitsOne() throws IOException {
+        Path input = writeMarkdown("strict.md", "Жук\n");
+        Path out = tmp.resolve("strict.pdf");
+
+        CliResult result = run(input.toString(), "--strict", "-o", out.toString());
+
+        assertThat(result.exitCode()).isEqualTo(1);
+        assertThat(out).doesNotExist();
+        assertThat(result.outBytes()).isEmpty();
+        assertThat(result.err().lines().toList()).containsExactly(
+                "error: strict mode: 3 problems",
+                "  font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"",
+                "  font Helvetica has no glyph for U+0443 'у': the PDF draws '?' (1 time) near \"Жук\"",
+                "  font Helvetica has no glyph for U+043A 'к': the PDF draws '?' (1 time) near \"Жук\"");
+    }
+
+    @Test
+    void strictModeToStdoutWritesNothingOnStdout() throws IOException {
+        Path input = writeMarkdown("strict-pipe.md", "Жук\n");
+
+        CliResult result = run(input.toString(), "--strict", "-o", "-");
+
+        assertThat(result.exitCode()).isEqualTo(1);
+        assertThat(result.outBytes()).isEmpty();
+        assertThat(result.err()).startsWith("error: strict mode: 3 problems");
+    }
+
+    @Test
+    void strictDocxAcceptsCharactersThePdfFontLacksButRefusesRemovedOnes() throws IOException {
+        Path kept = writeMarkdown("kept.md", "Жук\n");
+        Path keptOut = tmp.resolve("kept.docx");
+        CliResult keptRes = run(kept.toString(), "--strict", "-o", keptOut.toString());
+        assertThat(keptRes.exitCode()).isZero();
+        assertValidDocxZip(Files.readAllBytes(keptOut));
+        assertThat(keptRes.err()).doesNotContain("warning");
+
+        Path removed = writeMarkdown("removed.md", "Жук []\n");
+        Path removedOut = tmp.resolve("removed.docx");
+        CliResult removedRes = run(removed.toString(), "--strict", "-o", removedOut.toString());
+        assertThat(removedRes.exitCode()).isEqualTo(1);
+        assertThat(removedOut).doesNotExist();
+        assertThat(removedRes.err().lines().toList()).containsExactly(
+                "error: strict mode: 1 problem",
+                "  U+E000 is removed from the output (1 time) near \"Жук [<U+E000>]\"");
+    }
+
+    @Test
+    void cleanInputPrintsNoWarnings() throws IOException {
+        Path input = writeMarkdown("clean.md", "Is it fine? Yes — “quite”.\n");
+
+        CliResult result = run(input.toString(), "--strict", "-o", tmp.resolve("clean.pdf").toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err().lines()).hasSize(1).allMatch(l -> l.startsWith("Rendered "));
+    }
+
+    @Test
     void unknownFormatExitsWithCodeTwo() throws IOException {
         Path input = writeMarkdown("in.md", "# Title\n");
 
