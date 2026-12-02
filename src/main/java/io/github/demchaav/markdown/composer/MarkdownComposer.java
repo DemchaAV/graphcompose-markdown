@@ -318,6 +318,9 @@ public final class MarkdownComposer {
         /** Computed once, at the first {@link #diagnostics()} call or PDF/image/strict output. */
         private volatile List<MarkdownDiagnostic> diagnostics;
 
+        /** Guards the one computation of {@link #diagnostics}. */
+        private final Object diagnosticsLock = new Object();
+
         private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict) {
             this.document = document;
             this.theme = theme;
@@ -344,14 +347,14 @@ public final class MarkdownComposer {
          * <p>The check reads the built document and needs no layout; it logs nothing, so it
          * reports the same problems on every call whatever the logging set-up. It runs once,
          * at the first call of this method, the first PDF or page-image output, or (in strict
-         * mode) the first DOCX output, and the result is kept. In the default mode the outputs are written as before; in
-         * {@linkplain Builder#strictMode(boolean) strict mode} they throw a
-         * {@link MarkdownDiagnosticsException} instead.</p>
+         * mode) the first DOCX output, and the result is kept. In the default mode the outputs
+         * are written as before; in {@linkplain Builder#strictMode(boolean) strict mode} they
+         * throw a {@link MarkdownDiagnosticsException} instead.</p>
          *
          * <p>Not checked: text a custom renderer draws inside a chart or barcode node, and the
          * markers of an engine list node a custom renderer adds (the library's own lists are
-         * checked, markers included). Unsupported Markdown (raw HTML and the like) is not reported here; strict mode
-         * refuses it in {@link MarkdownComposer#render(String)}.</p>
+         * checked, markers included). Unsupported Markdown (raw HTML and the like) is not
+         * reported here; strict mode refuses it in {@link MarkdownComposer#render(String)}.</p>
          *
          * @return an immutable list, empty when nothing is lost
          * @throws DocumentRenderingException if the document cannot be built
@@ -371,7 +374,7 @@ public final class MarkdownComposer {
         private List<MarkdownDiagnostic> diagnosticsOf(DocumentSession session) {
             List<MarkdownDiagnostic> known = diagnostics;
             if (known == null) {
-                synchronized (this) {
+                synchronized (diagnosticsLock) {
                     known = diagnostics;
                     if (known == null) {
                         known = TextCoverage.check(session.roots(), theme);

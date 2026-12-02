@@ -55,7 +55,14 @@ import java.util.Map;
  * <p>Not seen: text drawn inside a chart or a barcode node, and the markers of the engine's own
  * list node, which the engine chooses and may replace while it lays the list out. The library
  * never creates those nodes (its lists are paragraphs with their markers as text); a custom
- * renderer that adds one gets no diagnostics for that text.</p>
+ * renderer that adds one gets no diagnostics for that text. Also not seen, and also never set by
+ * the library: a paragraph's first-line bullet prefix and a page reference's placeholder text.</p>
+ *
+ * <p>A paragraph given as plain text (no inline runs) is checked in its own style. The engine
+ * reads {@code *}, {@code _} and backticks in such text as emphasis and may draw parts of it in
+ * a bold or italic face; the check does not, so for that text the face named in a
+ * {@link MissingGlyph} may be the regular one. The library's body text is built from inline
+ * runs; front matter, image alt text, raw source and book TOC entries are plain text.</p>
  */
 final class TextCoverage {
 
@@ -336,7 +343,9 @@ final class TextCoverage {
                     default -> sources.regular();
                 };
                 try (InputStream in = source.openStream()) {
-                    return new Face(PDType0Font.load(scratch, in, false));
+                    // loaded for subsetting: the font file is parsed, but not compressed into
+                    // the scratch document, which is never saved
+                    return new Face(PDType0Font.load(scratch, in, true));
                 }
             }
         } catch (IOException | RuntimeException cannotOpen) {
@@ -370,7 +379,8 @@ final class TextCoverage {
 
         Face(PDFont font) {
             this.font = font;
-            this.name = String.valueOf(font.getName()); // loaded whole, so no subset prefix
+            // a subset prefix is only added when a document is saved, which never happens here
+            this.name = String.valueOf(font.getName());
         }
 
         boolean canEncode(int cp) {
