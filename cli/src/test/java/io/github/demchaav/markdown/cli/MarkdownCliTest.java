@@ -284,7 +284,94 @@ class MarkdownCliTest {
         CliResult strictRes = run(rawHtml.toString(), "--strict", "-o", strictOut.toString());
         assertThat(strictRes.exitCode()).isEqualTo(1);
         assertThat(strictRes.outBytes()).isEmpty();
-        assertThat(strictRes.err()).startsWith("error: failed to render:").doesNotContain("\tat ");
+        assertThat(strictOut).doesNotExist();
+        assertThat(strictRes.err().lines().toList()).containsExactly(
+                "error: strict mode: 1 problem",
+                "  line 1: unsupported block HTML kept as text: \"<div>raw html</div>\"");
+    }
+
+    /** Raw HTML, a formula and a Mermaid diagram, then Cyrillic the PDF font lacks. */
+    private static final String UNSUPPORTED_AND_LOST = """
+            # Mixed
+
+            Tag <u>under</u> and $E = mc^2$.
+
+            ```mermaid
+            flowchart TD
+            ```
+
+            Жук
+            """;
+
+    @Test
+    void unsupportedContentIsWarnedWithItsLineBeforeTheLostCharacters() throws IOException {
+        Path input = writeMarkdown("mixed.md", UNSUPPORTED_AND_LOST);
+        Path out = tmp.resolve("mixed.pdf");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertValidPdf(Files.readAllBytes(out));
+        assertThat(result.outBytes()).isEmpty();
+        assertThat(result.err().lines().filter(l -> l.startsWith("warning: ")).toList()).containsExactly(
+                "warning: line 3: unsupported inline HTML kept as text: \"<u>\"",
+                "warning: line 3: unsupported inline HTML kept as text: \"</u>\"",
+                "warning: line 3: unsupported formula kept as text: \"$E = mc^2$\"",
+                "warning: line 5: unsupported Mermaid diagram kept as text: \"flowchart TD\"",
+                "warning: font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"",
+                "warning: font Helvetica has no glyph for U+0443 'у': the PDF draws '?' (1 time) near \"Жук\"",
+                "warning: font Helvetica has no glyph for U+043A 'к': the PDF draws '?' (1 time) near \"Жук\"");
+    }
+
+    @Test
+    void docxWarnsAboutUnsupportedContentButNotAboutGlyphsItKeeps() throws IOException {
+        Path input = writeMarkdown("mixed-docx.md", UNSUPPORTED_AND_LOST);
+        Path out = tmp.resolve("mixed.docx");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertValidDocxZip(Files.readAllBytes(out));
+        assertThat(result.err().lines().filter(l -> l.startsWith("warning: ")).toList()).hasSize(4)
+                .allMatch(l -> l.contains("unsupported"));
+    }
+
+    @Test
+    void strictModeListsEveryUnsupportedPlaceAtOnceForPdfAndDocx() throws IOException {
+        Path input = writeMarkdown("mixed-strict.md", UNSUPPORTED_AND_LOST);
+        List<String> expected = List.of(
+                "error: strict mode: 4 problems",
+                "  line 3: unsupported inline HTML kept as text: \"<u>\"",
+                "  line 3: unsupported inline HTML kept as text: \"</u>\"",
+                "  line 3: unsupported formula kept as text: \"$E = mc^2$\"",
+                "  line 5: unsupported Mermaid diagram kept as text: \"flowchart TD\"");
+
+        for (String name : List.of("mixed-strict.pdf", "mixed-strict.docx")) {
+            Path out = tmp.resolve(name);
+            CliResult result = run(input.toString(), "--strict", "-o", out.toString());
+            assertThat(result.exitCode()).isEqualTo(1);
+            assertThat(out).doesNotExist();
+            assertThat(result.outBytes()).isEmpty();
+            assertThat(result.err().lines().toList()).isEqualTo(expected);
+        }
+        CliResult piped = run(input.toString(), "--strict", "-f", "docx", "-o", "-");
+        assertThat(piped.exitCode()).isEqualTo(1);
+        assertThat(piped.outBytes()).isEmpty();
+        assertThat(piped.err().lines().toList()).isEqualTo(expected);
+    }
+
+    @Test
+    void strictModeStopsTheListAtTwentyPlaces() throws IOException {
+        Path input = writeMarkdown("many-tags.md", "<i>x</i> ".repeat(12) + "\n");
+
+        CliResult result = run(input.toString(), "--strict", "-o", tmp.resolve("many-tags.pdf").toString());
+
+        assertThat(result.exitCode()).isEqualTo(1);
+        List<String> lines = result.err().lines().toList();
+        assertThat(lines).hasSize(22);
+        assertThat(lines.get(0)).isEqualTo("error: strict mode: 24 problems");
+        assertThat(lines.get(1)).isEqualTo("  line 1: unsupported inline HTML kept as text: \"<i>\"");
+        assertThat(lines.get(21)).isEqualTo("  … and 4 more");
     }
 
     @Test

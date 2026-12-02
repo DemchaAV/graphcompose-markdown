@@ -134,7 +134,10 @@ class MissingGlyphDiagnosticsTest {
                 Path.of("src/test/resources/markdown/benchmark/rendering-benchmark.md"), StandardCharsets.UTF_8);
         MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render(benchmark);
 
-        List<MarkdownDiagnostic> diagnostics = rendered.diagnostics();
+        // the benchmark's HTML, formulas and Mermaid come first; every other diagnostic is a glyph
+        List<MarkdownDiagnostic> diagnostics = rendered.diagnostics().stream()
+                .filter(d -> !(d instanceof UnsupportedContent))
+                .toList();
 
         assertThat(diagnostics).isNotEmpty().allMatch(d -> d instanceof MissingGlyph);
         assertThat(predictedQuestionMarks(diagnostics)).isEqualTo(drawnQuestionMarks(rendered.toPdfBytes()));
@@ -293,12 +296,15 @@ class MissingGlyphDiagnosticsTest {
     }
 
     @Test
-    void strictUnsupportedMarkdownIsStillRefusedByRenderWithTheFirstOffender() {
+    void strictUnsupportedMarkdownIsRefusedByRenderBeforeAnyCharacterIsChecked() {
         MarkdownComposer strict = MarkdownComposer.builder().theme(LIGHT).strictMode(true).build();
 
+        // render() refuses the HTML; the Cyrillic is only checked by an output, which never runs
         assertThatThrownBy(() -> strict.render("<div>raw</div>\n\nПривет\n"))
-                .isExactlyInstanceOf(UnsupportedMarkdownException.class)
-                .hasMessageStartingWith("strict mode: unsupported block");
+                .isInstanceOfSatisfying(MarkdownDiagnosticsException.class, e -> assertThat(e.diagnostics())
+                        .containsExactly(new UnsupportedContent(UnsupportedKind.HTML_BLOCK, "<div>raw</div>\n",
+                                java.util.OptionalInt.of(1))))
+                .hasMessage("strict mode: 1 problem\nline 1: unsupported block HTML kept as text: \"<div>raw</div>\"");
     }
 
     // ------------------------------------------------------------ helpers

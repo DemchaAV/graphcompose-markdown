@@ -45,10 +45,28 @@ class MarkdownDiagnosticTypesTest {
         UnsupportedContent withLine = new UnsupportedContent(UnsupportedKind.HTML_INLINE, "<u>x</u>", OptionalInt.of(12));
         UnsupportedContent withoutLine = new UnsupportedContent(UnsupportedKind.MERMAID, "flowchart TD\n  A-->B", OptionalInt.empty());
 
-        assertThat(withLine.message()).isEqualTo("line 12: unsupported HTML_INLINE kept as text: \"<u>x</u>\"");
+        assertThat(withLine.message()).isEqualTo("line 12: unsupported inline HTML kept as text: \"<u>x</u>\"");
         assertThat(withLine.line()).hasValue(12);
-        assertThat(withoutLine.message()).isEqualTo("unsupported MERMAID kept as text: \"flowchart TD   A-->B\"");
+        assertThat(withoutLine.message()).isEqualTo("unsupported Mermaid diagram kept as text: \"flowchart TD   A-->B\"");
         assertThat(withoutLine.line()).isEmpty();
+        assertThat(new UnsupportedContent(UnsupportedKind.HTML_BLOCK, "<div>\n</div>\n", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: unsupported block HTML kept as text: \"<div> </div>\"");
+        assertThat(new UnsupportedContent(UnsupportedKind.FORMULA, "$x$", OptionalInt.of(2)).message())
+                .isEqualTo("line 2: unsupported formula kept as text: \"$x$\"");
+    }
+
+    @Test
+    void aLongRawIsCutWithoutSplittingASurrogatePair() {
+        String emoji = "🚀"; // U+1F680, two chars
+        String raw = emoji.repeat(70); // 140 chars: a cut at char 57 would fall inside a pair
+
+        String message = new UnsupportedContent(UnsupportedKind.HTML_INLINE, raw, OptionalInt.empty()).message();
+
+        assertThat(message).doesNotContain("<U+D83D>").doesNotContain("<U+DE80>")
+                .endsWith("\"" + emoji.repeat(57) + "...\"");
+        assertThat(Texts.oneLine(emoji.repeat(60), 60)).isEqualTo(emoji.repeat(60));
+        assertThat(Texts.oneLine("a" + emoji.repeat(60), 60)).isEqualTo("a" + emoji.repeat(56) + "...");
+        assertThat(Texts.oneLine("x".repeat(61), 60)).isEqualTo("x".repeat(57) + "...");
     }
 
     @Test
