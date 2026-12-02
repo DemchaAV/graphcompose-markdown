@@ -1,2 +1,0 @@
-check: strict.formulas
-observed: strict mode accepts formulas that are shown as source

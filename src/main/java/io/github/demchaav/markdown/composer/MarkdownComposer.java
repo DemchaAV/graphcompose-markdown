@@ -14,6 +14,7 @@ import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
 import io.github.demchaav.markdown.diagnostics.MissingGlyph;
 import io.github.demchaav.markdown.diagnostics.RemovedCharacter;
+import io.github.demchaav.markdown.diagnostics.UnsupportedContent;
 import io.github.demchaav.markdown.extension.CustomBlockParser;
 import io.github.demchaav.markdown.extension.DefaultImageResolver;
 import io.github.demchaav.markdown.extension.ImageResolver;
@@ -35,8 +36,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * The library's entry point: parse Markdown, apply a {@link MarkdownTheme}, and
@@ -73,28 +76,33 @@ public final class MarkdownComposer {
     }
 
     /**
-     * Builds a {@link Rendered}, first rejecting unsupported content if strict mode is on.
-     * In the default lenient mode unsupported blocks/inline are surfaced as raw text instead.
+     * Builds a {@link Rendered} after finding the content the document shows as source. Strict
+     * mode refuses such content, listing every place; the default mode keeps it as text and
+     * reports it through {@link Rendered#diagnostics()}.
+     *
+     * @param source gives the Flexmark tree the document was mapped from, or {@code null} for a
+     *               model built by hand
      */
-    private Rendered toRendered(MarkdownDocument document) {
-        return toRendered(document, theme);
-    }
-
-    private Rendered toRendered(MarkdownDocument document, MarkdownTheme renderTheme) {
-        if (strict) {
-            String unsupported = UnsupportedScanner.firstUnsupported(document);
-            if (unsupported != null) {
-                throw new UnsupportedMarkdownException("strict mode: " + unsupported);
-            }
+    private Rendered toRendered(MarkdownDocument document, Supplier<com.vladsch.flexmark.util.ast.Document> source,
+                                MarkdownTheme renderTheme) {
+        List<UnsupportedContent> unsupported = UnsupportedScanner.scan(document, source, mapper);
+        if (strict && !unsupported.isEmpty()) {
+            throw new MarkdownDiagnosticsException(unsupported);
         }
-        return new Rendered(document, renderTheme, openOutline, strict);
+        return new Rendered(document, renderTheme, openOutline, strict, unsupported);
     }
 
-    /** Parses Markdown into the semantic model, honouring the {@code customBlocks} setting. */
-    private MarkdownDocument parse(String markdown) {
-        return customBlocksEnabled
-                ? customBlockParser.parse(markdown)
-                : mapper.map(parser.parse(markdown));
+    /** Parses and renders Markdown source, honouring the {@code customBlocks} setting. */
+    private Rendered renderSource(String markdown, MarkdownTheme renderTheme) {
+        String text = markdown == null ? "" : markdown;
+        if (customBlocksEnabled) {
+            // The ::: pre-pass maps the document in segments; lines come from one parse of the
+            // whole text, normalised as the pre-pass does, made only when a place may need it.
+            String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+            return toRendered(customBlockParser.parse(text), () -> parser.parse(normalized), renderTheme);
+        }
+        com.vladsch.flexmark.util.ast.Document source = parser.parse(text);
+        return toRendered(mapper.map(source), () -> source, renderTheme);
     }
 
     /**
@@ -127,9 +135,12 @@ public final class MarkdownComposer {
      *
      * @param markdown the Markdown source ({@code null} is treated as empty)
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
+     * @throws MarkdownDiagnosticsException in {@linkplain Builder#strictMode(boolean) strict mode},
+     *                                      if the document holds content the library shows as
+     *                                      its source; it lists every such place
      */
     public Rendered render(String markdown) {
-        return toRendered(parse(markdown));
+        return renderSource(markdown, theme);
     }
 
     /**
@@ -148,8 +159,9 @@ public final class MarkdownComposer {
      *
      * @param file the Markdown file to read and render; must not be {@code null}
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
-     * @throws IOException          if the file cannot be read
-     * @throws NullPointerException if {@code file} is {@code null}
+     * @throws IOException                  if the file cannot be read
+     * @throws NullPointerException         if {@code file} is {@code null}
+     * @throws MarkdownDiagnosticsException in strict mode, as {@link #render(String)}
      */
     public Rendered renderFile(Path file) throws IOException {
         Objects.requireNonNull(file, "file");
@@ -169,15 +181,16 @@ public final class MarkdownComposer {
      * @param file          the Markdown file to read and render; must not be {@code null}
      * @param imageResolver the resolver for relative image sources; must not be {@code null}
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
-     * @throws IOException          if the file cannot be read
-     * @throws NullPointerException if {@code file} or {@code imageResolver} is {@code null}
+     * @throws IOException                  if the file cannot be read
+     * @throws NullPointerException         if {@code file} or {@code imageResolver} is {@code null}
+     * @throws MarkdownDiagnosticsException in strict mode, as {@link #render(String)}
      */
     public Rendered renderFile(Path file, ImageResolver imageResolver) throws IOException {
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(imageResolver, "imageResolver");
         String markdown = Files.readString(file, StandardCharsets.UTF_8);
         MarkdownTheme themeForFile = MarkdownTheme.builder(theme).imageResolver(imageResolver).build();
-        return toRendered(parse(markdown), themeForFile);
+        return renderSource(markdown, themeForFile);
     }
 
     /**
@@ -191,21 +204,27 @@ public final class MarkdownComposer {
      *
      * @param flexmarkDocument the Flexmark AST root
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
+     * @throws MarkdownDiagnosticsException in strict mode, as {@link #render(String)}; the
+     *                                      lines are those of the tree's own source
      */
     public Rendered render(com.vladsch.flexmark.util.ast.Document flexmarkDocument) {
         Objects.requireNonNull(flexmarkDocument, "flexmarkDocument");
-        return toRendered(mapper.map(flexmarkDocument));
+        return toRendered(mapper.map(flexmarkDocument), () -> flexmarkDocument, theme);
     }
 
     /**
      * Renders a pre-built semantic document — the stable hand-off point if you construct or
      * transform the {@link MarkdownDocument} model yourself.
      *
+     * <p>A model has no source: the content it shows as source is reported without line
+     * numbers, and formulas are recognised in its text as it stands.</p>
+     *
      * @param document the semantic document
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
+     * @throws MarkdownDiagnosticsException in strict mode, as {@link #render(String)}
      */
     public Rendered render(MarkdownDocument document) {
-        return toRendered(Objects.requireNonNull(document, "document"));
+        return toRendered(Objects.requireNonNull(document, "document"), null, theme);
     }
 
     /** Builder for {@link MarkdownComposer}. */
@@ -243,11 +262,12 @@ public final class MarkdownComposer {
         }
 
         /**
-         * Enables strict mode (default off). In strict mode {@link #render} throws an
-         * {@link UnsupportedMarkdownException} if the document contains content the
-         * library cannot render faithfully (a raw HTML block, unmodelled inline HTML,
-         * …). In the default lenient mode that content is surfaced as raw text instead
-         * of being silently dropped.
+         * Enables strict mode (default off). In strict mode {@link #render} throws a
+         * {@link MarkdownDiagnosticsException} (an {@link UnsupportedMarkdownException}) if the
+         * document contains content the library shows as its source instead of rendering it: a
+         * raw HTML block, inline HTML, a formula or a Mermaid diagram. The exception lists every
+         * such place, with its source line where it is known. In the default lenient mode that
+         * content is kept as text, never dropped, and {@link Rendered#diagnostics()} reports it.
          *
          * <p>Strict mode also refuses output that would lose characters: PDF and page-image
          * output throw a {@link MarkdownDiagnosticsException} when the font has no glyph for a
@@ -314,18 +334,25 @@ public final class MarkdownComposer {
         private final MarkdownTheme theme;
         private final boolean openOutline;
         private final boolean strict;
+        /** The content shown as source; found at render time, before anything is built. */
+        private final List<UnsupportedContent> unsupported;
 
-        /** Computed once, at the first {@link #diagnostics()} call or PDF/image/strict output. */
+        /**
+         * The characters the output loses; computed once, at the first {@link #diagnostics()}
+         * call or PDF/image/strict output.
+         */
         private volatile List<MarkdownDiagnostic> diagnostics;
 
         /** Guards the one computation of {@link #diagnostics}. */
         private final Object diagnosticsLock = new Object();
 
-        private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict) {
+        private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict,
+                         List<UnsupportedContent> unsupported) {
             this.document = document;
             this.theme = theme;
             this.openOutline = openOutline;
             this.strict = strict;
+            this.unsupported = unsupported;
         }
 
         /** @return the underlying semantic document tree */
@@ -334,9 +361,14 @@ public final class MarkdownComposer {
         }
 
         /**
-         * The characters this document loses in its output, in the order they first appear.
+         * What this document cannot keep as written: first the content it shows as source, in
+         * document order, then the characters its output loses, in the order they first appear.
          *
          * <ul>
+         *   <li>{@link UnsupportedContent}: a raw HTML block, inline HTML, a formula
+         *       ({@code $...$}, {@code $$...$$}) or a Mermaid diagram, which every output shows
+         *       as its source text; with its source line where it is known. Found when the
+         *       document is rendered; in strict mode {@code render} refuses it instead.</li>
          *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, so PDF and
          *       page-image output draw {@code '?'}. DOCX output keeps the character.</li>
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
@@ -344,8 +376,8 @@ public final class MarkdownComposer {
          *       drop without a trace.</li>
          * </ul>
          *
-         * <p>The check reads the built document and needs no layout; it logs nothing, so it
-         * reports the same problems on every call whatever the logging set-up. It runs once,
+         * <p>The character check reads the built document and needs no layout; it logs nothing,
+         * so it reports the same problems on every call whatever the logging set-up. It runs once,
          * at the first call of this method, the first PDF or page-image output, or (in strict
          * mode) the first DOCX output, and the result is kept. In the default mode the outputs
          * are written as before; in {@linkplain Builder#strictMode(boolean) strict mode} they
@@ -353,24 +385,29 @@ public final class MarkdownComposer {
          *
          * <p>Not checked: text a custom renderer draws inside a chart or barcode node, and the
          * markers of an engine list node a custom renderer adds (the library's own lists are
-         * checked, markers included). Unsupported Markdown (raw HTML and the like) is not
-         * reported here; strict mode refuses it in {@link MarkdownComposer#render(String)}.</p>
+         * checked, markers included).</p>
          *
          * @return an immutable list, empty when nothing is lost
          * @throws DocumentRenderingException if the document cannot be built
          */
         public List<MarkdownDiagnostic> diagnostics() throws DocumentRenderingException {
-            List<MarkdownDiagnostic> known = diagnostics;
-            if (known != null) {
-                return known;
+            List<MarkdownDiagnostic> characters = diagnostics;
+            if (characters == null) {
+                try (DocumentSession session = newSession()) {
+                    populate(session, false);
+                    characters = diagnosticsOf(session);
+                }
             }
-            try (DocumentSession session = newSession()) {
-                populate(session, false);
-                return diagnosticsOf(session);
+            if (unsupported.isEmpty()) {
+                return characters;
             }
+            List<MarkdownDiagnostic> all = new ArrayList<>(unsupported.size() + characters.size());
+            all.addAll(unsupported);
+            all.addAll(characters);
+            return List.copyOf(all);
         }
 
-        /** Computes the diagnostics from a populated session once, and keeps them. */
+        /** Computes the character diagnostics from a populated session once, and keeps them. */
         private List<MarkdownDiagnostic> diagnosticsOf(DocumentSession session) {
             List<MarkdownDiagnostic> known = diagnostics;
             if (known == null) {

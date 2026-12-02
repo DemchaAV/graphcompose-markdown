@@ -194,15 +194,16 @@ public final class MarkdownCli implements Callable<Integer> {
     }
 
     /**
-     * Warns on stderr about the characters the written output lost. DOCX keeps the characters
-     * the PDF font lacks, so a DOCX gets no missing-glyph warnings.
+     * Warns on stderr about what the written output does not keep as written: Markdown shown as
+     * its source (raw HTML, formulas, Mermaid), then the characters it lost. DOCX keeps the
+     * characters the PDF font lacks, so a DOCX gets no missing-glyph warnings.
      */
     private static void printWarnings(MarkdownComposer.Rendered rendered, OutputFormat outputFormat) {
         List<MarkdownDiagnostic> found;
         try {
             found = rendered.diagnostics(); // kept from the PDF output; a DOCX builds it once more
         } catch (RuntimeException e) {
-            System.err.println("warning: could not check for lost characters: "
+            System.err.println("warning: could not check the output for lost content: "
                     + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
             return;
         }

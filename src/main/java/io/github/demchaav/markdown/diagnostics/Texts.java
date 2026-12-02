@@ -37,10 +37,13 @@ final class Texts {
         return out.toString();
     }
 
-    /** The text stripped, on one line, cut to {@code max} characters. */
+    /** The text stripped, on one line, cut to {@code max} code points; a pair is never split. */
     static String oneLine(String text, int max) {
         String line = text.strip().replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ');
-        return line.length() > max ? line.substring(0, max - 3) + "..." : line;
+        if (line.codePointCount(0, line.length()) <= max) {
+            return line;
+        }
+        return line.substring(0, line.offsetByCodePoints(0, max - 3)) + "...";
     }
 
     private static String codePointName(int codePoint) {
