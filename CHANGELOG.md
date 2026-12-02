@@ -17,21 +17,23 @@ and the project follows [Semantic Versioning](https://semver.org/).
     `FORMULA` or `MERMAID`; other unmodelled syntax in a Flexmark tree passed to
     `render(Document)` with extra extensions is reported as one of the two HTML kinds. Formulas
     follow Pandoc's dollar-math rule, so `$250.00`, `$5 and $10`, an escaped `\$` and dollars in
-    code are not formulas, while prose such as `$HOME/$USER` is.
+    code are not formulas, while prose such as `$HOME/$USER` is (escape the dollar or put the text
+    in code to keep it plain).
   - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character the PDF font has no
     glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters.
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
-    lone-surrogate code point, or a control character such as a tab outside a code block, which
-    PDF and DOCX both drop. Invisible format characters (soft hyphen, zero-width space, joiners,
-    direction marks) are dropped too and not reported.
+    lone-surrogate code point, or a control character other than a line break (a tab outside a
+    code block, say), which PDF and DOCX both drop. Invisible format characters (soft hyphen,
+    zero-width space, joiners, direction marks) are dropped too and not reported.
 
   The character check reads the built document, needs no layout and logs nothing, so it reports
   the same on every render in the same JVM whatever the SLF4J binding. It runs once (on the first
   `diagnostics()` call, the first PDF or page-image output, or in strict mode the first DOCX
   output) and is kept; PDF and page-image output now always run it. Not seen: text a custom
   renderer draws in a chart or barcode node, the markers of the engine's own list node (the
-  library's lists are checked), row and column styles of a plain-text table cell, a paragraph's
-  bullet prefix and a page reference's placeholder text. Plain-text paragraphs (front matter,
+  library's lists are checked), row and column styles of a plain-text table cell (only a custom
+  renderer makes one), and a paragraph's bullet prefix and a page reference's placeholder text
+  (the library sets neither). Plain-text paragraphs (front matter,
   image alt text, raw source, book TOC entries) are checked in their own style, so a
   `MissingGlyph` there may name the regular face. `occurrences` counts the text before layout:
   footer text once, though every page repeats it, and an Arabic lam-alef pair, drawn as one `?`,
@@ -41,8 +43,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   next to a fence can be missed, or reported where none is shown.
 - **`MarkdownDiagnosticsException`** (in the same package) extends `UnsupportedMarkdownException`,
   so existing `catch` blocks keep working, and adds `diagnostics()` with every problem found. Its
-  message is `strict mode: N problems` followed by one line per problem (at most 20, then
-  `… and K more`), for example `line 3: unsupported inline HTML kept as text: "<u>"`.
+  message is `strict mode: N problems` (`1 problem` for one) followed by one line per problem
+  (at most 20, then `… and K more`), for example
+  `line 3: unsupported inline HTML kept as text: "<u>"`.
 - **`RenderContext.availableWidth()` and `RenderContext.withAvailableWidth(double)`** carry the
   width left for the block being rendered, so a custom container renderer can pass its inner width
   to its children (see `docs/custom-renderers.md`). The width starts at the theme's content width,
@@ -79,7 +82,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
   narrower than the cell's left and right padding (in a deeply nested container, or with very many
   columns at the top level) failed; now only then does the side padding narrow, down to zero, and
   every cell is kept. Tables whose columns hold the padding are unchanged. A container that leaves
-  no more than 2 pt fails with `No room for a table of N columns`.
+  no more than 2 pt fails with `No room for a table of N columns: the container leaves X pt`.
 - **Bulleted, numbered and task lists share their item spacing.** The gap after a bullet or a
   checkbox took the engine's larger default font, so those items stood further apart than numbered
   ones, tight and loose alike, in PDF and DOCX. Still open: in DOCX a task list inside a blockquote
