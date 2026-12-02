@@ -81,6 +81,11 @@ class UnsupportedContentDiagnosticsTest {
         assertThat(unsupported("<b>x</b> and `<b>` code\n\nlater <b>y</b>\n"))
                 .extracting(d -> d.line().getAsInt())
                 .containsExactly(1, 1, 3, 3);
+        // alt text and an undefined reference show their tags as text, not as HTML places
+        assertThat(unsupported("[<u>a</u>]\n\nline3 <u>b</u>\n"))
+                .containsExactly(place(HTML_INLINE, "<u>", 3), place(HTML_INLINE, "</u>", 3));
+        assertThat(unsupported("![<u>a</u>](x.png) text\n\nline3 <u>b</u>\n"))
+                .containsExactly(place(HTML_INLINE, "<u>", 3), place(HTML_INLINE, "</u>", 3));
     }
 
     @Test

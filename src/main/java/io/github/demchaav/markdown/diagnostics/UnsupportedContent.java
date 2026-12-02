@@ -16,7 +16,8 @@ import java.util.OptionalInt;
  *
  * @param kind what kind of content it is
  * @param raw  the source text as written: the HTML or the formula with its delimiters, or the
- *             diagram code inside the fence
+ *             diagram code inside the fence; a formula that runs over lines inside a quote or
+ *             a list keeps the quote or indent markers of those lines
  * @param line the 1-based source line, or empty when the source is not known
  */
 public record UnsupportedContent(UnsupportedKind kind, String raw, OptionalInt line) implements MarkdownDiagnostic {

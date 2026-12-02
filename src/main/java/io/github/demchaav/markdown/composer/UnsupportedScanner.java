@@ -7,6 +7,8 @@ import com.vladsch.flexmark.ast.Heading;
 import com.vladsch.flexmark.ast.HtmlBlockBase;
 import com.vladsch.flexmark.ast.HtmlEntity;
 import com.vladsch.flexmark.ast.HtmlInlineBase;
+import com.vladsch.flexmark.ast.Image;
+import com.vladsch.flexmark.ast.ImageRef;
 import com.vladsch.flexmark.ast.Link;
 import com.vladsch.flexmark.ast.LinkRef;
 import com.vladsch.flexmark.ast.Paragraph;
@@ -73,8 +75,12 @@ import java.util.function.Supplier;
  * <p>With {@code :::} custom blocks the model is mapped segment by segment, while the source
  * tree is one parse of the whole text. They agree except where a {@code :::} line sits inside or
  * against other Markdown that the whole-text parse reads differently (an HTML block left open
- * over a fence, a formula's dollars on both sides of a fence): there a formula can be missed or
- * found across the fence, and a place keeps its model position without a line.</p>
+ * over a fence, a formula's dollars on both sides of a fence, a {@code $...$} on the fence line
+ * itself): there a formula can be missed or found where none is shown, and a place keeps its
+ * model position without a line.</p>
+ *
+ * <p>Inline HTML inside image alt text or inside a reference with no definition is shown as
+ * part of that text, not modelled as HTML, so it is not reported.</p>
  *
  * <p>HTML blocks, inline HTML and Mermaid each have one rule below; formulas have the rule in
  * {@link #formulas} and the text streams that feed it.</p>
@@ -345,7 +351,20 @@ final class UnsupportedScanner {
 
     private static void preOrder(Node node, List<Node> order) {
         order.add(node);
-        preOrderChildren(node, order);
+        if (!rendersChildrenAsText(node)) {
+            preOrderChildren(node, order);
+        }
+    }
+
+    /**
+     * Whether the model shows this node's source as plain text, so HTML inside it is not a
+     * place of its own: an image's alt text, or a reference with no definition.
+     */
+    private static boolean rendersChildrenAsText(Node node) {
+        if (node instanceof Image || node instanceof ImageRef) {
+            return true;
+        }
+        return node instanceof LinkRef ref && ref.getReferenceNode(ref.getDocument()) == null;
     }
 
     private static void preOrderChildren(Node node, List<Node> order) {
