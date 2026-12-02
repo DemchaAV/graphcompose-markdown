@@ -135,7 +135,9 @@ class RepeatedTableHeaderTest {
      */
     @Test
     void headerPlusFirstRowTallerThanAPageFailsThePdfRenderOnEngineLimit() {
-        String words = "word ".repeat(300).strip();
+        // Columns share the width by content, so the long column gets most of it: 600 words
+        // keep the header and the first row each under a page, and the two together over one.
+        String words = "word ".repeat(600).strip();
         String markdown = "| HSTART " + words + " HEND | Value |\n|---|---|\n"
                 + "| R001 " + words + " | v |\n| R002 | v |\n";
 
