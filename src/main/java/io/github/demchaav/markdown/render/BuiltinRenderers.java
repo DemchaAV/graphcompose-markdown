@@ -103,7 +103,10 @@ public final class BuiltinRenderers {
             Consumer<ParagraphBuilder> paragraph = p -> {
                 p.rich(rich).margin(new DocumentInsets(above, 0, 0, 0)).anchor(anchor);
                 if (!title.isEmpty()) {
-                    p.bookmark(new DocumentBookmarkOptions(title, node.level()));
+                    // The outline level is zero-based (0 is a root entry): H1 is 0, H6 is 5. DOCX
+                    // export takes it as Word's heading level, so passing the Markdown level would
+                    // make an H1 Word's "heading 2".
+                    p.bookmark(new DocumentBookmarkOptions(title, node.level() - 1));
                 }
             };
             if (ctx.tokens().page().keepHeadingWithNext()) {
