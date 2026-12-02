@@ -329,14 +329,16 @@ public final class InlineRenderer {
 
     /**
      * The anchor name for an in-document link href, or {@code null} if {@code url} is not a
-     * usable {@code #fragment}. The fragment is slugified the same way headings are, so both
-     * {@code #my-heading} and {@code #My Heading} resolve to a heading's anchor.
+     * usable {@code #fragment}. The fragment's percent escapes are decoded, as a browser does,
+     * and it is then slugified the same way headings are, so {@code #my-heading},
+     * {@code #My Heading} and {@code #%D0%BF...} written for a Cyrillic heading resolve to the
+     * heading's anchor.
      */
     private static String internalAnchor(String url) {
         if (url == null || url.length() < 2 || url.charAt(0) != '#') {
             return null;
         }
-        String slug = Slugs.slugify(url.substring(1));
+        String slug = Slugs.slugify(Slugs.decodeFragment(url.substring(1)));
         return slug.isEmpty() ? null : slug;
     }
 

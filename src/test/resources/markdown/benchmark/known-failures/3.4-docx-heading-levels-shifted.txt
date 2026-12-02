@@ -1,2 +1,0 @@
-check: docx.heading-levels
-observed: every heading style and outline level is one deeper than in Markdown
