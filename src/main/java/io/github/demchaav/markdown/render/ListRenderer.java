@@ -20,6 +20,9 @@ import java.util.List;
 /** Renders ordered/unordered lists, including nesting, as indented marker lines. */
 public final class ListRenderer implements NodeRenderer<ListNode> {
 
+    /** The blank gap between a marker and its item text, the same for every kind of marker. */
+    private static final String MARKER_GAP = "  ";
+
     @Override
     public void render(ListNode node, SectionBuilder host, RenderContext ctx) {
         renderList(node, host, ctx, 0);
@@ -104,7 +107,10 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
     /**
      * Prepends the item marker: a real inline checkbox for task-list items, the
      * ordinal ("1.") for ordered lists, or a depth-varying vector bullet
-     * (filled disc → ring → diamond) for unordered lists.
+     * (filled disc → ring → diamond) for unordered lists. The gap after every kind of
+     * marker is set in the marker's style: an unstyled run takes the engine's default
+     * font, which is larger than the body, and would make bulleted and task items
+     * taller than numbered ones.
      */
     private static void prependMarker(RichText rich, ListItemNode item, boolean ordered,
                                       String orderedMarker, int depth, DocumentTextStyle markerStyle,
@@ -115,12 +121,12 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
             DocumentColor accent = ctx.tokens().colors().accent();
             DocumentColor box = checked ? accent : ctx.styles().list().markerColor();
             rich.checkbox(size, checked, ShapeOutline.CheckmarkStyle.HEAVY, box, accent);
-            rich.plain("  ");
+            rich.style(MARKER_GAP, markerStyle);
         } else if (ordered) {
-            rich.style(orderedMarker + "  ", markerStyle);
+            rich.style(orderedMarker + MARKER_GAP, markerStyle);
         } else {
             appendBullet(rich, depth, ctx);
-            rich.plain("  ");
+            rich.style(MARKER_GAP, markerStyle);
         }
     }
 
