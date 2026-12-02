@@ -396,6 +396,9 @@ public final class MarkdownComposer {
      *
      * <p>A {@code Rendered} may be used from several threads at once, as long as the theme's
      * resolvers and custom renderers allow it.</p>
+     *
+     * <p>It keeps a copy of the bytes of every image it shows, read once when it was rendered,
+     * so each output draws the same pictures without resolving them again.</p>
      */
     public static final class Rendered {
 
@@ -795,7 +798,8 @@ public final class MarkdownComposer {
             for (Place place : places) {
                 if (!checked.containsKey(place.source())) {
                     byte[] bytes = resolver.resolve(place.source()).orElse(null);
-                    checked.put(place.source(), drawable(bytes) ? bytes : null);
+                    // A copy, so a resolver that reuses its array cannot change what was checked.
+                    checked.put(place.source(), drawable(bytes) ? bytes.clone() : null);
                 }
             }
             if (!checked.containsValue(null)) {
@@ -859,7 +863,8 @@ public final class MarkdownComposer {
                         // Every row is still read, so a picture cut short fails, but at most
                         // 64 x 64 pixels are kept in memory.
                         ImageReadParam sample = reader.getDefaultReadParam();
-                        sample.setSourceSubsampling(Math.max(1, width / 64), Math.max(1, height / 64), 0, 0);
+                        sample.setSourceSubsampling(
+                                Math.max(1, (width + 63) / 64), Math.max(1, (height + 63) / 64), 0, 0);
                         reader.read(0, sample);
                     }
                     return true;

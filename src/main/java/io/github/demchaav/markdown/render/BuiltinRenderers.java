@@ -279,6 +279,10 @@ public final class BuiltinRenderers {
      * only to fit the width it stands in and the height of the page's text area; a small image is
      * never enlarged. An image that cannot be resolved falls back to its alt text in muted italic
      * (its source when the alt text is empty).
+     *
+     * <p>It resolves through the image resolver of {@link RenderContext#inline()}, so block and
+     * inline images resolve alike, and through {@link RenderContext#images()} when the inline
+     * renderer has none.</p>
      */
     public static final class ImageRenderer implements NodeRenderer<ImageNode> {
         @Override

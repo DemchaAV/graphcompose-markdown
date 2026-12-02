@@ -12,7 +12,10 @@ import io.github.demchaav.markdown.model.MarkdownDocument;
 import io.github.demchaav.markdown.model.ParagraphNode;
 import io.github.demchaav.markdown.model.inline.ImageRun;
 import io.github.demchaav.markdown.model.inline.TextRun;
+import io.github.demchaav.markdown.render.BuiltinRenderers;
+import io.github.demchaav.markdown.render.InlineRenderer;
 import io.github.demchaav.markdown.render.NodeRenderer;
+import io.github.demchaav.markdown.render.RenderContext;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
 import org.junit.jupiter.api.Test;
@@ -206,6 +209,21 @@ class ImageDiagnosticsTest {
         rendered.toDocxBytes();
         assertThat(calls).hasValue(3);
         assertThat(ImageReadBack.pdfImages(pdf)).hasSize(2);
+    }
+
+    @Test
+    void theBuiltInImageRendererResolvesThroughTheContextWhenTheInlineRendererHasNoResolver() {
+        byte[] small = ImageReadBack.bytes("small.png");
+        MarkdownTheme[] holder = new MarkdownTheme[1];
+        // A context built by hand: its inline renderer has no resolver, its own resolver has the image.
+        NodeRenderer<ImageNode> delegating = (node, host, ctx) -> new BuiltinRenderers.ImageRenderer().render(
+                node, host, new RenderContext(holder[0], ctx.styles(), new InlineRenderer(), s -> Optional.of(small)));
+        holder[0] = MarkdownTheme.builder(theme(new DefaultImageResolver(ImageReadBack.IMAGES)))
+                .renderer(ImageNode.class, delegating).build();
+
+        byte[] pdf = MarkdownComposer.create(holder[0]).render("![Small](small.png)\n").toPdfBytes();
+
+        assertThat(ImageReadBack.pdfImages(pdf)).hasSize(1);
     }
 
     @Test
