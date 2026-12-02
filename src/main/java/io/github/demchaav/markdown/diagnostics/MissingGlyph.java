@@ -16,7 +16,9 @@ import java.util.OptionalInt;
  * glyph (an Arabic lam-alef, say) counts as two.</p>
  *
  * @param codePoint   the Unicode code point that has no glyph
- * @param font        the name of the font face that lacks it, for example {@code Helvetica-Bold}
+ * @param font        the name of the font face that lacks it, for example {@code Helvetica-Bold};
+ *                    for an embedded font, its PostScript name without the subset tag the PDF
+ *                    adds (such as {@code ABCDEF+})
  * @param occurrences how many times the document's text holds it in that face, at least 1
  * @param excerpt     the text around the first occurrence, on one line
  */
