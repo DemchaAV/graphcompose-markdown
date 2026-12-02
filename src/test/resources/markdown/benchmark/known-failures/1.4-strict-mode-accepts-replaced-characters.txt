@@ -1,2 +1,0 @@
-check: strict.replaced-characters
-observed: strict mode accepts text with replaced characters
