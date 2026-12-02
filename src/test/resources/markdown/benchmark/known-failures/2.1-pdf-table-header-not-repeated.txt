@@ -1,2 +1,0 @@
-check: pdf.table-header-repeated
-observed: the header is only on the first page of the table
