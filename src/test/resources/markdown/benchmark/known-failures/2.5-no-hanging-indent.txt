@@ -1,2 +1,0 @@
-check: list-hanging-indent
-observed: a following paragraph starts under the number instead of under the item text

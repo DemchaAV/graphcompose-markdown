@@ -13,6 +13,7 @@ import static io.github.demchaav.markdown.containers.Containers.quoteBar;
 import static io.github.demchaav.markdown.containers.Containers.quotePadding;
 import static io.github.demchaav.markdown.containers.Containers.textLeft;
 import static io.github.demchaav.markdown.containers.Containers.textRight;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A table inside a blockquote stays inside the quote's padding and accent bar: in one quote, in
@@ -52,8 +53,13 @@ class TableInQuoteTest {
 
     @Test
     void tableInListInQuoteFitsInPdf() {
-        assertPdfTableFills(pdf(LIST_IN_QUOTE), textLeft() + quoteLeft() + listIndent(),
-                textRight() - quotePadding());
+        // The table hangs at the item's text column (where "An item" starts), not at the list
+        // indent under the marker.
+        byte[] pdf = pdf(LIST_IN_QUOTE);
+        double itemText = PdfMarks.read(pdf).find("An item").get(0).x();
+        assertThat(itemText).as("the item's text is right of the list indent")
+                .isGreaterThan(textLeft() + quoteLeft() + listIndent());
+        assertPdfTableFills(pdf, itemText, textRight() - quotePadding());
     }
 
     @Test

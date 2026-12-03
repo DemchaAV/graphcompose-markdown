@@ -12,6 +12,7 @@ import static io.github.demchaav.markdown.containers.Containers.nest;
 import static io.github.demchaav.markdown.containers.Containers.pdf;
 import static io.github.demchaav.markdown.containers.Containers.textLeft;
 import static io.github.demchaav.markdown.containers.Containers.textRight;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A table inside a GitHub alert or a {@code :::} custom block stays inside the panel's padding.
@@ -46,8 +47,12 @@ class TableInPanelTest {
 
     @Test
     void tableInAlertInListItemFitsInPdf() {
-        assertPdfTableFills(pdf(ALERT_IN_LIST), textLeft() + listIndent() + calloutPadding(),
-                textRight() - calloutPadding());
+        // The alert hangs at the item's text column (where "An item" starts), not at the list
+        // indent under the marker; the table is one panel padding in from there.
+        byte[] pdf = pdf(ALERT_IN_LIST);
+        double itemText = PdfMarks.read(pdf).find("An item").get(0).x();
+        assertThat(itemText).as("the item's text is right of the list indent").isGreaterThan(textLeft() + listIndent());
+        assertPdfTableFills(pdf, itemText + calloutPadding(), textRight() - calloutPadding());
     }
 
     @Test
