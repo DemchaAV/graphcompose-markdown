@@ -185,7 +185,7 @@ class EmbeddedFontsThemeTest {
                 .containsPattern("<w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Fira Sans\"");
         // the fonts the runs with visible text name; a run that only breaks a line has no text
         Set<String> named = new TreeSet<>();
-        Matcher runs = Pattern.compile("<w:r>(.*?)</w:r>").matcher(document);
+        Matcher runs = Pattern.compile("<w:r(?:\\s[^>]*)?>(.*?)</w:r>").matcher(document);
         Pattern font = Pattern.compile("<w:rFonts w:ascii=\"([^\"]+)\"");
         Pattern text = Pattern.compile("<w:t(?: [^>]*)?>([^<]*)</w:t>");
         while (runs.find()) {
@@ -206,6 +206,36 @@ class EmbeddedFontsThemeTest {
         }
         assertThat(parts.keySet()).anyMatch(name -> name.startsWith("word/fonts/"));
         assertThat(document).contains("Українська", "Русский", "₴500", "≤ ≥ ≠ → ←");
+    }
+
+    // ------------------------------------------------------------------ Lato
+
+    @Test
+    void drawsCyrillicAndSymbolsInLato() throws Exception {
+        MarkdownTheme base = DefaultMarkdownTheme.light();
+        MarkdownTheme lato = MarkdownTheme.builder(base).tokens(base.tokens().withTypography(
+                base.tokens().typography().withBodyFamily(FontFamily.LATO).withHeadingFamily(FontFamily.LATO)))
+                .build();
+        String text = "Привіт, **світ** *ї* ₴500 ≤ ≥ ≠ → ←";
+        MarkdownComposer.Rendered rendered = MarkdownComposer.create(lato).render("# Заголовок\n\n" + text + "\n");
+
+        assertThat(rendered.diagnostics()).as("nothing is missing").isEmpty();
+        Set<String> faces = new TreeSet<>();
+        Set<Integer> drawn = new TreeSet<>();
+        for (Glyph glyph : glyphs(rendered.toPdfBytes())) {
+            if (glyph.drawn() && !glyph.text().isBlank()) {
+                faces.add(glyph.font().substring(glyph.font().indexOf('+') + 1));
+                glyph.text().codePoints().forEach(drawn::add);
+            }
+        }
+        assertThat(faces).containsExactlyInAnyOrder("Lato-Regular", "Lato-Bold", "Lato-Italic");
+        assertThat(drawn).containsAll(("Заголовок" + text).codePoints().filter(c -> c > 0x7F).boxed().toList());
+
+        Map<String, byte[]> parts = unzip(rendered.toDocxBytes());
+        assertThat(new String(parts.get("word/styles.xml"), StandardCharsets.UTF_8))
+                .contains("<w:rFonts w:ascii=\"Lato\"");
+        assertThat(new String(parts.get("word/fontTable.xml"), StandardCharsets.UTF_8))
+                .contains("<w:font w:name=\"Lato\"><w:embedRegular ");
     }
 
     // ------------------------------------------------------------------ missing artifact

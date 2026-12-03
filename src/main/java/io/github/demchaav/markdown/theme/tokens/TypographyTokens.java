@@ -59,6 +59,8 @@ public record TypographyTokens(
      *
      * @param newCodeFamily the replacement code family
      * @return a new {@code TypographyTokens}
+     * @throws IllegalStateException when the family is a bundled font and
+     *         {@code io.github.demchaav:graph-compose-fonts} is not on the runtime classpath
      */
     public TypographyTokens withCodeFamily(FontFamily newCodeFamily) {
         return new TypographyTokens(bodyFamily, headingFamily, newCodeFamily, bodySize, codeSize, lineSpacing,
@@ -70,6 +72,8 @@ public record TypographyTokens(
      *
      * @param newBodyFamily the replacement body family
      * @return a new {@code TypographyTokens}
+     * @throws IllegalStateException when the family is a bundled font and
+     *         {@code io.github.demchaav:graph-compose-fonts} is not on the runtime classpath
      */
     public TypographyTokens withBodyFamily(FontFamily newBodyFamily) {
         return new TypographyTokens(newBodyFamily, headingFamily, codeFamily, bodySize, codeSize, lineSpacing,
@@ -81,6 +85,8 @@ public record TypographyTokens(
      *
      * @param newHeadingFamily the replacement heading family
      * @return a new {@code TypographyTokens}
+     * @throws IllegalStateException when the family is a bundled font and
+     *         {@code io.github.demchaav:graph-compose-fonts} is not on the runtime classpath
      */
     public TypographyTokens withHeadingFamily(FontFamily newHeadingFamily) {
         return new TypographyTokens(bodyFamily, newHeadingFamily, codeFamily, bodySize, codeSize, lineSpacing,

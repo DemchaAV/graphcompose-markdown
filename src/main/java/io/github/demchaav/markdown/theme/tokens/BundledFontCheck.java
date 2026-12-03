@@ -39,24 +39,30 @@ final class BundledFontCheck {
         if (!family.bundled() || AVAILABLE.contains(family)) {
             return;
         }
-        if (!opens(family.resolve(false, false))) {
+        Problem problem = open(family.resolve(false, false));
+        if (problem != null) {
             throw new IllegalStateException("Font family " + family.name() + " is a bundled font from "
                     + ARTIFACT + ", whose font files are not on the runtime classpath; add that dependency"
-                    + " to use it.");
+                    + " to use it.", problem.cause());
         }
         AVAILABLE.add(family);
     }
 
-    private static boolean opens(FontName font) {
+    /** Why a family's regular face did not open; {@code cause} is the engine's error, if it gave one. */
+    private record Problem(Exception cause) {
+    }
+
+    /** Opens the regular face; returns {@code null} when it opened. */
+    private static Problem open(FontName font) {
         for (FontFamilyDefinition definition : DefaultFonts.bundledFamilies()) {
             if (font.equals(definition.name()) && definition.fontSourceSet().isPresent()) {
                 try (InputStream in = definition.fontSourceSet().get().regular().openStream()) {
-                    return in != null && in.read() >= 0;
+                    return in != null && in.read() >= 0 ? null : new Problem(null);
                 } catch (IOException | RuntimeException missing) {
-                    return false;
+                    return new Problem(missing);
                 }
             }
         }
-        return false;
+        return new Problem(null);
     }
 }
