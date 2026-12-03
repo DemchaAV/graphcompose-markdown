@@ -9,8 +9,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **`Rendered.diagnostics()` reports what a document cannot keep as written.** A new package,
   `io.github.demchaav.markdown.diagnostics`, holds the sealed `MarkdownDiagnostic` (`message()`,
-  `line()`) and its three records; the list gives the unsupported places first, in document order
-  (footnotes last), then the lost characters:
+  `line()`) and its four records; the list gives the unsupported places first, in document order
+  (footnotes last), then the images no output can show, then the lost characters. The hierarchy
+  is sealed and may grow in a later release: keep a `default` branch in a `switch` over it, since
+  an exhaustive `switch` without one stops compiling when a type is added.
   - `UnsupportedContent(kind, raw, line)` for every raw HTML block, inline HTML tag, formula
     (`$...$`, `$$...$$`) and Mermaid diagram the outputs show as source, with its source line
     (`render(MarkdownDocument)` gives no lines). `UnsupportedKind` is `HTML_BLOCK`, `HTML_INLINE`,
@@ -20,17 +22,31 @@ and the project follows [Semantic Versioning](https://semver.org/).
     code are not formulas, while prose such as `$HOME/$USER` is (escape the dollar or put the text
     in code to keep it plain).
   - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character the PDF font has no
-    glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters.
+    glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters. A typed
+    emoji the optional emoji set draws is not one; an assigned emoji the set lacks is (see Fixed).
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
     lone-surrogate code point, or a control character other than a line break (a tab outside a
     code block, say), which PDF and DOCX both drop. Invisible format characters (soft hyphen,
     zero-width space, joiners, direction marks) are dropped too and not reported.
+  - `UnavailableImage(source, alt, line)` for an image no output can show: the theme's
+    `ImageResolver` gives no bytes for it (a missing file, a path outside a sandboxed resolver's
+    folder, a remote address the resolver does not fetch), or the bytes are not a picture the
+    outputs can draw. Drawable is a JPEG, PNG, GIF, BMP or TIFF whose size an image reader reads
+    and, for every format but JPEG, whose data it reads to the end; a damaged or cut-short PNG,
+    GIF, BMP or TIFF, SVG, WebP and WBMP are not. Every output shows the alt text instead, or the
+    source when the alt text is empty (an inline image used to show nothing then). The message
+    reads `line 7: image not shown: diagram.png (alt text kept)`, or
+    `(no alt text, the source is shown)`; `render(MarkdownDocument)` gives no lines. The check
+    judges by what the built-in renderers draw: an image only a custom `ImageNode` renderer can
+    draw (an SVG, say) is drawn by it as before, but still reported, and strict mode refuses the
+    document.
 
-  The character check reads the built document, needs no layout and logs nothing, so it reports
-  the same on every render in the same JVM whatever the SLF4J binding. It runs once (on the first
-  `diagnostics()` call, the first PDF or page-image output, or in strict mode the first DOCX
-  output) and is kept; PDF and page-image output now always run it. Not seen: text a custom
-  renderer draws in a chart or barcode node, the markers of the engine's own list node (the
+  The character check reads the built document and logs nothing, so it reports the same on every
+  render in the same JVM whatever the SLF4J binding. It runs once, on the first `diagnostics()`
+  call or the first PDF or page-image output, on the document as the PDF output builds it, and
+  is kept; in strict mode a DOCX output written before then checks its own document for removed
+  characters and keeps nothing. PDF and page-image output now always run it. Not seen: text a
+  custom renderer draws in a chart or barcode node, the markers of the engine's own list node (the
   library's lists are checked), row and column styles of a plain-text table cell (only a custom
   renderer makes one), and a paragraph's bullet prefix and a page reference's placeholder text
   (the library sets neither). Plain-text paragraphs (front matter,
@@ -51,19 +67,64 @@ and the project follows [Semantic Versioning](https://semver.org/).
   to its children (see `docs/custom-renderers.md`). The width starts at the theme's content width,
   so top-level blocks and renderers written for 0.5.0 behave as before; `withTextColor` keeps the
   width, a negative width is kept as zero and a non-finite one is rejected.
+- **`InlineRenderer.withTypedEmojiDrawn(boolean)`** returns a renderer with the same resolvers
+  that either draws the Unicode emoji typed in the text as the optional `graph-compose-emoji`
+  set's glyphs (`true`, the default of every constructor, so existing callers and custom
+  renderers keep the PDF behaviour) or keeps every typed emoji as text (`false`). The library's
+  DOCX output uses it with drawing off (see Fixed). Geometric emoji shapes and `:shortcode:`
+  emoji are unchanged either way.
 - **CLI warnings.** After writing, `gcmd` prints each problem as a `warning: …` line on stderr
-  (at most 20, then `… and K more`) and exits 0; unsupported places carry their line
-  (`warning: line N: …`). A DOCX gets no missing-glyph warnings. stdout carries only the document.
+  (at most 20, then `… and K more`) and exits 0; unsupported places and unavailable images carry
+  their line (`warning: line N: …`). A DOCX gets no missing-glyph warnings. stdout carries only
+  the document.
 
 ### Changed
 - **Strict mode lists every problem at once, and refuses more.** `render(...)` now throws
   `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place instead of
   stopping at the first raw HTML; formulas and Mermaid diagrams, which passed before, are refused
-  too. Characters an output would lose are refused by that output, before its first byte is
+  too, and so is every image no output can show (`UnavailableImage`), which was accepted before.
+  Characters an output would lose are refused by that output, before its first byte is
   written (no file is created): `toPdfBytes`, both `writePdf`, `toImages` and `toImage` for
   missing glyphs and removed characters, `toDocxBytes` and both `writeDocx` for removed characters
   only. Because `render` refuses first, a document with both problems reports only its
-  unsupported places; the outputs refuse the lost characters once those places are fixed.
+  unsupported places and unavailable images; the outputs refuse the lost characters once those
+  are fixed.
+- **`render(...)` resolves every image once, and remote images are reported with the default
+  resolver.** Every image, block and inline, is resolved through the theme's `ImageResolver` when
+  the document is rendered, so an exception the resolver throws now comes from `render`. The
+  `Rendered` keeps the bytes found drawable, and the built-in renderers draw exactly those in
+  every output without resolving again; `RenderContext.images()` is still the theme's own
+  resolver, so a custom `ImageNode` renderer still gets every source's bytes, an SVG's included.
+  `DefaultImageResolver` does not fetch remote addresses, so every `http://` or `https://` image
+  (a README badge, say) is now an `UnavailableImage`: `gcmd` warns about each, and strict mode
+  (`--strict` too) refuses the document. The resolver itself, its sandbox included, is unchanged.
+- **Small images are no longer enlarged.** A block image is drawn at its own size, one pixel to
+  one point, and only made smaller, with one scale for both sides, to fit the width it stands in
+  (a list or a quote narrows it) and the height of the page's text area; there is no setting to
+  enlarge it. An inline image keeps line height but is never drawn larger than its own size (an
+  8 px icon stays 8 pt).
+- **Heading anchors follow GitHub's rule.** After punctuation, symbols and emoji are dropped,
+  each space (U+0020) becomes its own hyphen, where spaces used to merge into one:
+  `Install & Run` → `install--run`, `🚀 Getting started` → `-getting-started`, `Done ✅` →
+  `done-`. Other whitespace, such as a tab or a no-break space, is dropped. The anchor is what
+  `RenderContext.headingSlug(HeadingNode)` returns and what `[TOC]`, the book TOC and
+  `[text](#fragment)` links use. A hand-written link to the old form (`#install-run`,
+  `#getting-started`) no longer reaches that heading, as on GitHub; headings with only letters,
+  digits, `_`, `-` and single spaces between words keep their anchors. Letters outside the Basic
+  Multilingual Plane, combining marks (Hindi or Thai vowel signs, say) and numbers other than
+  decimal digits are now kept where they were dropped, and an emoji-only heading with a space
+  (`🚀 🚀`) gets `-` instead of `section`. Still different from GitHub: a `:shortcode:` emoji in a
+  heading is slugged from its shortcode text (`## :rocket: Launch` → `rocket-launch`, where
+  GitHub gives `-launch`).
+- **Table columns share the width by their content.** Every column used to get the same width;
+  now short columns such as IDs stay narrow and long text gets the room. While the table has room
+  for every column's widest word, no column is narrower than that word; the table keeps its
+  width, and PDF and DOCX, and a second render, get the same widths. The cells are measured as the
+  engine lays them out, in the theme's registered fonts, so inline code, links and emoji count at
+  the size they are drawn. That measuring lays each table out once more whenever the document is
+  built, for `toPdfBytes()`, `toDocxBytes()` and `diagnostics()` alike. GraphCompose 2.5.3 draws
+  the lines of a table cell broken with `<br>` as one line in PDF, so such a cell is also measured
+  as one line.
 - **CLI `--strict`** prints `error: strict mode: N problems` and the list on stderr (at most 20,
   then `… and K more`), writes no output file and nothing to stdout, and exits 1. Unsupported
   Markdown used to be reported as `error: failed to render: strict mode: …` with the first place
@@ -76,8 +137,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   their container.** They were sized to the page's content width: the PDF render failed, and in
   DOCX the table ran past the right margin and the document was written without layout, so
   headings lost `keepNext` and table rows `cantSplit`. Now each container hands its children the
-  width left inside it; top-level tables keep exactly their width. Images already fitted and are
-  unchanged.
+  width left inside it; top-level tables keep exactly their width. Images already fitted their
+  container.
 - **Tables with columns narrower than the cell padding render.** A table whose columns are
   narrower than the cell's left and right padding (in a deeply nested container, or with very many
   columns at the top level) failed; now only then does the side padding narrow, down to zero, and
@@ -89,6 +150,54 @@ and the project follows [Semantic Versioning](https://semver.org/).
   is about 1 pt taller per item than a numbered one (equal in PDF); and list text alignment — a
   following paragraph, code block, quote or table in a list item still starts under the marker,
   not under the item text, which needs a rendering-engine change.
+- **A table's header row repeats on every page the table continues on, in PDF and DOCX.** The PDF
+  draws the header row again above the first row of each continuation page; in DOCX the header
+  row, and only it, is marked to repeat (`w:tblHeader`). The header is now kept with the first
+  data row. A long table in a quote, which DOCX writes as one table per piece where the PDF page
+  breaks, now starts every piece with the header row. Known limit: with GraphCompose 2.5.3, a
+  table whose header row plus first data row is taller than a page now fails the PDF render with
+  `AtomicNodeTooLargeException`, because the engine keeps the header with the row after it and
+  does not split them (without the repeat, such a table rendered over two pages); the DOCX of such
+  a document is still written. A header row taller than a page on its own failed the PDF render
+  before and still does.
+- **DOCX headings are Word's Heading 1–6 at their Markdown level.** Every heading was one level
+  too deep (`#` became Heading 2, `######` Heading 7), so Word's Navigation Pane, outline view and
+  table of contents nested the whole document one level down. The PDF outline is unchanged.
+- **Links written for GitHub reach their heading.** A `[text](#fragment)` link to a heading with
+  punctuation between words (`#install--run` for `## Install & Run`), or with a percent-encoded
+  fragment as a browser copies it (`#%D0%BF%D1%80…`), found no heading: the PDF had no link and
+  the DOCX linked to a bookmark that does not exist. Fragments are now percent-decoded as UTF-8
+  (one whose escapes are not well-formed UTF-8 is kept as written), and anchors follow GitHub
+  (see Changed).
+- **Images no longer stand in a box as wide as the text.** Every block image was fitted into a
+  square as wide as the text: a 32×32 logo was stretched to the full width, and a wide picture
+  had empty space above and below it, in PDF and DOCX (see Changed for the new sizing). A damaged
+  image, or one in a format the outputs cannot draw (SVG, WebP), no longer makes `toPdfBytes()`
+  and `toDocxBytes()` throw: its alt text is shown and it is reported as an `UnavailableImage`.
+  Still: Word's picture description is `image` for a block image and empty for an inline one,
+  because GraphCompose 2.5.3 has no public way to set it, and a PDF image has no `/Alt`, because
+  the PDF is untagged.
+- **Unicode emoji typed in the text are drawn in PDF and page images.** A typed emoji (`🚀 ✅ ⚠️`,
+  a ZWJ sequence such as `👩‍💻`) came out of the PDF as `?`. With the optional
+  `graph-compose-emoji` artifact it is now drawn as the set's vector colour glyph, in tables,
+  links and code too, and copies from the PDF as the text written, U+FE0F included. DOCX keeps
+  every typed emoji as text, which Word draws with its own font (see
+  `InlineRenderer.withTypedEmojiDrawn(boolean)`). The rules follow Unicode's emoji specification
+  (UTS #51): the longest sequence the set holds wins; a character whose default presentation is
+  text (`™ ❤ ⚠`) is drawn only when U+FE0F follows it, and U+FE0E keeps any character text; a
+  sequence the set does not hold as a whole stays text as a whole. The set has no skin tones,
+  keycaps or country flags, so `👍🏽`, `1️⃣` and `🇺🇦`, like a bare `⚠`, stay text, are drawn as `?`
+  in the PDF and are reported as `MissingGlyph`. An emoji newer than the running Java's Unicode
+  data (on Java 17, Unicode 14 emoji such as `🫦`) stays text and is dropped by every output, as
+  before, reported as `RemovedCharacter`. A typed emoji is drawn from the set only, never through
+  the theme's `EmojiResolver`; without the artifact it stays text. Still: a U+FE0F after `⭐` is
+  drawn as `?` (reported); an emoji in a heading reaches the PDF outline and the book table of
+  contents as text; `:shortcode:` emoji still go through the engine's internal `EmojiLibrary`.
+- **In-document links with emoji in their text keep their jump.** In `[🚀 top](#heading)` the
+  words carry the jump (the glyph itself does not; in an absolute-URI link it carries the link);
+  a link whose text holds a geometric emoji (`[🔴 x](#top)`), which used to lose its jump, keeps
+  it; link text made of emoji alone (`[🚀](#top)`) stays text, so the link keeps its jump, and the
+  `?` it draws in the PDF is reported.
 
 ## v0.5.0 — 2026-11-30
 
