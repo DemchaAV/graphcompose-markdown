@@ -91,7 +91,7 @@ comes in transitively. To enable **DOCX (beta)** export, also add the optional b
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-render-docx</artifactId>
-    <version>2.5.3</version>
+    <version>2.5.4</version>
 </dependency>
 ```
 

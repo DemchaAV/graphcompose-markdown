@@ -27,7 +27,7 @@
         <!-- Track the library version from one place (mirrors cli/pom.xml's gcmd.version)
              so the detached examples pom cannot drift behind the next snapshot bump. -->
         <gcmd.version>0.6.0-SNAPSHOT</gcmd.version>
-        <graphcompose.version>2.5.3</graphcompose.version>
+        <graphcompose.version>2.5.4</graphcompose.version>
         <slf4j.version>2.0.20</slf4j.version>
         <log4j.version>2.24.3</log4j.version>
         <!-- Examples are never published. -->
