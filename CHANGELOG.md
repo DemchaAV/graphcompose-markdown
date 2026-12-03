@@ -81,10 +81,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   the document.
 
 ### Changed
-- **GraphCompose updated to 2.5.4.** Hard line breaks (two trailing spaces, a trailing backslash,
-  `<br>`) now start a new line in PDF too, as they already did in DOCX: in paragraphs, list items,
-  quotes, headings, footnotes and table cells. The PDF used to join the lines into one. The engine
-  update also lets a repeated table header split from its first row (see Fixed).
+- **Hard line breaks start a new line in PDF too.** Two trailing spaces, a trailing backslash and
+  `<br>` now break the line in PDF as they already did in DOCX: in paragraphs, list items, quotes,
+  headings, footnotes and table cells. The PDF used to join the lines into one.
 - **Strict mode lists every problem at once, and refuses more.** `render(...)` now throws
   `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place instead of
   stopping at the first raw HTML; formulas and Mermaid diagrams, which passed before, are refused
@@ -216,6 +215,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   of the text's, so every paragraph wrapped in the source had looser line spacing than one wrapped
   by the page, in PDF and DOCX, and a soft break inside a link left a gap in its underline. It now
   takes the size, bold, italic, strikethrough and link of the text around it.
+
+### Build
+- **GraphCompose engine bumped 2.5.3 → 2.5.4.** A newline inside a rich-text run now breaks the
+  line in PDF, which gives the hard line breaks under Changed, and a table with a repeated header
+  whose header row and first data row cannot share a page is split between them (see the
+  header-row bullet under Fixed). No public API change in this library.
 
 ### Tests
 - `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX marks blocks
