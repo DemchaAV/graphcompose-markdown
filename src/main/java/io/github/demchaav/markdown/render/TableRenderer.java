@@ -99,6 +99,12 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
                                                     MarkdownStyles.TableStyle style, DocumentInsets[] paddings,
                                                     DocumentStroke border, boolean header) {
         int cols = texts.size();
+        // The same leading as a body paragraph of the cell's font size. Without it the lines of a
+        // cell are only the font's height apart, and the background of a wrapped inline-code line,
+        // which is taller than that and drawn later, covers the bottom of the line above. Where the
+        // theme's line-spacing multiplier leaves less leading than that overhang (about 2 pt at
+        // the default sizes; a multiplier of 1.0 or less leaves none), the cover remains.
+        double lineSpacing = ctx.styles().lineLeading(style.fontSize());
         List<DocumentTableCell> out = new ArrayList<>(cols);
         for (int i = 0; i < cols; i++) {
             ColumnAlignment alignment = i < alignments.size() ? alignments.get(i) : ColumnAlignment.NONE;
@@ -110,7 +116,7 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
             // anchor(null) is a no-op on the builder.
             String backAnchor = ctx.footnoteBackAnchor(content);
             var paragraph = new ParagraphBuilder().rich(rich).align(textAlign(alignment))
-                    .anchor(backAnchor).build();
+                    .lineSpacing(lineSpacing).anchor(backAnchor).build();
             DocumentTableStyle.Builder cellStyle = DocumentTableStyle.builder()
                     .padding(cellPadding)
                     .stroke(border)
