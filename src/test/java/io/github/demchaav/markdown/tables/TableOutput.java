@@ -36,6 +36,10 @@ import java.util.zip.ZipInputStream;
 /**
  * Reads back where a rendered table puts its text and its backgrounds (PDF), and its column grid
  * and paragraph spacing (DOCX), in points.
+ *
+ * <p>The benchmark harness reads PDFs the same way, but its readers are private to the
+ * benchmark package and serve the unchanged benchmark only; these tests build their own inputs,
+ * so they keep this small reader rather than widen the harness.</p>
  */
 final class TableOutput {
 

@@ -61,9 +61,11 @@ class WrappedInlineCodeInCellTest {
     }
 
     /**
-     * Shows the cause. With no extra leading (a theme multiplier of 1.0) the lines of code are only
-     * the font's height apart, and the background of each line, which is taller than that, is drawn
-     * over the bottom of the line above. The theme's leading is what keeps them apart.
+     * Shows the cause, and that the cover check can see a cover at all. With no extra leading (a
+     * theme multiplier of 1.0) the lines of code are only the font's height apart, and the
+     * background of each line, which is taller than that, is drawn over the bottom of the line
+     * above. The theme's leading is what keeps them apart. Unlike the two tests above, this one
+     * passed before cells had leading too: there the cover showed at every multiplier.
      */
     @Test
     void withoutLeadingTheNextBackgroundCoversTheLineAbove() {

@@ -101,8 +101,9 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
         int cols = texts.size();
         // The same leading as a body paragraph of the cell's font size. Without it the lines of a
         // cell are only the font's height apart, and the background of a wrapped inline-code line,
-        // which is taller than that and drawn later, covers the bottom of the line above. A theme
-        // whose line-spacing multiplier is 1.0 has no leading, and there the cover remains.
+        // which is taller than that and drawn later, covers the bottom of the line above. With a
+        // line-spacing multiplier at or just above 1.0 the leading is smaller than that overhang
+        // (about 2 pt at the default sizes), and there the cover remains.
         double lineSpacing = ctx.styles().lineLeading(style.fontSize());
         List<DocumentTableCell> out = new ArrayList<>(cols);
         for (int i = 0; i < cols; i++) {
