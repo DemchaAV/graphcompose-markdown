@@ -1,6 +1,5 @@
 package io.github.demchaav.markdown.tables;
 
-import com.demcha.compose.document.exceptions.AtomicNodeTooLargeException;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import org.apache.pdfbox.Loader;
@@ -17,6 +16,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -25,8 +25,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A table's header row repeats at the top of every page the table continues on: in PDF the
@@ -128,28 +126,44 @@ class RepeatedTableHeaderTest {
     }
 
     /**
-     * Pins a known engine limit, not a wanted behaviour. With the header repeated, GraphCompose
-     * 2.5.3 keeps the header row together with the row after it, so a header plus first row
-     * taller than a page cannot be placed and the PDF render throws, although each of the two rows
-     * fits on a page by itself. The DOCX of the same document is still written.
-     * This test changes when the engine splits such a table instead of throwing.
+     * A header row and a first row that each fit on a page, but not on one page together. The
+     * table is split between them: the header ends a page by itself and the rows continue on the
+     * next page. The header is not drawn again above the first row, where it would not fit, and
+     * every word of both rows is kept. The DOCX still marks only the header row to repeat.
      */
     @Test
-    void headerPlusFirstRowTallerThanAPageFailsThePdfRenderOnEngineLimit() {
+    void headerPlusFirstRowTallerThanAPageSplitsBetweenThemAndKeepsEveryWordInPdf() {
         // Columns share the width by content, so the long column gets most of it: 600 words
         // keep the header and the first row each under a page, and the two together over one.
         String words = "word ".repeat(600).strip();
         String markdown = "| HSTART " + words + " HEND | Value |\n|---|---|\n"
                 + "| R001 " + words + " | v |\n| R002 | v |\n";
-        String longHeaderOnly = "| HSTART " + words + " HEND | Value |\n|---|---|\n| R001 | v |\n| R002 | v |\n";
-        String longFirstRowOnly = "| HSTART HEND | Value |\n|---|---|\n| R001 " + words + " | v |\n| R002 | v |\n";
 
-        assertThatCode(() -> composer().render(longHeaderOnly).toPdfBytes())
-                .as("the long header row with a short first row").doesNotThrowAnyException();
-        assertThatCode(() -> composer().render(longFirstRowOnly).toPdfBytes())
-                .as("a short header row with the long first row").doesNotThrowAnyException();
-        assertThatThrownBy(() -> composer().render(markdown).toPdfBytes())
-                .isInstanceOf(AtomicNodeTooLargeException.class);
+        Pages pages = Pages.read(composer().render(markdown).toPdfBytes());
+        Pattern word = Pattern.compile("\\bword\\b");
+        int headerPage = -1;
+        int firstRowPage = -1;
+        int[] wordsOnPage = new int[pages.lines().size()];
+        for (int p = 0; p < pages.lines().size(); p++) {
+            for (String line : pages.lines().get(p)) {
+                headerPage = headerPage < 0 && line.contains("HSTART") ? p : headerPage;
+                firstRowPage = firstRowPage < 0 && line.contains("R001") ? p : firstRowPage;
+                Matcher m = word.matcher(line);
+                while (m.find()) {
+                    wordsOnPage[p]++;
+                }
+            }
+        }
+
+        assertThat(headerPage).as("the header is drawn").isGreaterThanOrEqualTo(0);
+        assertThat(pages.lines().get(headerPage)).as("the whole header is on one page")
+                .anySatisfy(l -> assertThat(l).contains("HEND"));
+        assertThat(pages.headers()).as("headers drawn: none fits above the first row").isEqualTo(1);
+        assertThat(firstRowPage).as("the first row is on the page after the header").isEqualTo(headerPage + 1);
+        assertThat(wordsOnPage[headerPage]).as("header words on the header's page").isEqualTo(600);
+        assertThat(wordsOnPage[firstRowPage]).as("first-row words on the first row's page").isEqualTo(600);
+        assertThat(Arrays.stream(wordsOnPage).sum()).as("words in the whole PDF").isEqualTo(1200);
+        pages.assertRowsInOrder(2);
         assertOnlyHeaderMarked(composer().render(markdown).toDocxBytes(), 2, true);
     }
 

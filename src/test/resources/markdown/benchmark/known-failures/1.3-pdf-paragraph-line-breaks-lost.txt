@@ -1,2 +1,0 @@
-check: pdf.hard-line-breaks-in-paragraph
-observed: no line break before: Second line. | Third line.
