@@ -56,9 +56,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
   `MissingGlyph` there may name the regular face. `occurrences` counts the text before layout:
   footer text once, though every page repeats it, and an Arabic lam-alef pair, drawn as one `?`,
   as two. A font the check cannot open, or an unknown family, is skipped; PDF and page-image
-  output then fail with the engine's own error. Raw HTML inside image alt text or an undefined
-  `[...]` reference is shown as text but, as before, not reported. With `:::` blocks a formula
-  next to a fence can be missed, or reported where none is shown.
+  output then fail with the engine's own error (a bundled family without `graph-compose-fonts`
+  is refused earlier, when the tokens are built: see Changed). Raw HTML inside image alt text or
+  an undefined `[...]` reference is shown as text but, as before, not reported. With `:::` blocks
+  a formula next to a fence can be missed, or reported where none is shown.
 - **`MarkdownDiagnosticsException`** (in the same package) extends `UnsupportedMarkdownException`,
   so existing `catch` blocks keep working, and adds `diagnostics()` with every problem found. Its
   message is `strict mode: N problems` (`1 problem` for one) followed by one line per problem
@@ -79,6 +80,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
   (at most 20, then `… and K more`) and exits 0; unsupported places and unavailable images carry
   their line (`warning: line N: …`). A DOCX gets no missing-glyph warnings. stdout carries only
   the document.
+- **`EmbeddedFontsTheme.light()` and `.dark()` draw Cyrillic and symbols in PDF.** A ready theme
+  in `io.github.demchaav.markdown.theme.packs`: the default theme with Fira Sans for text and
+  headings and JetBrains Mono for code, and the default theme's colours, sizes and spacing. It
+  draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←`, which the default theme's PDF fonts
+  (Helvetica and Courier) draw as `?` and report as `MissingGlyph`, and the DOCX embeds both
+  families. The new `FontFamily.FIRA_SANS` and `FontFamily.LATO` let any `TypographyTokens` name
+  these bundled families for body text and headings. The theme and these families, like
+  `FontFamily.MONO_JETBRAINS`, need the optional `io.github.demchaav:graph-compose-fonts` artifact
+  on the runtime classpath (see Changed for what happens without it). These fonts have a taller
+  line than Helvetica and Courier: a body line is about a fifth taller, a code line about three
+  fifths, a document takes more pages, a DOCX grows by about 1.1 MB for the embedded fonts, and
+  its line heights are written as "at least" instead of exact. The default theme does not change.
+  Arabic and Japanese are not in these fonts: they are still drawn as `?` and reported.
 
 ### Changed
 - **Hard line breaks start a new line in PDF too.** Two trailing spaces, a trailing backslash and
@@ -134,7 +148,22 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Markdown used to be reported as `error: failed to render: strict mode: …` with the first place
   only.
 - **Bulleted and task item text starts slightly further left (1.66 pt)**, because the gap after
-  the bullet or checkbox is now the same as after a number (see Fixed). Numbered items do not move.
+  the bullet or checkbox is now the same as after a number (see Fixed). Numbered items keep their
+  place, except that in a list whose numbers differ in width (9 and 10) the shorter numbers' text
+  now starts at the widest number's text column (see Fixed).
+- **A nested list's markers stand at its parent item's text column.** `MarkdownStyles.ListStyle`
+  `indent` (`SpacingTokens.listIndent` in the tokens) now places only a top-level list's markers;
+  it no longer adds a fixed step per nesting level. Each nested level steps in by its parent's
+  marker and gap instead (about 9 pt for bullets, where it was 18), so nested lists sit further
+  left. `[TOC]` still indents each level by it.
+- **`TypographyTokens` that name a bundled font family refuse to build without
+  `graph-compose-fonts`.** With `FontFamily.MONO_JETBRAINS`, `FIRA_SANS` or `LATO` as body,
+  heading or code family and the artifact missing from the runtime classpath, the tokens throw
+  `IllegalStateException` naming `io.github.demchaav:graph-compose-fonts`, and so do
+  `EmbeddedFontsTheme.light()`, `.dark()` and `BundledFonts.jetBrainsMonoCode`. Before, the PDF
+  failed later with the engine's error and the DOCX was written without a word, naming a font it
+  could not embed. A theme that registers its own font under the JetBrains Mono name, without the
+  artifact, now gets the exception too.
 
 ### Fixed
 - **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
@@ -151,9 +180,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Bulleted, numbered and task lists share their item spacing.** The gap after a bullet or a
   checkbox took the engine's larger default font, so those items stood further apart than numbered
   ones, tight and loose alike, in PDF and DOCX. Still open: in DOCX a task list inside a blockquote
-  is about 1 pt taller per item than a numbered one (equal in PDF); and list text alignment — a
-  following paragraph, code block, quote or table in a list item still starts under the marker,
-  not under the item text, which needs a rendering-engine change.
+  is about 1 pt taller per item than a numbered one (equal in PDF), and in Microsoft Word task
+  items stand further apart than bulleted and numbered ones (see the next bullet).
+- **List items hang their text.** Wrapped lines, lines continued on the next page, and the
+  paragraphs, code blocks, quotes and tables after an item's first paragraph now start where the
+  item's text starts, in PDF and DOCX; they used to start under the marker. Bullets, task boxes
+  and numbers of different widths (9 and 10, 99 and 100) share one text column per list, at every
+  nesting level, and the DOCX writes each item with a hanging indent and a tab to that column.
+  Still: an item whose first paragraph does not fit at the bottom of a page but fits on the next
+  moves there whole and leaves space at the page bottom, where it used to split (an item taller
+  than a page still splits and keeps its column); and in Microsoft Word task items are about 3 pt
+  further apart than bulleted and numbered ones, because the DOCX gives a list item's line a
+  minimum height and Word grows it to fit the checkbox (the PDF is unchanged). Both need a
+  rendering-engine change.
 - **A table's header row repeats on every page the table continues on, in PDF and DOCX.** The PDF
   draws the header row again above the first row of each continuation page; in DOCX the header
   row, and only it, is marked to repeat (`w:tblHeader`). The header is now kept with the first
@@ -215,6 +254,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   of the text's, so every paragraph wrapped in the source had looser line spacing than one wrapped
   by the page, in PDF and DOCX, and a soft break inside a link left a gap in its underline. It now
   takes the size, bold, italic, strikethrough and link of the text around it.
+- **A hard line break takes the style of the text around it.** A hard line break (two trailing
+  spaces, a trailing backslash or `<br>`) now takes the font, size and colour of its block (not
+  the code font beside inline code, nor a link's colour), bold or italic as the text around it
+  is, and never a link, strikethrough or code background. In DOCX the run holding the break was
+  14 pt in most blocks and, with `EmbeddedFontsTheme`, named Helvetica, which that theme does not
+  embed. PDF output is unchanged. Still: with `EmbeddedFontsTheme` the DOCX paragraph mark of a
+  paragraph that ends in inline code names Helvetica 14 pt, and the space after a GitHub alert's
+  icon is an unstyled run in the engine's default font.
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.5.4.** A newline inside a rich-text run now breaks the
@@ -235,6 +282,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   and a cell per column on a regular grid, only the header row marked to repeat, the column
   alignment, inline formatting, links and empty cells kept; a table in a quote fits inside the
   quote, and one in a list is indented and ends inside the page.
+- `BenchmarkVisualRegressionTest` compares every page of the rendering benchmark, in the default
+  light and dark themes, with a baseline image in `src/test/resources/visual-baselines`, through
+  GraphCompose's `graph-compose-testing` (a new test-scope dependency; the library's runtime
+  dependencies are unchanged). Baselines are rewritten on purpose with
+  `-Dgraphcompose.visual.approve=true`, which is refused in CI, and reviewed in the pull request's
+  diff. They show the benchmark's known defects as they render today.
 
 ## v0.5.0 — 2026-11-30
 
