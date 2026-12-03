@@ -84,6 +84,8 @@ class ListHangingIndentTest {
                 - LEVELTHREE %1$s
 
                   LEVELTHREEPARA %1$s
+
+                LEVELTWOPARA %1$s
             """.formatted(FILL);
 
     /** An item whose content starts with a code block, beside an item that starts with text. */
@@ -141,7 +143,7 @@ class ListHangingIndentTest {
 
         @ParameterizedTest(name = "{0} after {1}")
         @CsvSource({"TENPARA,TENWORD", "HUNDREDPARA,HUNDREDWORD", "BULLETPARA,BULLETWORD", "TASKPARA,TASKWORD",
-                "LEVELTHREEPARA,LEVELTHREE"})
+                "LEVELTHREEPARA,LEVELTHREE", "LEVELTWOPARA,LEVELTWO"})
         void aLaterParagraphStartsAtTheItemText(String paragraph, String item) {
             assertThat(textX(paragraph)).isCloseTo(textX(item), offset(TOLERANCE));
         }
@@ -169,6 +171,21 @@ class ListHangingIndentTest {
         void anItemThatStartsWithABlockPutsTheBlockAtTheTextColumn() {
             Rectangle2D code = PDF.largestFillAround("BLOCKFIRST");
             assertThat(code.getMinX()).isCloseTo(textX("SIBLINGWORD"), offset(TOLERANCE));
+        }
+
+        @Test
+        void anItemThatStartsWithABlockDrawsItsMarkerAboveTheBlock() {
+            // The marker line has no text: only the bullet, between the sibling's line and the block.
+            Rectangle2D code = PDF.largestFillAround("BLOCKFIRST");
+            ListMarks.Glyph sibling = PDF.find("SIBLINGWORD");
+            assertThat(PDF.fills).as("the bullet of the item that starts with a block")
+                    .anySatisfy(fill -> {
+                        Rectangle2D b = fill.bounds();
+                        assertThat(fill.page()).isEqualTo(sibling.page());
+                        assertThat(b.getWidth()).isLessThan(8);
+                        assertThat(b.getMaxX()).isLessThan(code.getMinX());
+                        assertThat(b.getCenterY()).isBetween(code.getMaxY(), sibling.baseline());
+                    });
         }
 
         @Test
@@ -226,7 +243,8 @@ class ListHangingIndentTest {
         }
 
         @ParameterizedTest(name = "{0}")
-        @CsvSource({"ONEWORD", "TENWORD", "HUNDREDWORD", "BULLETWORD", "TASKWORD", "LEVELTHREE"})
+        @CsvSource({"ONEWORD", "TENWORD", "HUNDREDWORD", "BULLETWORD", "TASKWORD", "LEVELONE", "LEVELTWO",
+                "LEVELTHREE"})
         void theTextColumnIsThePdfTextColumn(String word) {
             double pdfColumn = textX(word) - THEME.tokens().page().margin().left();
             assertThat(textColumn(word)).isCloseTo(pdfColumn, offset(TOLERANCE));
@@ -234,9 +252,35 @@ class ListHangingIndentTest {
 
         @ParameterizedTest(name = "{0} and {1}")
         @CsvSource({"ONEWORD,TENWORD", "NINETYNINE,HUNDREDWORD", "BULLETWORD,TASKWORD",
-                "TENWORD,TENPARA", "HUNDREDWORD,HUNDREDPARA", "TASKWORD,TASKPARA", "LEVELTHREE,LEVELTHREEPARA"})
+                "TENWORD,TENPARA", "HUNDREDWORD,HUNDREDPARA", "TASKWORD,TASKPARA", "LEVELTHREE,LEVELTHREEPARA",
+                "LEVELTWO,LEVELTWOPARA"})
         void itemsAndTheirLaterParagraphsShareOneTextColumn(String one, String other) {
             assertThat(textColumn(other)).isCloseTo(textColumn(one), offset(0.05));
+        }
+
+        @Test
+        void anItemThatStartsWithABlockWritesItsMarkerParagraphBeforeTheBlock() {
+            // The code block is a table; the item's marker line is the hanging paragraph before it.
+            org.w3c.dom.NodeList tables = DOCX.getElementsByTagName("w:tbl");
+            Element block = null;
+            for (int i = 0; i < tables.getLength(); i++) {
+                Element table = (Element) tables.item(i);
+                if (table.getTextContent().contains("BLOCKFIRST")) {
+                    block = table;
+                }
+            }
+            assertThat(block).as("the code block's table").isNotNull();
+            org.w3c.dom.Node before = block.getPreviousSibling();
+            while (before != null && !(before instanceof Element)) {
+                before = before.getPreviousSibling();
+            }
+            assertThat(before).as("the element before the block").isInstanceOf(Element.class);
+            Element marker = (Element) before;
+            assertThat(marker.getTagName()).isEqualTo("w:p");
+            assertThat(marker.getTextContent()).as("the marker line has no text").isBlank();
+            assertThat(ListMarks.indent(marker, "hanging")).as("w:hanging").isPositive();
+            assertThat(ListMarks.indent(marker, "left")).as("w:ind left at the sibling's text column")
+                    .isEqualTo(ListMarks.indent(ListMarks.docxParagraph(DOCX, "SIBLINGWORD"), "left"));
         }
     }
 }
