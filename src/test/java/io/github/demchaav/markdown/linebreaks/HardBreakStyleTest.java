@@ -74,6 +74,7 @@ class HardBreakStyleTest {
                 new Case("<br> in a paragraph", "FIRST<br>SECOND\n", "FIRST"),
                 new Case("<br> in a table cell", "| H | K |\n|---|---|\n| FIRST<br>SECOND | x |\n", "FIRST"),
                 new Case("backslash in a list item", "- FIRST\\\n  SECOND\n", "FIRST"),
+                new Case("backslash in a bold list item", "- **FIRST\\\n  SECOND**\n", "FIRST"),
                 new Case("two spaces in a quote", "> FIRST  \n> SECOND\n", "FIRST"),
                 new Case("<br> in a heading", "## FIRST<br>SECOND\n", "FIRST"),
                 new Case("backslash in a footnote", "Note[^n].\n\n[^n]: FIRST\\\n    SECOND\n", "FIRST"),
@@ -106,12 +107,18 @@ class HardBreakStyleTest {
         Element breakRun = docx.onlyBreakRun(paragraph);
         Element reference = docx.runWith(paragraph, c.reference());
 
-        for (String property : List.of("font", "size", "bold", "italic")) {
+        List<String> properties = c.markdown().contains("](")
+                ? List.of("font", "size", "bold", "italic")
+                : List.of("font", "size", "bold", "italic", "color");
+        for (String property : properties) {
             assertThat(docx.effective(breakRun, paragraph, property))
                     .as("%s of the break run %s beside %s", property, Docx.xml(breakRun), Docx.xml(reference))
                     .isEqualTo(docx.effective(reference, paragraph, property));
         }
         assertThat(docx.effective(breakRun, paragraph, "size")).as("size").isNotNull();
+        assertThat(docx.effective(breakRun, paragraph, "font")).as("font").isNotNull();
+        assertThat(breakRun.getParentNode().getLocalName()).as("the break run is not part of a link")
+                .isNotEqualTo("hyperlink");
         for (String drawn : List.of("u", "strike", "dstrike", "shd", "highlight", "bdr")) {
             assertThat(Docx.runProperty(breakRun, drawn)).as("w:%s on the break run %s", drawn, Docx.xml(breakRun))
                     .isNull();
@@ -293,12 +300,12 @@ class HardBreakStyleTest {
             return (Element) run;
         }
 
-        /** The run whose text starts {@code word} (inline code may split a word over runs). */
+        /** The run whose text is {@code word}. */
         Element runWith(Element paragraph, String word) {
             NodeList runs = paragraph.getElementsByTagNameNS(W, "r");
             for (int i = 0; i < runs.getLength(); i++) {
                 String text = runs.item(i).getTextContent();
-                if (!text.isEmpty() && word.startsWith(text.strip()) && !text.isBlank()) {
+                if (text.strip().equals(word)) {
                     return (Element) runs.item(i);
                 }
             }
@@ -339,6 +346,7 @@ class HardBreakStyleTest {
                 case "size" -> attribute(child(rPr, "sz"), "val");
                 case "bold" -> toggle(child(rPr, "b"));
                 case "italic" -> toggle(child(rPr, "i"));
+                case "color" -> attribute(child(rPr, "color"), "val");
                 default -> throw new IllegalArgumentException(property);
             };
         }

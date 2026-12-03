@@ -403,7 +403,8 @@ public final class InlineRenderer {
     /**
      * Emits a hard line break as a {@code "\n"} run in the face and size of the text around it,
      * so the run that holds a DOCX {@code w:br} names the block's font and size, not the engine's
-     * default ({@code RichText.plain} would be Helvetica at 14 pt in every theme). It is bold or
+     * default ({@code RichText.plain} falls back to the block's own text style, which most blocks
+     * leave unset, and then to the engine's Helvetica at 14 pt in every theme). It is bold or
      * italic exactly when the text beside it is (struck text and underlined links are neither,
      * as {@link #emit} writes them), and never carries a link, a strikethrough, an underline or
      * an inline-code chip: it draws nothing, so nothing of those may be drawn or recorded for it.
