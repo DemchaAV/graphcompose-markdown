@@ -7,7 +7,8 @@ package io.github.demchaav.markdown.theme.tokens;
  * @param headingSpaceAbove   extra space above a heading
  * @param headingSpaceBelow   space below a heading
  * @param listItemSpacing     gap between list items
- * @param listIndent          indent applied per list nesting level
+ * @param listIndent          indent of a top-level list's markers (a nested list sits at its
+ *                            parent item's text column) and of each table-of-contents level
  * @param codePadding         inner padding of a code block panel
  * @param quotePadding        inner padding of a blockquote
  * @param quoteAccentWidth    width of the blockquote left accent bar

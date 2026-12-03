@@ -12,34 +12,73 @@ import com.demcha.compose.font.FontName;
  * BOLD_ITALIC), matching GraphCompose 2.5+'s decoration-driven face selection across PDF and
  * semantic backends; {@link #resolve(boolean, boolean)} stays available for callers that need
  * the explicit base-14 face alias.</p>
+ *
+ * <p>The other families are bundled fonts from the {@code io.github.demchaav:graph-compose-fonts}
+ * artifact, which this library declares optional: add that dependency to use them. GraphCompose
+ * registers its bundled families in every document itself, so a theme only names the family.
+ * Without the artifact, {@link TypographyTokens} that name such a family cannot be built: they
+ * throw an {@link IllegalStateException} that names the artifact. A PDF embeds the faces it
+ * draws, and a DOCX embeds the bundled families it names.</p>
  */
 public enum FontFamily {
 
     /** Sans-serif (Helvetica family). */
-    SANS(FontName.HELVETICA, FontName.HELVETICA_BOLD, FontName.HELVETICA_OBLIQUE, FontName.HELVETICA_BOLD_OBLIQUE),
+    SANS(false, FontName.HELVETICA, FontName.HELVETICA_BOLD, FontName.HELVETICA_OBLIQUE,
+            FontName.HELVETICA_BOLD_OBLIQUE),
     /** Serif (Times family). */
-    SERIF(FontName.TIMES_ROMAN, FontName.TIMES_BOLD, FontName.TIMES_ITALIC, FontName.TIMES_BOLD_ITALIC),
+    SERIF(false, FontName.TIMES_ROMAN, FontName.TIMES_BOLD, FontName.TIMES_ITALIC, FontName.TIMES_BOLD_ITALIC),
     /** Monospace (Courier family) — used for code. */
-    MONO(FontName.COURIER, FontName.COURIER_BOLD, FontName.COURIER_OBLIQUE, FontName.COURIER_BOLD_OBLIQUE),
+    MONO(false, FontName.COURIER, FontName.COURIER_BOLD, FontName.COURIER_OBLIQUE, FontName.COURIER_BOLD_OBLIQUE),
     /**
-     * JetBrains Mono — a bundled font, not base-14. Requires the
-     * {@code graph-compose-fonts} artifact on the classpath and the family
-     * registered into the session (see {@code BundledFonts}). Bold/italic resolve
-     * to the same logical family name; the engine selects the weight from the
-     * registered source set, so this is intended for code (regular weight).
+     * JetBrains Mono — a bundled monospace font, not base-14; needs
+     * {@code io.github.demchaav:graph-compose-fonts} on the runtime classpath. Draws Latin,
+     * Cyrillic and Greek. Bold and italic resolve to the same family name: the engine selects
+     * the face from the text decoration.
      */
-    MONO_JETBRAINS(FontName.JETBRAINS_MONO, FontName.JETBRAINS_MONO, FontName.JETBRAINS_MONO, FontName.JETBRAINS_MONO);
+    MONO_JETBRAINS(true, FontName.JETBRAINS_MONO),
+    /**
+     * Fira Sans — a bundled sans-serif font, not base-14; needs
+     * {@code io.github.demchaav:graph-compose-fonts} on the runtime classpath. Draws Latin,
+     * Cyrillic and Greek, and symbols such as {@code ₴ ≤ ≥ ≠ → ←}, in all four faces. Bold and
+     * italic resolve to the same family name: the engine selects the face from the text
+     * decoration.
+     *
+     * @since 0.6.0
+     */
+    FIRA_SANS(true, FontName.FIRA_SANS),
+    /**
+     * Lato — a bundled sans-serif font, not base-14; needs
+     * {@code io.github.demchaav:graph-compose-fonts} on the runtime classpath. Draws Latin,
+     * Cyrillic and Greek, and symbols such as {@code ₴ ≤ ≥ ≠ → ←}, in all four faces. Bold and
+     * italic resolve to the same family name: the engine selects the face from the text
+     * decoration.
+     *
+     * @since 0.6.0
+     */
+    LATO(true, FontName.LATO);
 
+    private final boolean bundled;
     private final FontName regular;
     private final FontName bold;
     private final FontName italic;
     private final FontName boldItalic;
 
-    FontFamily(FontName regular, FontName bold, FontName italic, FontName boldItalic) {
+    /** A bundled family: one name for every face. */
+    FontFamily(boolean bundled, FontName family) {
+        this(bundled, family, family, family, family);
+    }
+
+    FontFamily(boolean bundled, FontName regular, FontName bold, FontName italic, FontName boldItalic) {
+        this.bundled = bundled;
         this.regular = regular;
         this.bold = bold;
         this.italic = italic;
         this.boldItalic = boldItalic;
+    }
+
+    /** Whether the family comes from the optional {@code graph-compose-fonts} artifact. */
+    boolean bundled() {
+        return bundled;
     }
 
     /**
