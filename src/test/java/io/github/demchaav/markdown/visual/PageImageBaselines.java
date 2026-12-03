@@ -60,10 +60,24 @@ final class PageImageBaselines {
         this.approve = approve;
     }
 
-    /** The repository's baselines, with the approve switch read from the system property. */
+    /**
+     * The repository's baselines, with the approve switch from {@link #approveRequested()}.
+     *
+     * @throws IllegalStateException when approving is requested in CI (the {@code CI} environment variable
+     *                               is set)
+     */
     static PageImageBaselines inRepository() {
+        boolean approve = approveRequested();
+        refuseApproveInCi(approve);
         return new PageImageBaselines(Path.of("src", "test", "resources", "visual-baselines"),
-                Path.of("target", "visual-diffs"), approveRequested());
+                Path.of("target", "visual-diffs"), approve);
+    }
+
+    /** Approving in CI would rewrite the baselines on the runner and compare nothing, so it is refused. */
+    private static void refuseApproveInCi(boolean approve) {
+        if (approve && System.getenv("CI") != null) {
+            throw new IllegalStateException("visual baselines are approved on a developer machine, not in CI");
+        }
     }
 
     /**
@@ -152,6 +166,10 @@ final class PageImageBaselines {
                 continue;
             }
             BufferedImage wanted = ImageIO.read(baseline.toFile());
+            if (wanted == null) {
+                failures.add(where + ": the baseline is not a readable PNG: " + baseline);
+                continue;
+            }
             if (actual == null) {
                 write(out, page, "expected", wanted);
                 failures.add(where + ": not rendered; its baseline " + out.resolve(file(name, page, "expected")));
@@ -180,7 +198,7 @@ final class PageImageBaselines {
         if (!Files.isDirectory(baselines)) {
             return found;
         }
-        Pattern page = Pattern.compile(Pattern.quote(name) + "-page-(\\d+)\\.png");
+        Pattern page = Pattern.compile(Pattern.quote(name) + "-page-(0|[1-9]\\d{0,5})\\.png");
         try (Stream<Path> files = Files.list(baselines)) {
             files.forEach(f -> {
                 Matcher m = page.matcher(f.getFileName().toString());

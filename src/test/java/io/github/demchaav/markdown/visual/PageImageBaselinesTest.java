@@ -124,6 +124,35 @@ class PageImageBaselinesTest {
     }
 
     @Test
+    void anUnreadableBaselineFailsByName() throws IOException {
+        Files.write(baselines.resolve("doc-page-0.png"), new byte[]{1, 2, 3});
+
+        assertThatThrownBy(() -> checking().assertMatches("doc", List.of(plain(Color.WHITE))))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("page 1 (doc-page-0.png): the baseline is not a readable PNG");
+    }
+
+    @Test
+    void aPageOfAnotherSizeFailsWithBothSizes() throws IOException {
+        save("doc-page-0.png", plain(Color.WHITE));
+
+        assertThatThrownBy(() -> checking().assertMatches("doc",
+                List.of(new BufferedImage(21, 20, BufferedImage.TYPE_INT_RGB))))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("page 1 (doc-page-0.png): 20x20 vs 21x20");
+        assertThat(listing(diffs.resolve("doc"))).containsOnlyKeys(
+                "doc-page-0.expected.png", "doc-page-0.actual.png");
+    }
+
+    @Test
+    void aZeroPaddedPageNumberIsNotABaseline() throws IOException {
+        save("doc-page-0.png", plain(Color.WHITE));
+        save("doc-page-01.png", plain(Color.BLACK));
+
+        checking().assertMatches("doc", List.of(plain(Color.WHITE)));
+    }
+
+    @Test
     void aBadNameIsRejected() {
         assertThatThrownBy(() -> checking().assertMatches("../doc", List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
