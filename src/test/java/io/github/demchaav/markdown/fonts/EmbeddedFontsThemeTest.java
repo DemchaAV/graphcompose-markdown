@@ -126,15 +126,14 @@ class EmbeddedFontsThemeTest {
     @ParameterizedTest
     @ValueSource(strings = {"light", "dark"})
     void drawsTextInFiraSansAndCodeInJetBrainsMono(String variant) throws Exception {
-        // a space paints nothing: a hard line break is an unstyled space in the engine's default font
+        // spaces too: the space after an alert's icon used to fall back to the engine's Helvetica
         Set<String> faces = render(variant).glyphs.stream()
                 .filter(Glyph::drawn)
-                .filter(glyph -> !glyph.text().isBlank())
                 .map(glyph -> glyph.font().substring(glyph.font().indexOf('+') + 1))
                 .collect(Collectors.toCollection(TreeSet::new));
         assertThat(faces).contains("FiraSans-Regular", "FiraSans-Bold", "FiraSans-Italic", "FiraSans-BoldItalic",
                 "JetBrainsMono-Regular");
-        assertThat(faces).as("no visible text falls back to a base-14 font")
+        assertThat(faces).as("no text, not even a space, falls back to a base-14 font")
                 .allMatch(face -> face.startsWith("FiraSans-") || face.startsWith("JetBrainsMono-"));
     }
 
@@ -183,19 +182,13 @@ class EmbeddedFontsThemeTest {
         String fontTable = new String(parts.get("word/fontTable.xml"), StandardCharsets.UTF_8);
         assertThat(styles).as("text without its own font is in Fira Sans")
                 .containsPattern("<w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Fira Sans\"");
-        // the fonts the runs with visible text name; a run that only breaks a line has no text
+        // the fonts the runs name, a run that only breaks a line or holds a space included
         Set<String> named = new TreeSet<>();
         Matcher runs = Pattern.compile("<w:r(?:\\s[^>]*)?>(.*?)</w:r>").matcher(document);
         Pattern font = Pattern.compile("<w:rFonts w:ascii=\"([^\"]+)\"");
-        Pattern text = Pattern.compile("<w:t(?: [^>]*)?>([^<]*)</w:t>");
         while (runs.find()) {
-            Matcher shown = text.matcher(runs.group(1));
-            boolean visible = false;
-            while (shown.find()) {
-                visible |= !shown.group(1).isBlank();
-            }
             Matcher named1 = font.matcher(runs.group(1));
-            if (visible && named1.find()) {
+            if (named1.find()) {
                 named.add(named1.group(1));
             }
         }

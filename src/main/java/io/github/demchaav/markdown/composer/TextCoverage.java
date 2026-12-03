@@ -52,11 +52,13 @@ import java.util.Map;
  * default cell style; row and column styles are not applied. The library's own cells are
  * composed paragraphs, so this only concerns a custom renderer.</p>
  *
- * <p>Not seen: text drawn inside a chart or a barcode node, and the markers of the engine's own
- * list node, which the engine chooses and may replace while it lays the list out. The library
- * never creates those nodes (its lists are paragraphs with their markers as text); a custom
- * renderer that adds one gets no diagnostics for that text. Also not seen, and also never set by
- * the library: a paragraph's first-line bullet prefix and a page reference's placeholder text.</p>
+ * <p>A list node's items are checked in their runs' styles, or the list's where a run or a
+ * plain-text item has none; its marker is not seen. Every list item the library renders is a
+ * list node whose marker it sets itself: a drawn bullet or checkbox, which has no characters, or
+ * the item's number and a full stop in the body font. A custom renderer that gives a list node a
+ * text marker, or leaves the engine to choose one, gets no diagnostics for that marker. Also not
+ * seen: text drawn inside a chart or a barcode node, and, never set by the library, a
+ * paragraph's first-line bullet prefix and a page reference's placeholder text.</p>
  *
  * <p>A paragraph given as plain text (no inline runs) is checked in its own style. The engine
  * reads {@code *}, {@code _} and backticks in such text as emphasis and may draw parts of it in

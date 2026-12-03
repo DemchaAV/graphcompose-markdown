@@ -7,6 +7,7 @@ import com.demcha.compose.document.node.TextAlign;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentInsets;
 import com.demcha.compose.document.style.DocumentStroke;
+import com.demcha.compose.document.style.DocumentTextStyle;
 import com.demcha.compose.document.table.DocumentTableCell;
 import com.demcha.compose.document.table.DocumentTableColumn;
 import com.demcha.compose.document.table.DocumentTableStyle;
@@ -105,6 +106,7 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
         // theme's line-spacing multiplier leaves less leading than that overhang (about 2 pt at
         // the default sizes; a multiplier of 1.0 or less leaves none), the cover remains.
         double lineSpacing = ctx.styles().lineLeading(style.fontSize());
+        DocumentTextStyle own = BuiltinRenderers.ownStyle(style.family());
         List<DocumentTableCell> out = new ArrayList<>(cols);
         for (int i = 0; i < cols; i++) {
             ColumnAlignment alignment = i < alignments.size() ? alignments.get(i) : ColumnAlignment.NONE;
@@ -115,9 +117,12 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
             // too — otherwise a footnote first cited in a table cell has a dead back-link.
             // anchor(null) is a no-op on the builder.
             String backAnchor = ctx.footnoteBackAnchor(content);
-            var paragraph = new ParagraphBuilder().rich(rich).align(textAlign(alignment))
+            var paragraph = new ParagraphBuilder().rich(rich).textStyle(own).align(textAlign(alignment))
                     .lineSpacing(lineSpacing).anchor(backAnchor).build();
+            // The cell's own text style, which the PDF sets before drawing the cell even when the
+            // cell holds a paragraph and no text of its own.
             DocumentTableStyle.Builder cellStyle = DocumentTableStyle.builder()
+                    .textStyle(own)
                     .padding(cellPadding)
                     .stroke(border)
                     .textAnchor(anchor(alignment))
