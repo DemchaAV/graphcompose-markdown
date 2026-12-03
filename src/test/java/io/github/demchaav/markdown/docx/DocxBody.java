@@ -89,25 +89,6 @@ final class DocxBody {
         return all.subList(at + 1, all.size());
     }
 
-    /**
-     * The last table row, in document order, whose text holds {@code text}: for a text that
-     * appears once, the innermost row around it.
-     */
-    Element row(String text) {
-        NodeList rows = body.getElementsByTagNameNS(W, "tr");
-        Element found = null;
-        for (int i = 0; i < rows.getLength(); i++) {
-            Element row = (Element) rows.item(i);
-            if (text(row).contains(text)) {
-                found = row;
-            }
-        }
-        if (found == null) {
-            throw new AssertionError("no DOCX table row holds: " + text);
-        }
-        return found;
-    }
-
     /** The rows of {@code table} itself, not of the tables nested in its cells. */
     static List<Element> rows(Element table) {
         List<Element> out = new ArrayList<>();
