@@ -48,10 +48,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
   call or the first PDF or page-image output, on the document as the PDF output builds it, and
   is kept; in strict mode a DOCX output written before then checks its own document for removed
   characters and keeps nothing. PDF and page-image output now always run it. Not seen: text a
-  custom renderer draws in a chart or barcode node, the markers of the engine's own list node (the
-  library's lists are checked), row and column styles of a plain-text table cell (only a custom
-  renderer makes one), and a paragraph's bullet prefix and a page reference's placeholder text
-  (the library sets neither). Plain-text paragraphs (front matter,
+  custom renderer draws in a chart or barcode node, the markers of a list (numbers, bullets and
+  checkboxes; the item text is checked), row and column styles of a plain-text table cell (only a
+  custom renderer makes one), and a paragraph's bullet prefix and a page reference's placeholder
+  text (the library sets neither). Plain-text paragraphs (front matter,
   image alt text, raw source, book TOC entries) are checked in their own style, so a
   `MissingGlyph` there may name the regular face. `occurrences` counts the text before layout:
   footer text once, though every page repeats it, and an Arabic lam-alef pair, drawn as one `?`,
@@ -180,8 +180,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Bulleted, numbered and task lists share their item spacing.** The gap after a bullet or a
   checkbox took the engine's larger default font, so those items stood further apart than numbered
   ones, tight and loose alike, in PDF and DOCX. Still open: in DOCX a task list inside a blockquote
-  is about 1 pt taller per item than a numbered one (equal in PDF), and in Microsoft Word task
-  items stand further apart than bulleted and numbered ones (see the next bullet).
+  is about 1 pt taller per item than a numbered one (equal in PDF), and Word spaces task items
+  differently (see the next bullet).
 - **List items hang their text.** Wrapped lines, lines continued on the next page, and the
   paragraphs, code blocks, quotes and tables after an item's first paragraph now start where the
   item's text starts, in PDF and DOCX; they used to start under the marker. Bullets, task boxes
@@ -256,12 +256,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   takes the size, bold, italic, strikethrough and link of the text around it.
 - **A hard line break takes the style of the text around it.** A hard line break (two trailing
   spaces, a trailing backslash or `<br>`) now takes the font, size and colour of its block (not
-  the code font beside inline code, nor a link's colour), bold or italic as the text around it
-  is, and never a link, strikethrough or code background. In DOCX the run holding the break was
-  14 pt in most blocks and, with `EmbeddedFontsTheme`, named Helvetica, which that theme does not
-  embed. PDF output is unchanged. Still: with `EmbeddedFontsTheme` the DOCX paragraph mark of a
-  paragraph that ends in inline code names Helvetica 14 pt, and the space after a GitHub alert's
-  icon is an unstyled run in the engine's default font.
+  the code font beside inline code, nor a link's colour), bold or italic as the text around it is,
+  and never a link, strikethrough or code background. In DOCX the run holding the break was 14 pt
+  in most blocks and, with `EmbeddedFontsTheme`, named Helvetica, which that theme does not embed.
+  The PDF draws nothing for the break, so only the DOCX changes. Still: with `EmbeddedFontsTheme`
+  the DOCX paragraph mark of a paragraph that ends in inline code names Helvetica 14 pt, and the
+  space after a GitHub alert's icon is an unstyled run in the engine's default font.
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.5.4.** A newline inside a rich-text run now breaks the
