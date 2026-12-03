@@ -32,9 +32,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A hard line break — two trailing spaces, a backslash or {@code <br>} — starts a new line in the
- * same paragraph: in the PDF the next word starts a body line lower at the same left edge, and
- * in the DOCX the paragraph holds exactly one {@code w:br} for it. A soft break (a plain source
- * newline) stays a space of the body text.
+ * same block: in the PDF the next word starts one wrapped line lower, at the left edge wrapped
+ * lines of the block start from, and in the DOCX the block's paragraph holds exactly one
+ * {@code w:br} for it. A soft break (a plain source newline) stays a space of the text around it.
  */
 class LineBreaksTest {
 

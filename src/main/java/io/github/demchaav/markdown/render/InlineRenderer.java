@@ -257,7 +257,7 @@ public final class InlineRenderer {
             } else {
                 // A soft break is a space of the text around it: its size, face and any link.
                 // RichText.space() would be an unstyled run at the engine's default paragraph
-                // size, a wider space that also raises the line it sits on.
+                // size, a wider space that also makes its line taller.
                 emit(rich, " ", base, decor, false);
             }
         } else if (node instanceof EmojiRun emoji) {
