@@ -218,6 +218,16 @@
             <version>${assertj.version}</version>
             <scope>test</scope>
         </dependency>
+        <!--
+            GraphCompose's page rasteriser and image diff for the visual-regression
+            tests. Test scope only: it never reaches consumers.
+        -->
+        <dependency>
+            <groupId>io.github.demchaav</groupId>
+            <artifactId>graph-compose-testing</artifactId>
+            <version>${graphcompose.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
