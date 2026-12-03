@@ -81,6 +81,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
   the document.
 
 ### Changed
+- **GraphCompose updated to 2.5.4.** Hard line breaks (two trailing spaces, a trailing backslash,
+  `<br>`) now start a new line in PDF too, as they already did in DOCX: in paragraphs, list items,
+  quotes, headings, footnotes and table cells. The PDF used to join the lines into one. The engine
+  update also lets a repeated table header split from its first row (see Fixed).
 - **Strict mode lists every problem at once, and refuses more.** `render(...)` now throws
   `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place instead of
   stopping at the first raw HTML; formulas and Mermaid diagrams, which passed before, are refused
@@ -124,9 +128,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   width, and PDF and DOCX, and a second render, get the same widths. The cells are measured as the
   engine lays them out, in the theme's registered fonts, so inline code, links and emoji count at
   the size they are drawn. That measuring lays each table out once more whenever the document is
-  built, for `toPdfBytes()`, `toDocxBytes()` and `diagnostics()` alike. GraphCompose 2.5.3 draws
-  the lines of a table cell broken with `<br>` as one line in PDF, so such a cell is also measured
-  as one line.
+  built, for `toPdfBytes()`, `toDocxBytes()` and `diagnostics()` alike. A cell broken with `<br>`
+  is measured by its widest line.
 - **CLI `--strict`** prints `error: strict mode: N problems` and the list on stderr (at most 20,
   then `… and K more`), writes no output file and nothing to stdout, and exits 1. Unsupported
   Markdown used to be reported as `error: failed to render: strict mode: …` with the first place
@@ -156,12 +159,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
   draws the header row again above the first row of each continuation page; in DOCX the header
   row, and only it, is marked to repeat (`w:tblHeader`). The header is now kept with the first
   data row. A long table in a quote, which DOCX writes as one table per piece where the PDF page
-  breaks, now starts every piece with the header row. Known limit: with GraphCompose 2.5.3, a
-  table whose header row plus first data row is taller than a page now fails the PDF render with
-  `AtomicNodeTooLargeException`, because the engine keeps the header with the row after it and
-  does not split them (without the repeat, such a table rendered over two pages); the DOCX of such
-  a document is still written. A header row taller than a page on its own failed the PDF render
-  before and still does.
+  breaks, now starts every piece with the header row. When the header row and the first data row
+  together are taller than a page, the header row ends its page alone and the rows continue on
+  the next. Still: a single row taller than a page, the header row included, fails the PDF render
+  with `AtomicNodeTooLargeException`, and the DOCX of such a document is written without layout,
+  with no keep-with-next or keep-together anywhere in it, so in Word headings elsewhere in the
+  document can end up alone at a page bottom and short rows, code blocks, quotes and alerts can
+  split.
 - **DOCX headings are Word's Heading 1–6 at their Markdown level.** Every heading was one level
   too deep (`#` became Heading 2, `######` Heading 7), so Word's Navigation Pane, outline view and
   table of contents nested the whole document one level down. The PDF outline is unchanged.
@@ -177,7 +181,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
   image, or one in a format the outputs cannot draw (SVG, WebP), no longer makes `toPdfBytes()`
   and `toDocxBytes()` throw: its alt text is shown and it is reported as an `UnavailableImage`.
   Still: Word's picture description is `image` for a block image and empty for an inline one,
-  because GraphCompose 2.5.3 has no public way to set it, and a PDF image has no `/Alt`, because
+  because GraphCompose 2.5.4 has no public way to set it, and a PDF image has no `/Alt`, because
   the PDF is untagged.
 - **Unicode emoji typed in the text are drawn in PDF and page images.** A typed emoji (`🚀 ✅ ⚠️`,
   a ZWJ sequence such as `👩‍💻`) came out of the PDF as `?`. With the optional
@@ -200,6 +204,30 @@ and the project follows [Semantic Versioning](https://semver.org/).
   a link whose text holds a geometric emoji (`[🔴 x](#top)`), which used to lose its jump, keeps
   it; link text made of emoji alone (`[🚀](#top)`) stays text, so the link keeps its jump, and the
   `?` it draws in the PDF is reported.
+- **Wrapped text in table cells has the theme's line spacing, like body text, in PDF and DOCX.**
+  Cell lines were only the font's height apart, and a long inline-code identifier that wraps in a
+  cell lost the bottom of each line, where its underscores are, under the next line's code
+  background. Tables with wrapped cells are now taller. Still: a `TypographyTokens.lineSpacing`
+  that leaves less leading than the code background's overhang (about 2 pt at the default sizes;
+  1.0 or below leaves none) covers wrapped inline code in a cell again; the bundled themes are well
+  above that.
+- **A soft line break is a space in the surrounding text's style.** A soft break (a plain line
+  break in the Markdown source) was written as a space in the engine's larger default size instead
+  of the text's, so every paragraph wrapped in the source had looser line spacing than one wrapped
+  by the page, in PDF and DOCX, and a soft break inside a link left a gap in its underline. It now
+  takes the size, bold, italic, strikethrough and link of the text around it.
+
+### Tests
+- `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX keeps blocks
+  together: a heading before a code block, quote, alert or table is kept with it unless
+  `PageTokens.keepHeadingWithNext` is off, and body paragraphs never are; every row of a table
+  whose rows fit a page, and a short code block, quote or alert, is kept on one page, while a code
+  block or quote taller than a page is left free to continue on the next. A row taller than a page
+  is not covered (see the header-row bullet under Fixed).
+- `NativeDocxTableTest` pins each Markdown table as one native Word table: a row per Markdown row
+  and a cell per column on a regular grid, only the header row marked to repeat, the column
+  alignment, inline formatting, links and empty cells kept, and a table in a quote or a list kept
+  inside its container and the page.
 
 ## v0.5.0 — 2026-11-30
 
