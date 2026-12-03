@@ -161,7 +161,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
   data row. A long table in a quote, which DOCX writes as one table per piece where the PDF page
   breaks, now starts every piece with the header row. When the header row and the first data row
   together are taller than a page, the header row ends its page alone and the rows continue on
-  the next. Still: a single row taller than a page, the header row included, fails the PDF render
+  the next page without a header copy above them, which would not fit. Still: a single row taller than a page, the header row included, fails the PDF render
   with `AtomicNodeTooLargeException`, and the DOCX of such a document is written without layout,
   with no keep-with-next or keep-together anywhere in it, so in Word headings elsewhere in the
   document can end up alone at a page bottom and short rows, code blocks, quotes and alerts can
@@ -218,16 +218,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
   takes the size, bold, italic, strikethrough and link of the text around it.
 
 ### Tests
-- `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX keeps blocks
-  together: a heading before a code block, quote, alert or table is kept with it unless
-  `PageTokens.keepHeadingWithNext` is off, and body paragraphs never are; every row of a table
-  whose rows fit a page, and a short code block, quote or alert, is kept on one page, while a code
-  block or quote taller than a page is left free to continue on the next. A row taller than a page
-  is not covered (see the header-row bullet under Fixed).
+- `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX marks blocks
+  to stay together: a heading before a code block, quote, alert or table is marked to keep with it
+  (`w:keepNext`) unless `PageTokens.keepHeadingWithNext` is off, and body paragraphs never are;
+  every row of a table whose rows fit a page, and a short code block, quote or alert, is marked to
+  stay on one page (`w:cantSplit`), while a code block or quote taller than a page is not marked,
+  so Word may continue it on the next. A row taller than a page is not covered (see the
+  header-row bullet under Fixed).
 - `NativeDocxTableTest` pins each Markdown table as one native Word table: a row per Markdown row
   and a cell per column on a regular grid, only the header row marked to repeat, the column
-  alignment, inline formatting, links and empty cells kept, and a table in a quote or a list kept
-  inside its container and the page.
+  alignment, inline formatting, links and empty cells kept; a table in a quote fits inside the
+  quote, and one in a list is indented and ends inside the page.
 
 ## v0.5.0 — 2026-11-30
 
