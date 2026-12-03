@@ -15,6 +15,7 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.junit.jupiter.api.Test;
@@ -80,7 +81,7 @@ class ForeignFontTest {
     private static final Pattern RUN_FONTS = Pattern.compile("<w:rFonts\\b([^>]*)/?>");
     /** A font named directly, or through the document theme (listed as {@code theme:<slot>}). */
     private static final Pattern FONT_ATTRIBUTE =
-            Pattern.compile("w:(?:ascii|hAnsi|cs|eastAsia)(Theme)?=\"([^\"]+)\"");
+            Pattern.compile("w:(?:ascii|hAnsi|cs|eastAsia)(Theme|theme)?=\"([^\"]+)\"");
     private static final Pattern TABLE_FONT = Pattern.compile("<w:font w:name=\"([^\"]+)\"");
     private static final Pattern PARAGRAPH_PROPERTIES = Pattern.compile("<w:pPr>(.*?)</w:pPr>", Pattern.DOTALL);
     private static final Pattern MARK = Pattern.compile("<w:rPr>(.*?)</w:rPr>", Pattern.DOTALL);
@@ -144,6 +145,18 @@ class ForeignFontTest {
         assertThat(output.pdfFonts()).as("the table's PDF font resources").isNotEmpty();
         assertThat(foreignPdf(output.pdfFonts())).as("PDF font resources the theme does not use").isEmpty();
         assertThat(foreignDocx(output.docxFonts())).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ the default theme
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Ends in `code`\n", "# Heading ends in `code`\n", "> Quote ends in `code`\n"})
+    void defaultThemeKeepsTheEnginesMark(String markdown) throws Exception {
+        // the own style of the default theme's text is the engine's default style: no font of its
+        // own, 14 pt, black, as the mark after inline code always was
+        Output output = render(DefaultMarkdownTheme.light(), markdown);
+        assertThat(marks(output.part("word/document.xml")))
+                .containsExactly("<w:color w:val=\"000000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>");
     }
 
     // ------------------------------------------------------------------ the scan itself
@@ -259,7 +272,8 @@ class ForeignFontTest {
         for (COSName name : resources.getFontNames()) {
             PDFont font = resources.getFont(name);
             String base = font.getName();
-            fonts.add(base == null ? TYPE3 + name.getName() : base.substring(base.indexOf('+') + 1));
+            fonts.add(font instanceof PDType3Font ? TYPE3 + name.getName()
+                    : base.substring(base.indexOf('+') + 1));
         }
         for (COSName name : resources.getXObjectNames()) {
             PDXObject object = resources.getXObject(name);
