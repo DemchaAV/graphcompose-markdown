@@ -182,10 +182,12 @@ public final class BuiltinRenderers {
                     }
                     String piece = preserveWhitespace(parts[i]);
                     if (!piece.isEmpty()) {
-                        // Geometric emoji (🔴 🟢 …) have no glyph in any PDF font and would render as
-                        // "?" even inside code; draw them as vector shapes (the rest stays verbatim).
-                        if (EmojiShapes.contains(piece)) {
-                            EmojiShapes.append(line, piece, tokenStyle, style.size());
+                        // Emoji (🔴 🟢 🚀 …) have no glyph in any PDF font and would render as "?"
+                        // even inside code; draw them as the inline renderer does (the rest stays
+                        // verbatim).
+                        UnicodeEmoji emoji = ctx.inline().typedEmoji();
+                        if (EmojiShapes.contains(piece, emoji)) {
+                            EmojiShapes.append(line, piece, tokenStyle, style.size(), emoji);
                         } else {
                             line.style(piece, tokenStyle);
                         }

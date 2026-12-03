@@ -19,7 +19,9 @@ import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
 import io.github.demchaav.markdown.theme.tokens.FontFamily;
 import io.github.demchaav.markdown.theme.tokens.MarkdownTokens;
+import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSFloat;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -27,10 +29,16 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.documentinterchange.markedcontent.PDPropertyList;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.common.function.PDFunctionType2;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
+import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -558,6 +566,96 @@ class BenchmarkHarnessTest {
         assertThat(PdfChecks.emoji(ink, 4)).isEqualTo("neither the emoji nor a replacement is drawn");
         assertThat(PdfChecks.emoji(draw(PDRectangle.A4, fourSymbols), 0))
                 .isEqualTo("expected 5 separate symbols but found 4");
+    }
+
+    /** A gradient from red to blue across x 0..100, as an axial shading. */
+    private static PDShadingType2 redToBlue() {
+        COSDictionary function = new COSDictionary();
+        function.setInt(COSName.FUNCTION_TYPE, 2);
+        function.setItem(COSName.DOMAIN, floats(0, 1));
+        function.setItem(COSName.C0, floats(1, 0, 0));
+        function.setItem(COSName.C1, floats(0, 0, 1));
+        function.setInt(COSName.N, 1);
+        PDShadingType2 shading = new PDShadingType2(new COSDictionary());
+        shading.setShadingType(PDShading.SHADING_TYPE2);
+        shading.setColorSpace(PDDeviceRGB.INSTANCE);
+        shading.setCoords(floats(0, 0, 100, 0));
+        shading.setFunction(new PDFunctionType2(function));
+        return shading;
+    }
+
+    private static COSArray floats(float... values) {
+        COSArray array = new COSArray();
+        for (float value : values) {
+            array.add(new COSFloat(value));
+        }
+        return array;
+    }
+
+    @Test
+    void shadingIsAFillOverItsClipAndOtherMarksKeepTheirSize() throws IOException {
+        PdfInk ink = draw(PDRectangle.A4, page -> {
+            page.saveGraphicsState();
+            page.addRect(140, 498, 10, 10);
+            page.clip();
+            page.shadingFill(redToBlue());
+            text(page, "Clipped", 100, 500);
+            fill(page, 100, 400, 50, 20);
+            page.restoreGraphicsState();
+            fill(page, 200, 300, 30, 30);
+        });
+
+        assertThat(ink.marks()).hasSize(10);
+        PdfInk.Fill shading = (PdfInk.Fill) ink.marks().get(0);
+        assertThat(shading.bounds()).isEqualTo(new Rectangle2D.Double(140, 498, 10, 10));
+        assertThat(shading.opaque()).isTrue();
+        assertThat(shading.rgb() & 0xFFFFFF).isEqualTo(0xFF0000);
+        // A glyph and a fill inside the clip are still recorded at their full size.
+        assertThat(ink.drawnText()).isEqualTo("Clipped");
+        assertThat(ink.find("Clipped").get(0).x()).isEqualTo(100.0);
+        assertThat(ink.marks().get(8).bounds()).isEqualTo(new Rectangle2D.Double(100, 400, 50, 20));
+        assertThat(ink.marks().get(9).bounds()).isEqualTo(new Rectangle2D.Double(200, 300, 30, 30));
+
+        PdfInk unclipped = draw(PDRectangle.A4, page -> page.shadingFill(redToBlue()));
+        assertThat(unclipped.marks()).singleElement().extracting(PdfInk.Mark::bounds)
+                .isEqualTo(new Rectangle2D.Double(0, 0, PDRectangle.A4.getWidth(), PDRectangle.A4.getHeight()));
+    }
+
+    @Test
+    void emojiDrawnAsAGradientIsFound() throws IOException {
+        PdfInk ink = draw(PDRectangle.A4, page -> {
+            text(page, "Emoji:", 100, 500);
+            for (int slot = 0; slot < 5; slot++) {
+                page.saveGraphicsState();
+                page.addRect(140 + 15 * slot, 498, 10, 10);
+                page.clip();
+                page.shadingFill(redToBlue());
+                page.restoreGraphicsState();
+            }
+        });
+
+        for (int slot = 0; slot < 5; slot++) {
+            assertThat(PdfChecks.emoji(ink, slot)).isNull();
+        }
+    }
+
+    @Test
+    void invisibleTextIsExtractedButNotDrawn() throws IOException {
+        PdfInk ink = draw(PDRectangle.A4, page -> {
+            text(page, "Emoji:", 100, 500);
+            page.setRenderingMode(RenderingMode.NEITHER);
+            for (int slot = 0; slot < 5; slot++) {
+                text(page, "x", 140 + 15 * slot, 500);
+            }
+            page.setRenderingMode(RenderingMode.NEITHER_CLIP);
+            text(page, "Clip", 100, 400);
+            page.setRenderingMode(RenderingMode.STROKE);
+            text(page, "Outline", 100, 300);
+        });
+
+        assertThat(ink.extractedText()).contains("x", "Clip");
+        assertThat(ink.drawnText()).isEqualTo("Emoji:Outline");
+        assertThat(PdfChecks.emoji(ink, 0)).isEqualTo("expected 5 separate symbols but found 0");
     }
 
     @Test

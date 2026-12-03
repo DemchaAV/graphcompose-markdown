@@ -49,7 +49,10 @@ import java.util.Optional;
  * Inline code switches to the code font and colour. Emoji shortcodes resolve in order:
  * an image from the theme's {@link EmojiResolver} (the override seam), else a vector
  * colour glyph from the optional {@code graph-compose-emoji} artifact, else literal
- * {@code :shortcode:} text in the surrounding style. An inline image
+ * {@code :shortcode:} text in the surrounding style. A Unicode emoji typed in the text
+ * ({@code 🚀}) is drawn as the same vector glyph when the artifact holds it, and otherwise stays
+ * text, which the document's diagnostics report when the font has no glyph for it;
+ * {@link #withTypedEmojiDrawn(boolean)} keeps every typed emoji as text. An inline image
  * ({@code ![alt](src)} amid other text) resolves through the theme's
  * {@link ImageResolver} to an inline image at line height, or at its own height when that is
  * smaller (aspect ratio preserved), falling back to its alt text (its source when the alt
@@ -67,6 +70,8 @@ public final class InlineRenderer {
 
     private final EmojiResolver emojiResolver;
     private final ImageResolver imageResolver;
+    /** Whether typed Unicode emoji the emoji set holds are drawn as its glyphs. */
+    private final boolean typedEmojiDrawn;
 
     /** Creates an inline renderer with no emoji or image resolver (shortcodes/images stay text). */
     public InlineRenderer() {
@@ -89,8 +94,52 @@ public final class InlineRenderer {
      * @param imageResolver resolves inline image sources ({@code ![alt](src)} amid text) to bytes
      */
     public InlineRenderer(EmojiResolver emojiResolver, ImageResolver imageResolver) {
+        this(emojiResolver, imageResolver, true);
+    }
+
+    private InlineRenderer(EmojiResolver emojiResolver, ImageResolver imageResolver, boolean typedEmojiDrawn) {
         this.emojiResolver = emojiResolver == null ? EmojiResolver.none() : emojiResolver;
         this.imageResolver = imageResolver == null ? NO_IMAGES : imageResolver;
+        this.typedEmojiDrawn = typedEmojiDrawn;
+    }
+
+    /**
+     * Returns a renderer like this one that draws, or keeps as text, the Unicode emoji typed in
+     * the text ({@code 🚀}, {@code ✅}, {@code 👩‍💻}).
+     *
+     * <p>Drawn (the default of every constructor), an emoji the optional
+     * {@code graph-compose-emoji} artifact holds becomes that artifact's vector colour glyph,
+     * which PDF and page-image output show and which copies from a PDF as the emoji itself; an
+     * emoji the artifact lacks stays text. Kept as text, every typed emoji stays a character of
+     * the text, for an output that draws emoji from text itself: Word draws them in a DOCX file
+     * with its own emoji font, where a glyph would become a picture. The library's DOCX output
+     * uses a renderer with drawing turned off.</p>
+     *
+     * <p>Either way the geometric emoji this renderer draws as vector shapes ({@code 🔴},
+     * {@code ⭐}) stay shapes, and {@code :shortcode:} emoji resolve as before. A typed emoji
+     * is drawn from the artifact only, never through the theme's {@link EmojiResolver}, which
+     * resolves shortcodes. In-document link text made of emoji alone ({@code [🚀](#top)}) stays
+     * text, so the link keeps its jump.</p>
+     *
+     * @param draw {@code true} to draw typed emoji the artifact holds, {@code false} to keep
+     *             every typed emoji as text
+     * @return a renderer with the same resolvers and this choice; this renderer if it already
+     * makes it
+     * @since 0.6.0
+     */
+    public InlineRenderer withTypedEmojiDrawn(boolean draw) {
+        return draw == typedEmojiDrawn ? this : new InlineRenderer(emojiResolver, imageResolver, draw);
+    }
+
+    /**
+     * The emoji set typed Unicode emoji are drawn from: the artifact's when this renderer draws
+     * them, none when it keeps them as text. Block renderers that draw emoji themselves (code
+     * blocks) use it too, so a whole document makes one choice.
+     *
+     * @return the finder
+     */
+    UnicodeEmoji typedEmoji() {
+        return typedEmojiDrawn ? UnicodeEmoji.getDefault() : UnicodeEmoji.none();
     }
 
     /**
@@ -302,10 +351,15 @@ public final class InlineRenderer {
                     .build();
             DocumentLinkOptions options = linkOptionsOrNull(url);
             String anchor = internalAnchor(url);
-            if (!code && EmojiShapes.contains(text)) {
-                // A geometric emoji inside link text must still become a shape (not a missing
-                // glyph); the surrounding words keep the link annotation.
-                EmojiShapes.append(rich, text, linkStyle, size, options);
+            // A drawn emoji takes no in-document jump, so a [🚀](#top) link of emoji alone stays
+            // text: keeping the link matters more than the glyph (the '?' is reported).
+            boolean jumpNeedsWords = anchor != null && options == null
+                    && EmojiShapes.drawsAll(text, typedEmoji());
+            if (!code && !jumpNeedsWords && EmojiShapes.contains(text, typedEmoji())) {
+                // An emoji inside link text must still be drawn (not a missing glyph); the
+                // surrounding words keep the link, an in-document jump included.
+                EmojiShapes.append(rich, text, linkStyle, size, options,
+                        options == null ? anchor : null, typedEmoji());
             } else if (anchor != null) {
                 // [text](#heading): a native in-document jump to the heading's anchor.
                 rich.linkTo(text, linkStyle, anchor);
@@ -328,11 +382,12 @@ public final class InlineRenderer {
                 .color(color)
                 .decoration(decoration)
                 .build();
-        if (EmojiShapes.contains(text)) {
-            // Geometric emoji (🔴 🟩 ⭐ …) have no glyph in PDF fonts and would render as "?";
-            // map them to native inline vector shapes — in inline code too (the chip background
-            // can't host a shape, so an emoji-bearing code span forgoes the chip rather than a "?").
-            EmojiShapes.append(rich, text, style, size);
+        if (EmojiShapes.contains(text, typedEmoji())) {
+            // Emoji have no glyph in PDF fonts and would render as "?": geometric ones (🔴 🟩 ⭐ …)
+            // become native inline vector shapes, the others the emoji set holds (🚀 ✅ ⚠️ …) its
+            // vector glyphs — in inline code too (the chip background can't host a shape, so an
+            // emoji-bearing code span forgoes the chip rather than a "?").
+            EmojiShapes.append(rich, text, style, size, typedEmoji());
         } else if (code && base.codeBackground() != null) {
             // Inline code sits on a rounded, padded chip (the GitHub `code` look). The null guard is
             // for a hand-built InlineStyle with no chip colour (theme-derived styles always set one).
