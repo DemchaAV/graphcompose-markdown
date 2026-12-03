@@ -16,7 +16,7 @@ import static io.github.demchaav.markdown.containers.Containers.textRight;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A table inside a list item is as wide as the item leaves it: it starts at the item's indent
+ * A table inside a list item is as wide as the item leaves it: it starts at the item's text column
  * and ends at the right edge of the text area, at every nesting depth, in PDF and DOCX. Before,
  * it was sized to the page, so the PDF render failed and the DOCX table ran past the margin.
  */
@@ -31,16 +31,35 @@ class TableInListTest {
         return markdown.append('\n').append(nest(TABLE, "  ".repeat(depth))).toString();
     }
 
+    /**
+     * Where the item holding {@code word} starts its text, in PDF points. A list item hangs its
+     * later blocks at its text column (one marker width and the marker gap right of where its
+     * marker stands), and a nested list sets its markers at its parent's text column, so this,
+     * not a multiple of the list indent, is where the item's room starts.
+     */
+    private static double itemText(String markdown, String word) {
+        return PdfMarks.read(pdf(markdown)).find(word).get(0).x();
+    }
+
+    /** The same column in the DOCX, in twips from the text area's left edge. */
+    private static int itemTextTwips(String markdown, String word) {
+        return (int) Math.round((itemText(markdown, word) - textLeft()) * 20);
+    }
+
     @ParameterizedTest(name = "depth {0}")
     @ValueSource(ints = {1, 2, 3})
     void tableInBulletedItemFitsTheItemInPdf(int depth) {
-        assertPdfTableFills(pdf(tableInBullets(depth)), textLeft() + listIndent() * depth, textRight());
+        String markdown = tableInBullets(depth);
+        double text = itemText(markdown, "level " + depth);
+        assertThat(text).as("the item's text is right of the first list indent").isGreaterThan(textLeft() + listIndent());
+        assertPdfTableFills(pdf(markdown), text, textRight());
     }
 
     @ParameterizedTest(name = "depth {0}")
     @ValueSource(ints = {1, 2, 3})
     void tableInBulletedItemFitsTheItemInDocx(int depth) {
-        assertDocxTableFits(docx(tableInBullets(depth)), (int) Math.round(listIndent() * depth * 20));
+        String markdown = tableInBullets(depth);
+        assertDocxTableFits(docx(markdown), itemTextTwips(markdown, "level " + depth));
     }
 
     /** The shape of the benchmark's section 9: a numbered item holding a nested list, then a table. */
@@ -51,12 +70,12 @@ class TableInListTest {
 
     @Test
     void tableAfterANestedListInANumberedItemFitsInPdf() {
-        assertPdfTableFills(pdf(NUMBERED), textLeft() + listIndent(), textRight());
+        assertPdfTableFills(pdf(NUMBERED), itemText(NUMBERED, "Document"), textRight());
     }
 
     @Test
     void tableAfterANestedListInANumberedItemFitsInDocx() {
-        assertDocxTableFits(docx(NUMBERED), (int) Math.round(listIndent() * 20));
+        assertDocxTableFits(docx(NUMBERED), itemTextTwips(NUMBERED, "Document"));
     }
 
     /**

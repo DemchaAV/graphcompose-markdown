@@ -43,9 +43,20 @@ class RuleInContainerTest {
         assertThat(rule.getWidth()).as("rule width").isGreaterThanOrEqualTo(right - left - 2);
     }
 
+    /**
+     * Where the item's text starts: a list item hangs its later blocks at its text column, one
+     * marker width and the marker gap right of the list indent, so that is where its room starts.
+     */
+    private static double itemText(byte[] pdf, String word) {
+        return PdfMarks.read(pdf).find(word).get(0).x();
+    }
+
     @Test
     void ruleInListItemFitsInPdf() {
-        assertRuleFills(pdf(RULE_IN_LIST), textLeft() + listIndent(), textRight());
+        byte[] pdf = pdf(RULE_IN_LIST);
+        assertThat(itemText(pdf, "Item")).as("the item's text is right of the list indent")
+                .isGreaterThan(textLeft() + listIndent());
+        assertRuleFills(pdf, itemText(pdf, "Item"), textRight());
     }
 
     @Test
@@ -69,8 +80,12 @@ class RuleInContainerTest {
 
     @Test
     void ruleInSecondLevelListItemFitsInPdf() {
-        assertRuleFills(pdf("- Outer\n  - Inner item\n\n    ***\n\n    After the rule\n"),
-                textLeft() + 2 * listIndent(), textRight());
+        // The inner list's markers stand at the outer item's text column; the rule hangs at the
+        // inner item's text column.
+        byte[] pdf = pdf("- Outer\n  - Inner item\n\n    ***\n\n    After the rule\n");
+        assertThat(itemText(pdf, "Inner")).as("the inner text is right of the outer text")
+                .isGreaterThan(itemText(pdf, "Outer"));
+        assertRuleFills(pdf, itemText(pdf, "Inner"), textRight());
     }
 
     /**
