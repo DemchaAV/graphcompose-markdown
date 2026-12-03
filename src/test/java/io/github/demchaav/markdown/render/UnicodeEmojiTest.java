@@ -277,6 +277,16 @@ class UnicodeEmojiTest {
         assertThat(inDocumentJumps(pdf)).as("the words jump to the heading").isPositive();
     }
 
+    @Test
+    void anInDocumentLinkOfEmojiAloneKeepsItsJumpAsText() {
+        byte[] pdf = MarkdownComposer.builder().build().render("# Top\n\n[" + ROCKET + "](#top)\n").toPdfBytes();
+
+        assertThat(inDocumentJumps(pdf)).as("a glyph takes no jump, so the link stays text").isPositive();
+        RichText external = new InlineRenderer().render(
+                List.of(new LinkRun("https://example.com", null, List.of(new TextRun(ROCKET)))), BASE);
+        assertThat(external.runs()).singleElement().isInstanceOf(InlineSvgRun.class);
+    }
+
     /** The link annotations that jump within the document (not to a URI). */
     private static int inDocumentJumps(byte[] pdf) {
         try (PDDocument doc = Loader.loadPDF(pdf)) {

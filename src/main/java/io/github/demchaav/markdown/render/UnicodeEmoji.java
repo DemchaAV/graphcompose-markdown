@@ -155,6 +155,9 @@ final class UnicodeEmoji {
      */
     Match match(String text, int start) {
         Index idx = index();
+        if (idx.byKey.isEmpty()) {
+            return null;
+        }
         int first = text.codePointAt(start);
         if (!idx.starts.contains(first)) {
             return null;

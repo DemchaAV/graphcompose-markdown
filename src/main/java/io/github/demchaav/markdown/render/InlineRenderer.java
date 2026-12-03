@@ -116,7 +116,10 @@ public final class InlineRenderer {
      * uses a renderer with drawing turned off.</p>
      *
      * <p>Either way the geometric emoji this renderer draws as vector shapes ({@code 🔴},
-     * {@code ⭐}) stay shapes, and {@code :shortcode:} emoji resolve as before.</p>
+     * {@code ⭐}) stay shapes, and {@code :shortcode:} emoji resolve as before. A typed emoji
+     * is drawn from the artifact only, never through the theme's {@link EmojiResolver}, which
+     * resolves shortcodes. In-document link text made of emoji alone ({@code [🚀](#top)}) stays
+     * text, so the link keeps its jump.</p>
      *
      * @param draw {@code true} to draw typed emoji the artifact holds, {@code false} to keep
      *             every typed emoji as text
@@ -348,7 +351,11 @@ public final class InlineRenderer {
                     .build();
             DocumentLinkOptions options = linkOptionsOrNull(url);
             String anchor = internalAnchor(url);
-            if (!code && EmojiShapes.contains(text, typedEmoji())) {
+            // A drawn emoji takes no in-document jump, so a [🚀](#top) link of emoji alone stays
+            // text: keeping the link matters more than the glyph (the '?' is reported).
+            boolean jumpNeedsWords = anchor != null && options == null
+                    && EmojiShapes.drawsAll(text, typedEmoji());
+            if (!code && !jumpNeedsWords && EmojiShapes.contains(text, typedEmoji())) {
                 // An emoji inside link text must still be drawn (not a missing glyph); the
                 // surrounding words keep the link, an in-document jump included.
                 EmojiShapes.append(rich, text, linkStyle, size, options,

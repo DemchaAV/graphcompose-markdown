@@ -53,6 +53,28 @@ final class EmojiShapes {
 
     /**
      * @param text  the text
+     * @param emoji the emoji set to draw Unicode emoji from
+     * @return {@code true} if every character of {@code text} that is not white space is an
+     * emoji this class draws, so drawing it would leave no words to carry a link
+     */
+    static boolean drawsAll(String text, UnicodeEmoji emoji) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (GLYPHS.containsKey(cp) || Character.isWhitespace(cp)) {
+                i += Character.charCount(cp);
+                continue;
+            }
+            UnicodeEmoji.Match match = emoji.match(text, i);
+            if (match == null || !match.drawable()) {
+                return false;
+            }
+            i = match.end();
+        }
+        return true;
+    }
+
+    /**
+     * @param text  the text
      * @param emoji the emoji set to draw Unicode emoji from ({@link UnicodeEmoji#none()} to draw
      *              only the geometric shapes)
      * @return {@code true} if {@code text} contains at least one emoji this class draws: a
