@@ -253,7 +253,7 @@ public final class InlineRenderer {
             emitFootnoteRef(rich, ref, base);
         } else if (node instanceof LineBreakRun lineBreak) {
             if (lineBreak.hard()) {
-                rich.plain("\n");
+                emitHardBreak(rich, base, decor);
             } else {
                 // A soft break is a space of the text around it: its size, face and any link.
                 // RichText.space() would be an unstyled run at the engine's default paragraph
@@ -398,6 +398,30 @@ public final class InlineRenderer {
         } else {
             rich.style(text, style);
         }
+    }
+
+    /**
+     * Emits a hard line break as a {@code "\n"} run in the face and size of the text around it,
+     * so the run that holds a DOCX {@code w:br} names the block's font and size, not the engine's
+     * default ({@code RichText.plain} would be Helvetica at 14 pt in every theme). It is bold or
+     * italic exactly when the text beside it is (struck text and underlined links are neither,
+     * as {@link #emit} writes them), and never carries a link, a strikethrough, an underline or
+     * an inline-code chip: it draws nothing, so nothing of those may be drawn or recorded for it.
+     */
+    private static void emitHardBreak(RichText rich, InlineStyle base, Decor decor) {
+        DocumentTextDecoration decoration = decor.linkUrl() != null && base.underlineLinks()
+                ? DocumentTextDecoration.UNDERLINE
+                : textDecoration(decor);
+        if (decoration == DocumentTextDecoration.UNDERLINE || decoration == DocumentTextDecoration.STRIKETHROUGH) {
+            decoration = DocumentTextDecoration.DEFAULT;
+        }
+        DocumentTextStyle style = DocumentTextStyle.builder()
+                .fontName(base.family().resolve(false, false))
+                .size(base.size())
+                .color(base.color())
+                .decoration(decoration)
+                .build();
+        rich.style("\n", style);
     }
 
     /**
