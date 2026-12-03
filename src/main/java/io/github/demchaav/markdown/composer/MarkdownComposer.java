@@ -458,8 +458,9 @@ public final class MarkdownComposer {
          *
          * <p>The character check reads the built document and needs no layout; it logs nothing,
          * so it reports the same problems on every call whatever the logging set-up. It runs once,
-         * at the first call of this method, the first PDF or page-image output, or (in strict
-         * mode) the first DOCX output, and the result is kept. In the default mode the outputs
+         * at the first call of this method or the first PDF or page-image output, and the result
+         * is kept; in strict mode a DOCX output written before then checks its own document for
+         * removed characters and keeps nothing. In the default mode the outputs
          * are written as before; in {@linkplain Builder#strictMode(boolean) strict mode} they
          * throw a {@link MarkdownDiagnosticsException} instead.</p>
          *
@@ -474,7 +475,7 @@ public final class MarkdownComposer {
             List<MarkdownDiagnostic> characters = diagnostics;
             if (characters == null) {
                 try (DocumentSession session = newSession()) {
-                    populate(session, false);
+                    populate(session, Output.CHECK);
                     characters = diagnosticsOf(session);
                 }
             }
@@ -516,12 +517,20 @@ public final class MarkdownComposer {
         /**
          * Before DOCX output: in strict mode, refuses a document whose characters would be
          * removed. DOCX keeps the characters the PDF font lacks, so missing glyphs do not count.
+         *
+         * <p>The DOCX session keeps typed emoji as text, where the PDF-shaped one draws them, so
+         * its findings are not the document's diagnostics and are never kept: they are used when
+         * none are known yet, for the removed characters alone, which both sessions share: a
+         * drawn emoji is an assigned character, and one the running Java does not know stays
+         * text in both.</p>
          */
-        private void checkDocx(DocumentSession session) {
+        private void checkDocx(DocumentSession docxSession) {
             if (!strict) {
                 return;
             }
-            List<MarkdownDiagnostic> removed = diagnosticsOf(session).stream()
+            List<MarkdownDiagnostic> known = diagnostics;
+            List<MarkdownDiagnostic> found = known != null ? known : TextCoverage.check(docxSession.roots(), theme);
+            List<MarkdownDiagnostic> removed = found.stream()
                     .filter(d -> d instanceof RemovedCharacter)
                     .toList();
             if (!removed.isEmpty()) {
@@ -539,7 +548,7 @@ public final class MarkdownComposer {
          */
         public byte[] toPdfBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session, true);
+                populate(session, Output.PDF);
                 checkPdf(session);
                 return session.toPdfBytes();
             }
@@ -555,7 +564,7 @@ public final class MarkdownComposer {
          */
         public void writePdf(Path path) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session, true);
+                populate(session, Output.PDF);
                 checkPdf(session);
                 session.buildPdf(path);
             }
@@ -571,7 +580,7 @@ public final class MarkdownComposer {
          */
         public void writePdf(OutputStream output) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session, true);
+                populate(session, Output.PDF);
                 checkPdf(session);
                 session.writePdf(output);
             }
@@ -593,7 +602,7 @@ public final class MarkdownComposer {
         @Beta
         public byte[] toDocxBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session, false);
+                populate(session, Output.DOCX);
                 checkDocx(session);
                 return session.toDocxBytes();
             } catch (MissingBackendException e) {
@@ -619,7 +628,7 @@ public final class MarkdownComposer {
         public void writeDocx(Path path) throws DocumentRenderingException {
             Objects.requireNonNull(path, "path");
             try (DocumentSession session = newSession()) {
-                populate(session, false);
+                populate(session, Output.DOCX);
                 checkDocx(session);
                 session.buildDocx(path);
             } catch (MissingBackendException e) {
@@ -645,7 +654,7 @@ public final class MarkdownComposer {
         public void writeDocx(OutputStream output) throws DocumentRenderingException {
             Objects.requireNonNull(output, "output");
             try (DocumentSession session = newSession()) {
-                populate(session, false);
+                populate(session, Output.DOCX);
                 checkDocx(session);
                 session.writeDocx(output);
             } catch (MissingBackendException e) {
@@ -666,7 +675,7 @@ public final class MarkdownComposer {
          */
         public List<BufferedImage> toImages(int dpi) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session, true);
+                populate(session, Output.PDF);
                 checkPdf(session);
                 return session.toImages(dpi);
             }
@@ -686,7 +695,7 @@ public final class MarkdownComposer {
          */
         public BufferedImage toImage(int pageIndex, int dpi) throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
-                populate(session, true);
+                populate(session, Output.PDF);
                 checkPdf(session);
                 return session.toImage(pageIndex, dpi);
             }
@@ -718,15 +727,29 @@ public final class MarkdownComposer {
             return session;
         }
 
-        private void populate(DocumentSession session, boolean applyPdfViewerPreferences) {
+        /** What a session is built for; each output draws the document slightly differently. */
+        private enum Output {
+            /** PDF or page images: viewer preferences applied, typed emoji drawn. */
+            PDF,
+            /** The character check: drawn as for PDF, without viewer preferences. */
+            CHECK,
+            /** DOCX: typed emoji kept as text, no viewer preferences. */
+            DOCX
+        }
+
+        private void populate(DocumentSession session, Output output) {
             MarkdownStyles styles = new MarkdownStyles(theme.tokens());
             // The built-in renderers draw through the inline renderer's resolver: the bytes found
             // drawable at render time, nothing for an unavailable image, so they show its alt
             // text instead of handing the engine bytes it cannot draw. ctx.images() stays the
             // theme's own resolver, so a custom image renderer still gets every source's bytes.
             ImageResolver shown = images.shown(theme.imageResolver());
-            RenderContext ctx = new RenderContext(theme, styles,
-                    new InlineRenderer(theme.emojiResolver(), shown), theme.imageResolver());
+            // DOCX keeps typed emoji as text, which Word draws itself; the emoji set's glyph
+            // would become a picture there.
+            InlineRenderer inline = new InlineRenderer(theme.emojiResolver(), shown)
+                    .withTypedEmojiDrawn(output != Output.DOCX);
+            RenderContext ctx = new RenderContext(theme, styles, inline, theme.imageResolver());
+            boolean applyPdfViewerPreferences = output == Output.PDF;
             // Plan heading slugs (and the TOC entry list) up front so a [TOC] above its headings
             // links to the same anchors the headings declare.
             ctx.planHeadings(document);

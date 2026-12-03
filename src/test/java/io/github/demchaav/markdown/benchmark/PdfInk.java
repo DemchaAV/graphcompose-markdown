@@ -8,6 +8,8 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
+import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionGoTo;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
@@ -34,6 +36,12 @@ import java.util.List;
  * What the drawing commands of a PDF paint, in drawing order. Characters come from the glyph
  * codes, so a character replaced by {@code ?} is seen as {@code ?} even where the PDF carries
  * other text for extraction. Coordinates are points from the bottom left corner of the page.
+ * Invisible text (rendering mode 3 or 7, which paints nothing) is not a mark: it is only what
+ * extraction returns, such as the text a drawn emoji carries.
+ *
+ * <p>A shading painted with {@code sh} (a gradient) is read as a {@link Fill} over the bounds of
+ * the clip it paints, in the shading's first colour: it paints everything the clip lets through.
+ * Clipping is tracked only for that; every other mark is recorded at its full size.</p>
  */
 final class PdfInk {
 
@@ -259,8 +267,13 @@ final class PdfInk {
             this.page = page;
         }
 
+        /** Records a character that paints: invisible text is there for extraction only. */
         @Override
         protected void showGlyph(Matrix matrix, PDFont font, int code, Vector displacement) throws IOException {
+            RenderingMode mode = getGraphicsState().getTextState().getRenderingMode();
+            if (!mode.isFill() && !mode.isStroke()) {
+                return;
+            }
             String text = font.toUnicode(code);
             boolean noGlyph = text == null || font instanceof PDType0Font type0 && type0.codeToGID(code) == 0;
             marks.add(new Glyph(page, marks.size(), text == null ? Character.toString(0xFFFD) : text,
@@ -285,9 +298,15 @@ final class PdfInk {
             marks.add(new Image(page, marks.size(), bounds, image.getWidth(), image.getHeight()));
         }
 
+        /**
+         * Narrows the clip a later shading fill paints. Other marks do not read it: they are
+         * recorded at their full size.
+         */
         @Override
         public void clip(int windingRule) {
-            // Clipping is not evaluated: marks are recorded at their full size.
+            GeneralPath clip = new GeneralPath(path);
+            clip.setWindingRule(windingRule);
+            getGraphicsState().intersectClippingPath(clip);
         }
 
         @Override
@@ -343,9 +362,21 @@ final class PdfInk {
             strokePath();
         }
 
+        /** A shading paints its whole clip: a fill over the clip's bounds, in its first colour. */
         @Override
-        public void shadingFill(COSName shadingName) {
-            throw new UnsupportedOperationException("the benchmark is not expected to use shadings");
+        public void shadingFill(COSName shadingName) throws IOException {
+            marks.add(new Fill(page, marks.size(), getGraphicsState().getCurrentClippingPath().getBounds2D(),
+                    getGraphicsState().getNonStrokeAlphaConstant() >= 0.999,
+                    firstColour(getResources().getShading(shadingName))));
+        }
+
+        /** The shading's colour at the start of its domain, as RGB; black when it has none. */
+        private static int firstColour(PDShading shading) throws IOException {
+            if (shading == null || shading.getFunction() == null) {
+                return 0; // a mesh shading has no function to read a first colour from
+            }
+            float[] rgb = shading.getColorSpace().toRGB(shading.evalFunction(0f));
+            return Math.round(rgb[0] * 255) << 16 | Math.round(rgb[1] * 255) << 8 | Math.round(rgb[2] * 255);
         }
 
         private void fill() throws IOException {

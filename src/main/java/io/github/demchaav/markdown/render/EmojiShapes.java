@@ -3,10 +3,12 @@ package io.github.demchaav.markdown.render;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.node.DocumentLinkOptions;
 import com.demcha.compose.document.node.InlineImageAlignment;
+import com.demcha.compose.document.node.InlineSvgRun;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentStroke;
 import com.demcha.compose.document.style.DocumentTextStyle;
 import com.demcha.compose.document.style.ShapeOutline;
+import com.demcha.compose.document.svg.SvgIcon;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -20,8 +22,17 @@ import java.util.Map;
  * out as a missing-glyph {@code "?"}. These shapes map cleanly onto the engine's inline
  * vector primitives ({@code RichText.dot/triangle/diamond/star/shape} — the same family as
  * the list bullets), so they render crisply at any size and recolour nothing (an emoji's
- * colour is intrinsic). Non-geometric emoji ({@code 😀}, {@code 🚀}, …) are left untouched —
- * they still go through the {@code :shortcode:} image path or render as text.</p>
+ * colour is intrinsic).</p>
+ *
+ * <p>Every other Unicode emoji ({@code 🚀}, {@code ✅}, {@code ⚠️}, {@code 👩‍💻} …) that the
+ * optional {@code graph-compose-emoji} set holds is drawn as that set's vector colour glyph, the
+ * same one {@code :rocket:} draws, found by {@link UnicodeEmoji} and appended through the public
+ * {@link RichText#emoji(String, double)}. The glyph keeps the emoji as written as its text, so a
+ * reader who copies it from the PDF gets the emoji back. An emoji the set lacks, or every emoji
+ * when the set is not on the classpath, stays text: the PDF font draws {@code "?"} for it and the
+ * document's diagnostics report it as a missing glyph. A caller that wants these emoji kept as
+ * text (DOCX output, where Word draws them from the text) passes {@link UnicodeEmoji#none()};
+ * the geometric shapes are drawn either way.</p>
  *
  * <p>Applied to flowing inline text <em>and</em> inside fenced code blocks: these emoji have no
  * glyph in any PDF font, so drawing the shape is strictly more faithful than the missing-glyph
@@ -40,59 +51,103 @@ final class EmojiShapes {
     private EmojiShapes() {
     }
 
-    /** @return {@code true} if {@code text} contains at least one mappable geometric emoji. */
-    static boolean contains(String text) {
+    /**
+     * @param text  the text
+     * @param emoji the emoji set to draw Unicode emoji from ({@link UnicodeEmoji#none()} to draw
+     *              only the geometric shapes)
+     * @return {@code true} if {@code text} contains at least one emoji this class draws: a
+     * geometric shape, or an emoji {@code emoji} draws
+     */
+    static boolean contains(String text, UnicodeEmoji emoji) {
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
             if (GLYPHS.containsKey(cp)) {
                 return true;
             }
-            i += Character.charCount(cp);
+            UnicodeEmoji.Match match = emoji.match(text, i);
+            if (match != null && match.drawable()) {
+                return true;
+            }
+            i = match == null ? i + Character.charCount(cp) : match.end();
         }
         return false;
     }
 
     /**
      * Appends {@code text} to {@code rich}, replacing mappable geometric emoji with inline
-     * vector shapes sized to {@code emSize} points; runs of other characters keep
-     * {@code textStyle}.
+     * vector shapes and the Unicode emoji {@code emoji} draws with its glyphs, both sized to
+     * {@code emSize} points; runs of other characters keep {@code textStyle}.
      */
-    static void append(RichText rich, String text, DocumentTextStyle textStyle, double emSize) {
-        append(rich, text, textStyle, emSize, null);
+    static void append(RichText rich, String text, DocumentTextStyle textStyle, double emSize,
+                       UnicodeEmoji emoji) {
+        append(rich, text, textStyle, emSize, null, null, emoji);
     }
 
     /**
-     * As {@link #append(RichText, String, DocumentTextStyle, double)}, but the plain-text runs
-     * between shapes carry {@code link} — so a geometric emoji typed inside link text renders as
-     * a shape while the surrounding words stay a clickable link. The shapes themselves are not
-     * link targets (the engine's inline shapes take no annotation), but they no longer come out
-     * as a missing glyph.
+     * As {@link #append(RichText, String, DocumentTextStyle, double, UnicodeEmoji)}, but the plain-text runs
+     * between emoji carry the link — {@code link} for an absolute URI, {@code anchor} for a jump
+     * within the document — so an emoji typed inside link text is drawn while the surrounding
+     * words stay a working link. A set glyph carries an absolute-URI link too; a geometric shape
+     * carries none (the engine's inline shapes here take no annotation), and neither carries an
+     * in-document jump (an inline SVG run takes no anchor through the public builder).
+     *
+     * @param link   the absolute-URI link of the text, or {@code null}
+     * @param anchor the anchor the text jumps to, or {@code null}; used when {@code link} is null
+     * @param emoji  the emoji set to draw Unicode emoji from
      */
     static void append(RichText rich, String text, DocumentTextStyle textStyle, double emSize,
-                       DocumentLinkOptions link) {
+                       DocumentLinkOptions link, String anchor, UnicodeEmoji emoji) {
         StringBuilder buf = new StringBuilder();
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
-            int cc = Character.charCount(cp);
             Glyph glyph = GLYPHS.get(cp);
             if (glyph != null) {
-                flush(rich, buf, textStyle, link);
+                flush(rich, buf, textStyle, link, anchor);
                 emit(rich, glyph, emSize);
-            } else {
-                buf.appendCodePoint(cp);
+                i += Character.charCount(cp);
+                continue;
             }
-            i += cc;
+            UnicodeEmoji.Match match = emoji.match(text, i);
+            if (match == null) {
+                buf.appendCodePoint(cp);
+                i += Character.charCount(cp);
+                continue;
+            }
+            SvgIcon icon = match.drawable() ? icon(match, emSize) : null;
+            if (icon != null) {
+                flush(rich, buf, textStyle, link, anchor);
+                rich.svgIcon(icon, emSize, InlineImageAlignment.CENTER, 0.0, link);
+            } else {
+                buf.append(match.text()); // the set does not draw it: it stays text, reported
+            }
+            i = match.end();
         }
-        flush(rich, buf, textStyle, link);
+        flush(rich, buf, textStyle, link, anchor);
     }
 
-    /** Emits the buffered plain text (as a link run if {@code link} is set) and clears the buffer. */
-    private static void flush(RichText rich, StringBuilder buf, DocumentTextStyle style, DocumentLinkOptions link) {
+    /**
+     * The set's glyph for a match, through the public {@code RichText.emoji}, carrying the emoji
+     * as written as its text; {@code null} when the engine cannot draw it (its builder then
+     * falls back to the shortcode as plain text, which is not appended).
+     */
+    private static SvgIcon icon(UnicodeEmoji.Match match, double emSize) {
+        RichText probe = RichText.empty().emoji(match.shortcode(), emSize);
+        if (probe.runs().size() == 1 && probe.runs().get(0) instanceof InlineSvgRun svg) {
+            return svg.icon().withText(match.text());
+        }
+        return null;
+    }
+
+    /** Emits the buffered plain text (as a link run if it has a link) and clears the buffer. */
+    private static void flush(RichText rich, StringBuilder buf, DocumentTextStyle style,
+                              DocumentLinkOptions link, String anchor) {
         if (buf.length() == 0) {
             return;
         }
         if (link != null) {
             rich.with(buf.toString(), style, link);
+        } else if (anchor != null) {
+            rich.linkTo(buf.toString(), style, anchor);
         } else {
             rich.style(buf.toString(), style);
         }
