@@ -161,11 +161,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   data row. A long table in a quote, which DOCX writes as one table per piece where the PDF page
   breaks, now starts every piece with the header row. When the header row and the first data row
   together are taller than a page, the header row ends its page alone and the rows continue on
-  the next page without a header copy above them, which would not fit. Still: a single row taller than a page, the header row included, fails the PDF render
-  with `AtomicNodeTooLargeException`, and the DOCX of such a document is written without layout,
-  with no keep-with-next or keep-together anywhere in it, so in Word headings elsewhere in the
-  document can end up alone at a page bottom and short rows, code blocks, quotes and alerts can
-  split.
+  the next page without a header copy above them, which would not fit. Still: a single row taller
+  than a page, the header row included, fails the PDF render with `AtomicNodeTooLargeException`,
+  and the DOCX of such a document is written without layout, with no keep-with-next or
+  keep-together anywhere in it, so in Word headings elsewhere in the document can end up alone at
+  a page bottom and short rows, code blocks, quotes and alerts can split.
 - **DOCX headings are Word's Heading 1–6 at their Markdown level.** Every heading was one level
   too deep (`#` became Heading 2, `######` Heading 7), so Word's Navigation Pane, outline view and
   table of contents nested the whole document one level down. The PDF outline is unchanged.
@@ -220,7 +220,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Tests
 - `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX marks blocks
   to stay together: a heading before a code block, quote, alert or table is marked to keep with it
-  (`w:keepNext`) unless `PageTokens.keepHeadingWithNext` is off, and body paragraphs never are;
+  (`w:keepNext`) unless `PageTokens.keepHeadingWithNext` is off, and a body paragraph before a
+  code block or a heading is not;
   every row of a table whose rows fit a page, and a short code block, quote or alert, is marked to
   stay on one page (`w:cantSplit`), while a code block or quote taller than a page is not marked,
   so Word may continue it on the next. A row taller than a page is not covered (see the
