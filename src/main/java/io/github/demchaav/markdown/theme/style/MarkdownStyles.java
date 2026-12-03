@@ -240,7 +240,9 @@ public final class MarkdownStyles {
     /**
      * List style.
      *
-     * @param indent       indent per nesting level in points
+     * @param indent       how far a top-level list's markers sit in from the left edge, in
+     *                     points; a nested list's markers sit at its parent item's text
+     *                     column. The table of contents indents each level by this much.
      * @param itemSpacing  gap between items in points
      * @param markerColor  colour of the list marker (bullet / number / checkbox)
      */

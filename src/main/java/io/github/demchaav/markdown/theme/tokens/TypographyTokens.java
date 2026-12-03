@@ -8,7 +8,8 @@ import java.util.Objects;
  *
  * @param bodyFamily    family for body text
  * @param headingFamily family for headings
- * @param codeFamily    family for code (should be {@link FontFamily#MONO})
+ * @param codeFamily    family for code (should be monospace: {@link FontFamily#MONO} or
+ *                      {@link FontFamily#MONO_JETBRAINS})
  * @param bodySize      body font size in points
  * @param codeSize      code font size in points
  * @param lineSpacing   body line-spacing multiplier (1.0 = single)
@@ -23,11 +24,20 @@ public record TypographyTokens(
         double lineSpacing,
         List<Double> headingSizes) {
 
-    /** Validates the families and that exactly six heading sizes are supplied. */
+    /**
+     * Validates the families and that exactly six heading sizes are supplied.
+     *
+     * @throws IllegalStateException when a family is a bundled font (such as
+     *         {@link FontFamily#FIRA_SANS}) and {@code io.github.demchaav:graph-compose-fonts}
+     *         is not on the runtime classpath
+     */
     public TypographyTokens {
         Objects.requireNonNull(bodyFamily, "bodyFamily");
         Objects.requireNonNull(headingFamily, "headingFamily");
         Objects.requireNonNull(codeFamily, "codeFamily");
+        BundledFontCheck.requireAvailable(bodyFamily);
+        BundledFontCheck.requireAvailable(headingFamily);
+        BundledFontCheck.requireAvailable(codeFamily);
         headingSizes = List.copyOf(Objects.requireNonNull(headingSizes, "headingSizes"));
         if (headingSizes.size() != 6) {
             throw new IllegalArgumentException("headingSizes must have 6 entries (h1..h6), was " + headingSizes.size());

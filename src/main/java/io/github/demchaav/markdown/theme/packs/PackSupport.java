@@ -38,7 +38,7 @@ final class PackSupport {
      * remaining paddings use balanced defaults.
      *
      * @param blockSpacing vertical gap between blocks
-     * @param listIndent   indent per list nesting level
+     * @param listIndent   indent of a top-level list and of each table-of-contents level
      * @return the spacing tokens
      */
     static SpacingTokens spacing(double blockSpacing, double listIndent) {
