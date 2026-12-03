@@ -23,7 +23,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
     in code to keep it plain).
   - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character the PDF font has no
     glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters. A typed
-    emoji the optional emoji set draws is not one; an assigned emoji the set lacks is (see Fixed).
+    emoji the optional emoji set draws is not one; one it does not draw (an emoji the set lacks,
+    a text-default character such as `⚠` without U+FE0F, or any typed emoji when the artifact is
+    absent) still is when the PDF font lacks it (see Fixed).
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
     lone-surrogate code point, or a control character other than a line break (a tab outside a
     code block, say), which PDF and DOCX both drop. Invisible format characters (soft hyphen,
