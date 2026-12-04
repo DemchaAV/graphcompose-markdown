@@ -84,8 +84,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   in `io.github.demchaav.markdown.theme.packs`: the default theme with Fira Sans for text and
   headings and JetBrains Mono for code, and the default theme's colours, sizes and spacing. It
   draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←`, which the default theme's PDF fonts
-  (Helvetica and Courier) draw as `?` and report as `MissingGlyph`, and the DOCX embeds both
-  families. The new `FontFamily.FIRA_SANS` and `FontFamily.LATO` let any `TypographyTokens` name
+  (Helvetica and Courier) draw as `?` and report as `MissingGlyph` (code draws JetBrains Mono's
+  narrower set: see Documentation), and the DOCX embeds the faces it uses. The new `FontFamily.FIRA_SANS` and `FontFamily.LATO` let any `TypographyTokens` name
   these bundled families for body text and headings. The theme and these families, like
   `FontFamily.MONO_JETBRAINS`, need the optional `io.github.demchaav:graph-compose-fonts` artifact
   on the runtime classpath (see Changed for what happens without it). These fonts have a taller
@@ -164,6 +164,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   failed later with the engine's error and the DOCX was written without a word, naming a font it
   could not embed. A theme that registers its own font under the JetBrains Mono name, without the
   artifact, now gets the exception too.
+- **Lines without text of their own are sized by the block's font family.** An empty table cell,
+  a GitHub alert's title line, an empty line between two hard breaks and a line holding only an
+  inline image are sized by the block's own font family at 14 pt, where they were sized by
+  Helvetica in every theme (see Fixed). With `AcademicTheme`, and in `BusinessReportTheme`'s
+  headings, that family is Times, so such lines can change height. The default theme's output is
+  unchanged.
 
 ### Fixed
 - **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
@@ -259,15 +265,37 @@ and the project follows [Semantic Versioning](https://semver.org/).
   the code font beside inline code, nor a link's colour), bold or italic as the text around it is,
   and never a link, strikethrough or code background. In DOCX the run holding the break was 14 pt
   in most blocks and, with `EmbeddedFontsTheme`, named Helvetica, which that theme does not embed.
-  The PDF draws nothing for the break, so only the DOCX changes. Still: with `EmbeddedFontsTheme`
-  the DOCX paragraph mark of a paragraph that ends in inline code names Helvetica 14 pt, and the
-  space after a GitHub alert's icon is an unstyled run in the engine's default font.
+  The PDF draws nothing for the break, so only the DOCX changes.
+- **Themes that do not use Helvetica no longer name it where the library set no font.** In every
+  theme, Helvetica was named by the DOCX paragraph mark of a paragraph, heading, quote, table cell
+  or footnote that ends in inline code; by the space after a GitHub alert's icon, in PDF and DOCX;
+  by a font resource in the PDF of every table; and by the single space an empty or blank
+  document is written as, in DOCX. These places now use the block's font family (Times in
+  `AcademicTheme` and in `BusinessReportTheme`'s headings), so a reader no longer substitutes a
+  font the document does not embed: with `EmbeddedFontsTheme`, the rendering benchmark's PDF and
+  DOCX name only Fira Sans and JetBrains Mono. The default theme's PDF and DOCX are unchanged.
+- **CLI: `--strict` and a failed render leave no new directory behind.** The output's missing
+  directories were created before the document was rendered, so a strict-mode refusal or a
+  failed render left them on disk. They are now created only after the document renders and
+  removed again if the file is not written; a directory that existed before is never touched.
+  The `--strict` help now names unavailable images among the refusals.
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.5.4.** A newline inside a rich-text run now breaks the
   line in PDF, which gives the hard line breaks under Changed, and a table with a repeated header
   whose header row and first data row cannot share a page is split between them (see the
   header-row bullet under Fixed). No public API change in this library.
+
+### Documentation
+- README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
+  (`manual.pdf`, `manual-dark.pdf`) describe this release: diagnostics and strict mode, the
+  embedded-fonts theme, and the new line-break, image, anchor, list-indent and table-header
+  rules; CONTRIBUTING explains how the benchmark's known-failure listings work and how visual
+  baselines are approved.
+- `FontFamily.MONO_JETBRAINS` and the theming guide state what JetBrains Mono draws: the
+  Cyrillic of Russian, Ukrainian and Belarusian (not `Ѐ Ѝ ѐ ѝ` or most other Cyrillic letters),
+  modern Greek, and symbols such as `₴ ≤ ≥ ≠ → ←`. `docs/font-research.md` notes what has shipped
+  since that study.
 
 ### Tests
 - `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX marks blocks
