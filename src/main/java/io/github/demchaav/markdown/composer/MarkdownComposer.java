@@ -19,6 +19,7 @@ import io.github.demchaav.markdown.diagnostics.UnavailableImage;
 import io.github.demchaav.markdown.diagnostics.UnsupportedContent;
 import io.github.demchaav.markdown.extension.CustomBlockParser;
 import io.github.demchaav.markdown.extension.DefaultImageResolver;
+import io.github.demchaav.markdown.extension.EmojiResolver;
 import io.github.demchaav.markdown.extension.ImageResolver;
 import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 import io.github.demchaav.markdown.model.AlertNode;
@@ -35,6 +36,7 @@ import io.github.demchaav.markdown.model.ParagraphNode;
 import io.github.demchaav.markdown.model.QuoteNode;
 import io.github.demchaav.markdown.model.TableCellNode;
 import io.github.demchaav.markdown.model.TableNode;
+import io.github.demchaav.markdown.model.inline.EmojiRun;
 import io.github.demchaav.markdown.model.inline.EmphasisRun;
 import io.github.demchaav.markdown.model.inline.ImageRun;
 import io.github.demchaav.markdown.model.inline.InlineNode;
@@ -54,6 +56,7 @@ import com.vladsch.flexmark.ast.Image;
 import com.vladsch.flexmark.ast.ImageRef;
 import com.vladsch.flexmark.ast.LinkRef;
 import com.vladsch.flexmark.ast.Reference;
+import com.vladsch.flexmark.ext.emoji.Emoji;
 import com.vladsch.flexmark.ext.footnotes.FootnoteBlock;
 import com.vladsch.flexmark.util.ast.Node;
 
@@ -71,6 +74,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -127,7 +131,8 @@ public final class MarkdownComposer {
                                 MarkdownTheme renderTheme) {
         Supplier<com.vladsch.flexmark.util.ast.Document> once = source == null ? null : new Once<>(source);
         List<UnsupportedContent> unsupported = UnsupportedScanner.scan(document, once, mapper);
-        ImageCheck images = ImageCheck.of(document, once, mapper, renderTheme.imageResolver());
+        ImageCheck images = ImageCheck.of(document, once, mapper, renderTheme.imageResolver(),
+                renderTheme.emojiResolver());
         if (strict && !(unsupported.isEmpty() && images.unavailable().isEmpty())) {
             List<MarkdownDiagnostic> refused = new ArrayList<>(unsupported);
             refused.addAll(images.unavailable());
@@ -198,8 +203,10 @@ public final class MarkdownComposer {
      *
      * <p>Every image is resolved once here, through the theme's image resolver, to find the
      * images the outputs cannot show (see {@link UnavailableImage}); every picture but a JPEG is
-     * decoded once, at a small size, to check it. An exception the resolver throws is thrown from
-     * here. The outputs draw the bytes found here; the {@code Rendered} keeps them.</p>
+     * decoded once, at a small size, to check it. Every {@code :shortcode:} emoji is resolved and
+     * checked the same way, once per shortcode, through the theme's emoji resolver. An exception
+     * either resolver throws is thrown from here. The outputs draw the bytes found here; the
+     * {@code Rendered} keeps them.</p>
      *
      * @param markdown the Markdown source ({@code null} is treated as empty)
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
@@ -448,8 +455,10 @@ public final class MarkdownComposer {
          *       document is rendered; in strict mode {@code render} refuses it instead.</li>
          *   <li>{@link UnavailableImage}: an image the theme's resolver gives no bytes for, or
          *       whose bytes are not a picture the outputs can draw; every output shows its alt
-         *       text instead. Found when the document is rendered, by resolving each image once;
-         *       in strict mode {@code render} refuses it instead.</li>
+         *       text instead. Also an emoji the theme's emoji resolver gives empty or undrawable
+         *       bytes for, shown as an emoji the resolver lacks. Found when the document is
+         *       rendered, by resolving each image and shortcode once; in strict mode
+         *       {@code render} refuses it instead.</li>
          *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, so PDF and
          *       page-image output draw {@code '?'}. DOCX output keeps the character.</li>
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
@@ -745,9 +754,12 @@ public final class MarkdownComposer {
             // text instead of handing the engine bytes it cannot draw. ctx.images() stays the
             // theme's own resolver, so a custom image renderer still gets every source's bytes.
             ImageResolver shown = images.shown(theme.imageResolver());
+            // Likewise for :shortcode: emoji: an emoji whose bytes cannot be drawn gets nothing,
+            // so it falls back as an emoji the resolver lacks does.
+            EmojiResolver shownEmoji = images.shownEmoji(theme.emojiResolver());
             // DOCX keeps typed emoji as text, which Word draws itself; the emoji set's glyph
             // would become a picture there.
-            InlineRenderer inline = new InlineRenderer(theme.emojiResolver(), shown)
+            InlineRenderer inline = new InlineRenderer(shownEmoji, shown)
                     .withTypedEmojiDrawn(output != Output.DOCX);
             RenderContext ctx = new RenderContext(theme, styles, inline, theme.imageResolver());
             boolean applyPdfViewerPreferences = output == Output.PDF;
@@ -789,13 +801,20 @@ public final class MarkdownComposer {
      * PNG would otherwise stop the output. Each distinct source is resolved once here, and the
      * bytes found drawable are kept for the outputs, so they draw exactly the bytes checked.</p>
      *
+     * <p>A {@code :shortcode:} emoji is an image too when the theme's emoji resolver gives bytes
+     * for it, and is checked the same way, once per shortcode. When the bytes cannot be drawn
+     * (or are empty) the outputs get none, so the emoji falls back as one the resolver lacks does,
+     * and it is reported, named by its shortcode with the {@code :shortcode:} text as its alt
+     * text. An emoji the resolver gives nothing for is not reported: it is not an image.</p>
+     *
      * <p>The model gives each image and the order it is rendered in, but no position. When the
      * Flexmark tree of the source is at hand, each model image is matched, in that order, to the
-     * next image of the tree with the same address, which gives its line.</p>
+     * next image of the tree with the same address, which gives its line; each emoji likewise to
+     * the next emoji of the tree with the same shortcode.</p>
      */
     private static final class ImageCheck {
 
-        private static final ImageCheck NONE = new ImageCheck(List.of(), Map.of());
+        private static final ImageCheck NONE = new ImageCheck(List.of(), Map.of(), Map.of());
 
         /** The image reader format names the PDF backend draws. */
         private static final Set<String> DRAWN_FORMATS = Set.of("jpeg", "png", "gif", "bmp", "tif");
@@ -803,58 +822,87 @@ public final class MarkdownComposer {
         private final List<UnavailableImage> unavailable;
         /** Each source of the document: its drawable bytes, or {@code null} when it is unavailable. */
         private final Map<String, byte[]> checked;
+        /** Each shortcode of the document: its drawable bytes, or {@code null} when none are shown. */
+        private final Map<String, byte[]> emoji;
 
-        private ImageCheck(List<UnavailableImage> unavailable, Map<String, byte[]> checked) {
+        private ImageCheck(List<UnavailableImage> unavailable, Map<String, byte[]> checked,
+                           Map<String, byte[]> emoji) {
             this.unavailable = unavailable;
             this.checked = checked;
+            this.emoji = emoji;
         }
 
-        /** An image of the model: its source and alt text, in render order. */
-        private record Place(String source, String alt) {
+        /**
+         * An image or emoji of the model, in render order: an image's source and alt text, or an
+         * emoji's shortcode and {@code :shortcode:} text.
+         */
+        private record Place(String source, String alt, boolean emoji) {
         }
 
-        /** An image of the Flexmark tree: its address and 1-based line. */
-        private record SourceImage(String address, int line) {
+        /** An image (its address) or emoji (its shortcode) of the Flexmark tree, and its 1-based line. */
+        private record SourceImage(String address, int line, boolean emoji) {
         }
 
         static ImageCheck of(MarkdownDocument document, Supplier<com.vladsch.flexmark.util.ast.Document> source,
-                             FlexmarkAstMapper mapper, ImageResolver resolver) {
+                             FlexmarkAstMapper mapper, ImageResolver resolver, EmojiResolver emojiResolver) {
             List<Place> places = new ArrayList<>();
             blocks(document.blocks(), places);
             if (places.isEmpty()) {
                 return NONE;
             }
             Map<String, byte[]> checked = new HashMap<>();
+            Map<String, byte[]> emoji = new HashMap<>();
+            // A null in emoji is either a shortcode the resolver lacks (not reported) or one whose
+            // bytes cannot be drawn (reported); only this set tells the two apart.
+            Set<String> brokenEmoji = new HashSet<>();
             for (Place place : places) {
-                if (!checked.containsKey(place.source())) {
+                if (place.emoji()) {
+                    if (!emoji.containsKey(place.source())) {
+                        byte[] bytes = emojiResolver.resolve(place.source()).orElse(null);
+                        boolean shown = drawable(bytes);
+                        emoji.put(place.source(), shown ? bytes.clone() : null);
+                        if (bytes != null && !shown) {
+                            brokenEmoji.add(place.source());
+                        }
+                    }
+                } else if (!checked.containsKey(place.source())) {
                     byte[] bytes = resolver.resolve(place.source()).orElse(null);
                     // A copy, so a resolver that reuses its array cannot change what was checked.
                     checked.put(place.source(), drawable(bytes) ? bytes.clone() : null);
                 }
             }
-            if (!checked.containsValue(null)) {
-                return new ImageCheck(List.of(), checked);
+            if (!checked.containsValue(null) && brokenEmoji.isEmpty()) {
+                return new ImageCheck(List.of(), checked, emoji);
             }
             List<SourceImage> sourceImages = source == null ? List.of() : sourceImages(source.get(), mapper);
             List<UnavailableImage> found = new ArrayList<>();
-            int cursor = 0;
+            int imageCursor = 0;
+            int emojiCursor = 0;
             for (Place place : places) {
                 OptionalInt line = OptionalInt.empty();
-                for (int i = cursor; i < sourceImages.size(); i++) {
-                    if (sourceImages.get(i).address().equals(place.source())) {
-                        line = OptionalInt.of(sourceImages.get(i).line());
-                        cursor = i + 1;
+                for (int i = place.emoji() ? emojiCursor : imageCursor; i < sourceImages.size(); i++) {
+                    SourceImage candidate = sourceImages.get(i);
+                    if (candidate.emoji() == place.emoji() && candidate.address().equals(place.source())) {
+                        line = OptionalInt.of(candidate.line());
+                        if (place.emoji()) {
+                            emojiCursor = i + 1;
+                        } else {
+                            imageCursor = i + 1;
+                        }
                         break;
                     }
                 }
-                if (checked.get(place.source()) == null) {
+                boolean unshown = place.emoji()
+                        ? brokenEmoji.contains(place.source())
+                        : checked.get(place.source()) == null;
+                if (unshown) {
                     found.add(new UnavailableImage(place.source(), place.alt(), line));
                 }
             }
-            return new ImageCheck(List.copyOf(found), checked);
+            return new ImageCheck(List.copyOf(found), checked, emoji);
         }
 
-        /** @return the images the outputs cannot show, in document order */
+        /** @return the images and emoji images the outputs cannot show, in document order */
         List<UnavailableImage> unavailable() {
             return unavailable;
         }
@@ -868,6 +916,18 @@ public final class MarkdownComposer {
                 return resolver;
             }
             return s -> checked.containsKey(s) ? Optional.ofNullable(checked.get(s)) : resolver.resolve(s);
+        }
+
+        /**
+         * The emoji resolver the inline renderer uses: the checked bytes of a shortcode of the
+         * document, nothing for one whose bytes cannot be drawn or that the resolver lacks, and
+         * {@code resolver}'s bytes for any other shortcode.
+         */
+        EmojiResolver shownEmoji(EmojiResolver resolver) {
+            if (emoji.isEmpty()) {
+                return resolver;
+            }
+            return s -> emoji.containsKey(s) ? Optional.ofNullable(emoji.get(s)) : resolver.resolve(s);
         }
 
         /** Whether the backends can draw these bytes; see the class comment. */
@@ -909,7 +969,7 @@ public final class MarkdownComposer {
         private static void blocks(List<MarkdownNode> blocks, List<Place> places) {
             for (MarkdownNode block : blocks) {
                 if (block instanceof ImageNode image) {
-                    places.add(new Place(image.source(), image.alt()));
+                    places.add(new Place(image.source(), image.alt(), false));
                 } else if (block instanceof HeadingNode heading) {
                     inlines(heading.content(), places);
                 } else if (block instanceof ParagraphNode paragraph) {
@@ -944,7 +1004,9 @@ public final class MarkdownComposer {
         private static void inlines(List<InlineNode> nodes, List<Place> places) {
             for (InlineNode node : nodes) {
                 if (node instanceof ImageRun image) {
-                    places.add(new Place(image.source(), image.alt()));
+                    places.add(new Place(image.source(), image.alt(), false));
+                } else if (node instanceof EmojiRun emoji) {
+                    places.add(new Place(emoji.shortcode(), ":" + emoji.shortcode() + ":", true));
                 } else if (node instanceof StrongRun strong) {
                     inlines(strong.children(), places);
                 } else if (node instanceof EmphasisRun emphasis) {
@@ -986,13 +1048,17 @@ public final class MarkdownComposer {
         private static void collect(Node node, com.vladsch.flexmark.util.ast.Document source,
                                     List<SourceImage> found) {
             if (node instanceof Image image) {
-                found.add(new SourceImage(image.getUrl().toString(), line(source, node)));
+                found.add(new SourceImage(image.getUrl().toString(), line(source, node), false));
+                return;
+            }
+            if (node instanceof Emoji emoji) {
+                found.add(new SourceImage(emoji.getText().toString(), line(source, node), true));
                 return;
             }
             if (node instanceof ImageRef ref) {
                 Reference definition = ref.getReferenceNode(ref.getDocument());
                 if (definition != null) {
-                    found.add(new SourceImage(definition.getUrl().toString(), line(source, node)));
+                    found.add(new SourceImage(definition.getUrl().toString(), line(source, node), false));
                 }
                 return;
             }

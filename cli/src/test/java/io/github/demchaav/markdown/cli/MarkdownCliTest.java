@@ -17,7 +17,9 @@ import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 /**
  * Drives the CLI in-process through {@link MarkdownCli#newCommandLine()} — the same wiring
@@ -574,24 +576,91 @@ class MarkdownCliTest {
         assertValidDocxZip(Files.readAllBytes(tmp.resolve("new-docx/a/b/out.docx")));
     }
 
-    /** An emoji file that is not an image makes the engine fail while the output is written. */
+    /**
+     * A file name too long for the file system makes the write fail after the output's missing
+     * directories were made; they are removed again.
+     */
     @Test
-    void failedRenderLeavesNoDirectoryBehind() throws IOException {
-        Path emoji = Files.createDirectories(tmp.resolve("emoji"));
-        Files.writeString(emoji.resolve("smile.png"), "not an image");
-        Path input = writeMarkdown("emoji.md", "Hi :smile:\n");
+    void failedWriteLeavesNoDirectoryBehind() throws IOException {
+        Path input = writeMarkdown("long.md", "# Long\n");
         for (String extension : List.of("pdf", "docx")) {
             Path top = tmp.resolve("failed-" + extension);
-            Path out = top.resolve("a").resolve("out." + extension);
+            // NTFS, ext4 and APFS all refuse a file name longer than 255 characters.
+            Path out = top.resolve("a").resolve("x".repeat(300) + "." + extension);
 
-            CliResult result = run(input.toString(), "-e", emoji.toString(), "-o", out.toString());
+            CliResult result = run(input.toString(), "-o", out.toString());
 
             assertThat(result.exitCode()).isEqualTo(1);
             assertThat(result.outBytes()).isEmpty();
-            assertThat(result.err().lines().toList())
-                    .containsExactly("error: failed to render: No ImageReader found for raster image");
+            assertThat(result.err().lines().toList()).singleElement(as(STRING))
+                    .startsWith("error: failed to render: ");
             assertThat(top).doesNotExist();
         }
+    }
+
+    /** An emoji directory holding a damaged and an empty file for two of the shortcodes used. */
+    private Path badEmojiDirectory() throws IOException {
+        Path emoji = Files.createDirectories(tmp.resolve("emoji"));
+        Files.writeString(emoji.resolve("smile.png"), "not an image");
+        Files.write(emoji.resolve("wave.png"), new byte[0]);
+        return emoji;
+    }
+
+    /** The text of a DOCX file's body, read from its {@code <w:t>} runs. */
+    private static String docxText(byte[] docx) throws IOException {
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(docx))) {
+            for (ZipEntry entry; (entry = zis.getNextEntry()) != null; ) {
+                if (entry.getName().equals("word/document.xml")) {
+                    String xml = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
+                    return xml.replaceAll("<w:p[ >]", "\n$0").replaceAll("<[^>]+>", "");
+                }
+            }
+        }
+        throw new AssertionError("no word/document.xml");
+    }
+
+    @Test
+    void anEmojiFileThatIsNotAPictureIsWarnedAndShownAsItsShortcode() throws IOException {
+        Path emoji = badEmojiDirectory();
+        Path input = writeMarkdown("emoji.md", "# Hi :smile:\n\nWave :wave: and :tada: here.\n");
+        for (String extension : List.of("pdf", "docx")) {
+            Path out = tmp.resolve("emoji." + extension);
+
+            CliResult result = run(input.toString(), "-e", emoji.toString(), "-o", out.toString());
+
+            assertThat(result.exitCode()).as(extension).isZero();
+            assertThat(result.outBytes()).as(extension).isEmpty();
+            assertThat(result.err().lines().skip(1).toList()).as(extension).containsExactly(
+                    "warning: line 1: image not shown: smile (alt text kept)",
+                    "warning: line 3: image not shown: wave (alt text kept)");
+            assertThat(out).isRegularFile();
+        }
+        assertValidPdf(Files.readAllBytes(tmp.resolve("emoji.pdf")));
+        assertThat(docxText(Files.readAllBytes(tmp.resolve("emoji.docx"))))
+                .contains("Hi :smile:", "Wave :wave: and :tada: here.");
+    }
+
+    @Test
+    void strictModeRefusesAnEmojiFileThatIsNotAPictureAndLeavesNothingBehind() throws IOException {
+        Path emoji = badEmojiDirectory();
+        Path input = writeMarkdown("emoji-strict.md", "Hi :smile: and :wave:\n");
+        for (String extension : List.of("pdf", "docx")) {
+            Path top = tmp.resolve("strict-" + extension);
+            Path out = top.resolve("deep").resolve("out." + extension);
+
+            CliResult result = run(input.toString(), "--strict", "-e", emoji.toString(), "-o", out.toString());
+
+            assertThat(result.exitCode()).as(extension).isEqualTo(1);
+            assertThat(result.outBytes()).as(extension).isEmpty();
+            assertThat(result.err().lines().toList()).as(extension).containsExactly(
+                    "error: strict mode: 2 problems",
+                    "  line 1: image not shown: smile (alt text kept)",
+                    "  line 1: image not shown: wave (alt text kept)");
+            assertThat(top).as(extension).doesNotExist();
+        }
+        CliResult piped = run(input.toString(), "--strict", "-e", emoji.toString(), "-o", "-");
+        assertThat(piped.exitCode()).isEqualTo(1);
+        assertThat(piped.outBytes()).isEmpty();
     }
 
     @Test
