@@ -1,5 +1,16 @@
 # Font research: covering the rendering benchmark
 
+> **Note, 2026-12.** Part of this study has since shipped, so its opening paragraph below
+> ("Nothing here is decided", "no code change") is out of date. The library adds
+> `FontFamily.FIRA_SANS` and `FontFamily.LATO` next to `MONO_JETBRAINS`, and ships
+> `EmbeddedFontsTheme.light()` and `.dark()`: the default theme in Fira Sans and JetBrains Mono.
+> The fonts still come from the optional `graph-compose-fonts` 1.1.0, with no font file or
+> dependency added. A theme that names a bundled family fails when it is built, with an
+> `IllegalStateException` that names `io.github.demchaav:graph-compose-fonts`, if that artifact
+> is not on the runtime classpath. The CLI still pins 1.0.0 and does not offer
+> `EmbeddedFontsTheme`. Arabic and Japanese remain undecided. The research below is kept as it
+> was written; for the current use, see [theming.md](theming.md#rich-fonts-optional).
+
 This page compares fonts for the characters the default themes cannot draw today, measured
 against GraphCompose 2.5.3 as released on Maven Central. It recommends options and prices
 each one. **Nothing here is decided, and nothing was added to the project**: no font file, no

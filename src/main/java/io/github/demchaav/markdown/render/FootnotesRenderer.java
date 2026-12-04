@@ -46,6 +46,9 @@ public final class FootnotesRenderer implements NodeRenderer<FootnotesNode> {
                 .size(bodySize * 1.05).color(ctx.tokens().colors().heading())
                 .decoration(DocumentTextDecoration.BOLD).build();
         double gap = ctx.styles().blockSpacing();
+        // the own style of a note's first paragraph (see BuiltinRenderers.ownStyle): the DOCX mark
+        // after a note ending in inline code takes it; its later blocks render as body blocks
+        DocumentTextStyle own = BuiltinRenderers.ownStyle(base.family());
 
         host.addSection(notes -> {
             notes.spacing(ctx.tokens().spacing().listItemSpacing());
@@ -65,7 +68,8 @@ public final class FootnotesRenderer implements NodeRenderer<FootnotesNode> {
                         rich.linkTo("[" + number + "]", markerStyle, backAnchor);
                         rich.style("  ", markerStyle);
                         ctx.inline().appendInto(rich, first.content(), noteInline);
-                        item.addParagraph(p -> p.rich(rich).lineSpacing(lineSpacing).anchor(noteAnchor));
+                        item.addParagraph(p -> p.rich(rich).textStyle(own).lineSpacing(lineSpacing)
+                                .anchor(noteAnchor));
                         start = 1;
                     } else {
                         RichText rich = RichText.empty();

@@ -10,6 +10,7 @@ import com.demcha.compose.document.output.DocumentHeaderFooterZone;
 import com.demcha.compose.document.output.DocumentPageNumbering;
 import com.demcha.compose.document.output.DocumentViewerPreferences;
 import com.demcha.compose.document.style.DocumentColor;
+import com.demcha.compose.document.style.DocumentTextStyle;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
 import io.github.demchaav.markdown.diagnostics.MissingGlyph;
@@ -762,7 +763,13 @@ public final class MarkdownComposer {
             session.pageFlow(flow -> flow.addSection("Body", body -> {
                 body.spacing(styles.blockSpacing());
                 if (document.blocks().isEmpty()) {
-                    body.addParagraph(p -> p.text(" "));
+                    // the engine's default style in the theme's body font, as every paragraph's own
+                    // style (BuiltinRenderers.ownStyle, package-private there; keep the two in step):
+                    // unstyled, the space would name Helvetica whatever fonts the theme uses
+                    DocumentTextStyle own = DocumentTextStyle.builder()
+                            .fontName(theme.tokens().typography().bodyFamily().resolve(false, false))
+                            .build();
+                    body.addParagraph(p -> p.text(" ").textStyle(own));
                     return;
                 }
                 for (MarkdownNode block : document.blocks()) {

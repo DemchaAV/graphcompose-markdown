@@ -52,9 +52,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * names one. A font named there but not embedded is drawn by whatever the reader substitutes.
  *
  * <p>The benchmark is checked whole; each place that used to name the engine's default font
- * (Helvetica 14) is also checked on its own minimal input: a paragraph, heading or table cell
- * that ends in inline code (its DOCX paragraph mark), an alert's icon spacer, and a table's
- * cells (a PDF font resource).</p>
+ * (Helvetica 14) is also checked on its own minimal input: a paragraph, heading, table cell or
+ * footnote that ends in inline code (its DOCX paragraph mark), an alert's icon spacer, a table's
+ * cells (a PDF font resource) and the single space an empty document is drawn with.</p>
  *
  * <p>A Type 3 font names no face: its glyphs are procedures in the PDF itself. The engine
  * writes one, with empty glyphs, to carry the text of icons and vector emoji, so it passes.</p>
@@ -113,7 +113,9 @@ class ForeignFontTest {
             "Ends in `code`\n",
             "# Heading ends in `code`\n",
             "| A |\n|---|\n| ends in `code` |\n",
-            "> Quote ends in `code`\n"})
+            "> Quote ends in `code`\n",
+            "Cited[^1].\n\n[^1]: Note ends in `code`\n",
+            "Cited[^1].\n\n[^1]:\n    ```\n    x\n    ```\n\n    Later paragraph ends in `code`\n"})
     void markOfTextEndingInCodeIsInTheThemesFont(String markdown) throws Exception {
         Output output = render(EmbeddedFontsTheme.light(), markdown);
         List<String> marks = marks(output.part("word/document.xml"));
@@ -147,6 +149,16 @@ class ForeignFontTest {
         assertThat(foreignDocx(output.docxFonts())).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\n\n   \n"})
+    void emptyDocumentIsInTheThemesFont(String markdown) throws Exception {
+        Output output = render(EmbeddedFontsTheme.light(), markdown);
+        // the empty document is one paragraph holding a space, which names the body font
+        assertThat(output.part("word/document.xml")).contains("<w:t xml:space=\"preserve\"> </w:t>");
+        assertThat(output.docxFonts()).as("DOCX fonts").containsExactly("Fira Sans");
+        assertThat(foreignPdf(output.pdfFonts())).as("PDF font resources the theme does not use").isEmpty();
+    }
+
     // ------------------------------------------------------------------ the default theme
 
     @ParameterizedTest
@@ -157,6 +169,27 @@ class ForeignFontTest {
         Output output = render(DefaultMarkdownTheme.light(), markdown);
         assertThat(marks(output.part("word/document.xml")))
                 .containsExactly("<w:color w:val=\"000000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\n\n   \n"})
+    void defaultThemeKeepsTheEmptyDocumentsSpaceUnstyled(String markdown) throws Exception {
+        // the own style of the default theme's text is the engine's default style, so the space
+        // carries no run properties and its line keeps the engine's 14 pt height, as before
+        Output output = render(DefaultMarkdownTheme.light(), markdown);
+        assertThat(output.part("word/document.xml")).contains("<w:p><w:pPr><w:spacing w:lineRule=\"exact\""
+                + " w:line=\"259\"/><w:jc w:val=\"left\"/></w:pPr><w:r><w:t xml:space=\"preserve\"> </w:t></w:r></w:p>");
+    }
+
+    @Test
+    void defaultThemeKeepsTheEnginesMarkOnANote() throws Exception {
+        // the citing paragraph and the "Notes" title have marks of their own text style; the note
+        // ending in inline code comes last and keeps the engine's mark
+        Output output = render(DefaultMarkdownTheme.light(), "Cited[^1].\n\n[^1]: Note ends in `code`\n");
+        List<String> marks = marks(output.part("word/document.xml"));
+        assertThat(marks).hasSize(3);
+        assertThat(marks.get(2)).isEqualTo("<w:color w:val=\"000000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>");
+        assertThat(marks).allSatisfy(mark -> assertThat(fontsIn(mark)).as("the mark " + mark).isEmpty());
     }
 
     // ------------------------------------------------------------------ the scan itself
