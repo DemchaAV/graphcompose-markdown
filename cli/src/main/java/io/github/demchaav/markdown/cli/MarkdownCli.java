@@ -180,7 +180,7 @@ public final class MarkdownCli implements Callable<Integer> {
         // point (writePdf / writeDocx check the characters the output would lose before the
         // engine writes, and the engine needs the directory to exist), and a refused or failed
         // run must leave nothing behind.
-        List<Path> created = createMissingDirectories(out.toAbsolutePath().getParent());
+        List<Path> created = createMissingDirectories(out.toAbsolutePath().normalize().getParent());
         boolean written = false;
         try {
             if (outputFormat == OutputFormat.DOCX) {
@@ -245,7 +245,8 @@ public final class MarkdownCli implements Callable<Integer> {
      * Creates {@code directory} and any missing ancestors.
      *
      * @return the directories this call created, deepest first; empty when none was missing
-     * @throws IOException if a directory cannot be created (a file stands in its place, say)
+     * @throws IOException if a directory cannot be created (a file stands in its place, say);
+     *                     the levels made before the failure are removed first
      */
     private static List<Path> createMissingDirectories(Path directory) throws IOException {
         List<Path> missing = new ArrayList<>();
@@ -253,7 +254,12 @@ public final class MarkdownCli implements Callable<Integer> {
             missing.add(dir);
         }
         if (!missing.isEmpty()) {
-            Files.createDirectories(directory);
+            try {
+                Files.createDirectories(directory);
+            } catch (IOException e) {
+                removeEmptyDirectories(missing); // the levels made before the failure
+                throw e;
+            }
         }
         return missing;
     }
