@@ -123,7 +123,7 @@ line is known, a `line()`:
 | Diagnostic | Reports | Found |
 |---|---|---|
 | `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source | by `render(...)` |
-| `UnavailableImage` | an image the theme's `ImageResolver` gives no drawable bytes for | by `render(...)`, which resolves every image once |
+| `UnavailableImage` | an image the theme's `ImageResolver` gives no drawable bytes for, or a `:shortcode:` emoji the theme's `EmojiResolver` gives empty or undrawable bytes for (shown as an emoji the resolver lacks) | by `render(...)`, which resolves every image and every shortcode once |
 | `MissingGlyph` | a character the PDF font has no glyph for (the PDF draws `?`) | by a check of the built document |
 | `RemovedCharacter` | a private-use, unassigned or control character the outputs drop | by a check of the built document |
 

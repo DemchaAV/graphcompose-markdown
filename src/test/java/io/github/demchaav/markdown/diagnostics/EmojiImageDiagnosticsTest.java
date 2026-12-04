@@ -103,7 +103,7 @@ class EmojiImageDiagnosticsTest {
                 new UnavailableImage("cutpng", ":cutpng:", OptionalInt.of(3)),
                 new UnavailableImage("emptypng", ":emptypng:", OptionalInt.of(7)));
         assertThat(unavailable(rendered).get(0).message())
-                .isEqualTo("line 1: image not shown: brokenpng (alt text kept)");
+                .isEqualTo("line 1: emoji image not shown: brokenpng (shown as the emoji or as :brokenpng: text)");
     }
 
     @Test

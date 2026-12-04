@@ -160,7 +160,7 @@ MarkdownTheme lato = MarkdownTheme.builder(base)
 ```
 
 `EmbeddedFontsTheme` keeps the default theme's colours, sizes and spacing. A PDF embeds the
-faces it draws, and a DOCX embeds the bundled families it names. The cost: these fonts
+faces it draws, and a DOCX embeds the faces it uses. The cost: these fonts
 have a taller line than Helvetica and Courier, a body line about a fifth taller and a code
 line about three fifths, so a document takes more pages; a DOCX grows by about 1.1 MB, and
 its line heights are written as "at least" instead of exact. Arabic and Japanese are not
@@ -187,6 +187,13 @@ address the default resolver does not fetch), or whose bytes are not a JPEG, PNG
 or TIFF the outputs can read (SVG, WebP, a damaged file), is shown as its alt text, or its
 source when the alt text is empty, and reported by `Rendered.diagnostics()` as an
 `UnavailableImage`; strict mode refuses the document.
+
+`MarkdownTheme.builder().emojiResolver(...)` sets the `EmojiResolver` that gives PNG bytes
+for `:shortcode:` emoji. `render(...)` asks it once per shortcode. An emoji it gives nothing
+for is shown as the `graph-compose-emoji` glyph when that artifact is on the classpath and
+holds it, else as the `:shortcode:` text, and is not reported. An emoji whose bytes are empty
+or not a picture the outputs can draw is shown the same way, reported as an
+`UnavailableImage`, and refused in strict mode.
 
 See also: [architecture.md](architecture.md) · [custom-renderers.md](custom-renderers.md)
 
