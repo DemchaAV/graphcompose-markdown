@@ -46,15 +46,28 @@ public record UnavailableImage(String source, String alt, OptionalInt line) impl
     /**
      * Describes the problem, for example {@code line 7: image not shown: diagram.png (alt text kept)};
      * for an image without alt text, {@code image not shown: diagram.png (no alt text, the source
-     * is shown)}. For an emoji, {@code line 3: image not shown: rocket (alt text kept)}: "alt text
-     * kept" there means the emoji is shown as one the resolver lacks (see above).
+     * is shown)}.
+     *
+     * <p>An emoji reads {@code line 3: emoji image not shown: rocket (shown as the emoji or as
+     * :rocket: text)}: the record cannot tell whether the emoji set's glyph or the text stands in
+     * its place, so the message names both. A record reads as an emoji when its alt text is its
+     * source, not empty, between colons, which is how an emoji is reported. An image written
+     * that way, such as {@code ![:rocket:](rocket)} or {@code ![:a.png:](a.png)}, reads as an
+     * emoji too; the document shows its alt text, {@code :rocket:} or {@code :a.png:}, so the
+     * text half of the message still holds. Any image whose alt text is not its source between
+     * colons reads as above, whatever its source looks like.</p>
      *
      * @return the description
      */
     @Override
     public String message() {
         String where = line.isPresent() ? "line " + line.getAsInt() + ": " : "";
+        String shown = Texts.visible(Texts.oneLine(source, 60));
+        if (!source.isEmpty() && alt.equals(":" + source + ":")) {
+            return where + "emoji image not shown: " + shown
+                    + " (shown as the emoji or as :" + shown + ": text)";
+        }
         String kept = alt.isEmpty() ? "no alt text, the source is shown" : "alt text kept";
-        return where + "image not shown: " + Texts.visible(Texts.oneLine(source, 60)) + " (" + kept + ")";
+        return where + "image not shown: " + shown + " (" + kept + ")";
     }
 }

@@ -50,6 +50,12 @@ found drawable then. A custom `ImageNode` renderer that draws a format the built
 `UnavailableImage`, and strict mode refuses the document, because the check judges by what
 the built-in renderers draw.
 
+`:shortcode:` emoji follow the same rule. `render(...)` asks the theme's `EmojiResolver` once
+per shortcode, and `ctx.toRich(...)` draws the bytes found drawable then. An emoji whose bytes
+are empty or not a picture the outputs can draw is shown as one the resolver lacks (the
+`graph-compose-emoji` glyph, else the `:shortcode:` text), reported as an `UnavailableImage`,
+and refused in strict mode.
+
 ## Example: a labelled code block
 
 Override `CodeBlockNode` to add a language label bar above the panel, reusing the

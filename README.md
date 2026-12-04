@@ -217,7 +217,7 @@ characters); stdout carries only the document. With `--strict` it prints
 | `-f, --format FORMAT` | Output format: `pdf` (default) or `docx` (**beta**); if omitted, inferred from `.docx` output extension |
 | `-t, --theme NAME` | `light` (default), `dark`, `github-light`, `github-dark`, `academic`, `minimal`, `business` |
 | `-i, --images DIR` | Base dir for relative image paths (default: the input file's dir) |
-| `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline |
+| `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline; a file that is empty or not a picture is shown as if missing, reported, and refused by `--strict` |
 | `--mono-jetbrains` | Render code in bundled JetBrains Mono |
 | `--strict` | Fail on unsupported Markdown, unavailable images, or characters the output would lose; no output is written |
 | `-h, --help` / `-V, --version` | Usage / version |
@@ -274,7 +274,10 @@ Emoji shortcodes resolve in priority order: an **inline image** from a configure
 [`graph-compose-emoji`](https://central.sonatype.com/artifact/io.github.demchaav/graph-compose-emoji)
 artifact is on the classpath (the bundled Noto Emoji SVG set — emoji "just work",
 no images to supply); else readable `:shortcode:` text in the surrounding style,
-since PDF fonts carry no emoji glyphs. Opting in to the vector set is one dependency:
+since PDF fonts carry no emoji glyphs. A resolver image that is empty or not a picture the
+outputs can draw is shown as if the resolver lacked it, reported as an `UnavailableImage`
+(`line 3: emoji image not shown: rocket (shown as the emoji or as :rocket: text)`), and
+refused in strict mode. Opting in to the vector set is one dependency:
 
 ```xml
 <dependency>
@@ -488,7 +491,7 @@ MarkdownTheme lato = MarkdownTheme.builder(base)
 <p align="center"><img src="assets/readme/sample-jetbrains.png" width="420" alt="Code rendered in JetBrains Mono"></p>
 
 `EmbeddedFontsTheme` draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` in PDF, and
-its DOCX embeds both families. It has a cost: these fonts have a taller line than
+its DOCX embeds the faces it uses. It has a cost: these fonts have a taller line than
 Helvetica and Courier (a body line about a fifth taller, a code line about three fifths),
 so a document takes more pages, and a DOCX grows by about 1.1 MB. Arabic and Japanese are
 not in these fonts and are still drawn as `?` and reported.

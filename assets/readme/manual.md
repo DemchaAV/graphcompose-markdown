@@ -202,7 +202,7 @@ MarkdownTheme theme = EmbeddedFontsTheme.light();   // or .dark()
 ```
 
 It is the default theme in Fira Sans for text and headings and JetBrains Mono for code,
-with the same colours, sizes and spacing; a DOCX embeds both families. Any theme can name
+with the same colours, sizes and spacing; a DOCX embeds the faces it uses. Any theme can name
 the bundled families itself, `FontFamily.FIRA_SANS`, `LATO` or `MONO_JETBRAINS`, through its
 typography tokens, or keep its text font and take only JetBrains Mono for code with
 `BundledFonts.jetBrainsMonoCode(theme)`.
@@ -242,6 +242,8 @@ MarkdownTheme book = MarkdownTheme.builder(base)
 - **Swap any renderer** --- `builder().renderer(TableNode.class, myTableRenderer)` replaces
   one node type and reuses everything else (that is exactly how the book TOC works).
 - **Emoji override** --- an `EmojiResolver` supplying PNG bytes wins over the vector set.
+  Bytes that are empty or not a picture are shown as if the resolver lacked that emoji,
+  reported as an `UnavailableImage`, and refused in strict mode.
 - **Syntax highlighting** --- plug a grammar-based `SyntaxHighlighter` via
   `builder().highlighter(...)`; colors stay theme tokens.
 - **Strict mode** --- `builder().strictMode(true)` refuses what the document cannot keep as
@@ -268,7 +270,7 @@ There are four kinds, each with a `message()` and, when the source line is known
 | Diagnostic | What it reports |
 |:---|:---|
 | `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source |
-| `UnavailableImage` | an image shown as its alt text |
+| `UnavailableImage` | an image shown as its alt text, or an emoji whose image cannot be drawn |
 | `MissingGlyph` | a character the PDF font cannot draw (drawn as `?`) |
 | `RemovedCharacter` | a private-use or control character every output drops |
 

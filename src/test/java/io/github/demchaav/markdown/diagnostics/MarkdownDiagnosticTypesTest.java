@@ -56,6 +56,49 @@ class MarkdownDiagnosticTypesTest {
     }
 
     @Test
+    void anUnavailableImageSaysWhetherItsAltTextOrItsSourceIsShown() {
+        assertThat(new UnavailableImage("diagram.png", "Diagram", OptionalInt.of(7)).message())
+                .isEqualTo("line 7: image not shown: diagram.png (alt text kept)");
+        assertThat(new UnavailableImage("diagram.png", "Diagram", OptionalInt.empty()).message())
+                .isEqualTo("image not shown: diagram.png (alt text kept)");
+        assertThat(new UnavailableImage("diagram.png", "", OptionalInt.of(2)).message())
+                .isEqualTo("line 2: image not shown: diagram.png (no alt text, the source is shown)");
+        assertThat(new UnavailableImage("diagram.png", "", OptionalInt.empty()).message())
+                .isEqualTo("image not shown: diagram.png (no alt text, the source is shown)");
+    }
+
+    @Test
+    void anUnavailableEmojiSaysItIsShownAsTheEmojiOrAsItsShortcode() {
+        assertThat(new UnavailableImage("rocket", ":rocket:", OptionalInt.of(3)).message())
+                .isEqualTo("line 3: emoji image not shown: rocket (shown as the emoji or as :rocket: text)");
+        assertThat(new UnavailableImage("rocket", ":rocket:", OptionalInt.empty()).message())
+                .isEqualTo("emoji image not shown: rocket (shown as the emoji or as :rocket: text)");
+    }
+
+    @Test
+    void onlyAnAltTextThatIsTheSourceBetweenColonsReadsAsAnEmoji() {
+        // An image written like an emoji's report reads as one; its document shows ":rocket:".
+        assertThat(new UnavailableImage("rocket", ":rocket:", OptionalInt.of(1)).message())
+                .startsWith("line 1: emoji image not shown: rocket");
+        // Only the alt text decides: a source with an extension or a path between colons too.
+        assertThat(new UnavailableImage("rocket.png", ":rocket.png:", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: emoji image not shown: rocket.png (shown as the emoji or as :rocket.png: text)");
+        assertThat(new UnavailableImage("img/rocket", ":img/rocket:", OptionalInt.empty()).message())
+                .isEqualTo("emoji image not shown: img/rocket (shown as the emoji or as :img/rocket: text)");
+        // Any other alt text keeps the image wording.
+        assertThat(new UnavailableImage("rocket.png", ":rocket:", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: image not shown: rocket.png (alt text kept)");
+        assertThat(new UnavailableImage("img/rocket", ":rocket:", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: image not shown: img/rocket (alt text kept)");
+        assertThat(new UnavailableImage("rocket", "rocket", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: image not shown: rocket (alt text kept)");
+        assertThat(new UnavailableImage("rocket", ":rocket", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: image not shown: rocket (alt text kept)");
+        assertThat(new UnavailableImage("", "::", OptionalInt.of(1)).message())
+                .isEqualTo("line 1: image not shown:  (alt text kept)");
+    }
+
+    @Test
     void aLongRawIsCutWithoutSplittingASurrogatePair() {
         String emoji = "🚀"; // U+1F680, two chars
         String raw = emoji.repeat(70); // 140 chars: a cut at char 57 would fall inside a pair

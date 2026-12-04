@@ -516,6 +516,17 @@ class MarkdownCliTest {
                 + "the output would lose, instead of degrading gracefully; no output is written.");
     }
 
+    @Test
+    void emojiHelpSaysWhatHappensToAFileThatIsNotAPicture() {
+        CommandLine cmd = MarkdownCli.newCommandLine();
+        cmd.getCommandSpec().usageMessage().width(500); // one line per option: no wrapping to undo
+        String help = cmd.getUsageMessage(CommandLine.Help.Ansi.OFF).replaceAll("\\s+", " ");
+
+        assertThat(help).contains("-e, --emoji=DIR Directory of emoji PNGs named <shortcode>.png; enables "
+                + ":shortcode: inline images. A file that is empty or not a picture is shown as if it were "
+                + "missing, reported as an unavailable image, and refused by --strict.");
+    }
+
     /**
      * Each way strict mode refuses a document, written under {@code keep/<case>/deep/}: {@code keep}
      * exists beforehand, the two levels below it do not. Unsupported Markdown and unavailable
@@ -631,8 +642,8 @@ class MarkdownCliTest {
             assertThat(result.exitCode()).as(extension).isZero();
             assertThat(result.outBytes()).as(extension).isEmpty();
             assertThat(result.err().lines().skip(1).toList()).as(extension).containsExactly(
-                    "warning: line 1: image not shown: smile (alt text kept)",
-                    "warning: line 3: image not shown: wave (alt text kept)");
+                    "warning: line 1: emoji image not shown: smile (shown as the emoji or as :smile: text)",
+                    "warning: line 3: emoji image not shown: wave (shown as the emoji or as :wave: text)");
             assertThat(out).isRegularFile();
         }
         assertValidPdf(Files.readAllBytes(tmp.resolve("emoji.pdf")));
@@ -654,8 +665,8 @@ class MarkdownCliTest {
             assertThat(result.outBytes()).as(extension).isEmpty();
             assertThat(result.err().lines().toList()).as(extension).containsExactly(
                     "error: strict mode: 2 problems",
-                    "  line 1: image not shown: smile (alt text kept)",
-                    "  line 1: image not shown: wave (alt text kept)");
+                    "  line 1: emoji image not shown: smile (shown as the emoji or as :smile: text)",
+                    "  line 1: emoji image not shown: wave (shown as the emoji or as :wave: text)");
             assertThat(top).as(extension).doesNotExist();
         }
         CliResult piped = run(input.toString(), "--strict", "-e", emoji.toString(), "-o", "-");

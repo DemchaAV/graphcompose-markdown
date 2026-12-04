@@ -145,6 +145,20 @@ class ImageDiagnosticsTest {
     }
 
     @Test
+    void anImageWrittenLikeAnEmojiReadsAsOneAndShowsItsShortcodeText() {
+        // An alt text that is the source between colons is how an emoji is reported, so the
+        // message cannot tell this image from one; the ":rocket:" text it names is what shows.
+        MarkdownComposer.Rendered rendered = COMPOSER.render(
+                "![:rocket:](rocket)\n\n![:a.png:](a.png)\n\n![Rocket](rocket.png)\n");
+
+        assertThat(unavailable(rendered)).extracting(MarkdownDiagnostic::message).containsExactly(
+                "line 1: emoji image not shown: rocket (shown as the emoji or as :rocket: text)",
+                "line 3: emoji image not shown: a.png (shown as the emoji or as :a.png: text)",
+                "line 5: image not shown: rocket.png (alt text kept)");
+        assertThat(ImageReadBack.pdfText(rendered.toPdfBytes())).contains(":rocket:", ":a.png:", "Rocket");
+    }
+
+    @Test
     void everyPlaceIsReportedInDocumentOrderWithItsLine() {
         String markdown = """
                 # Places

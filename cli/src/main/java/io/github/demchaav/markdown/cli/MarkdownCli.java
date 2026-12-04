@@ -79,7 +79,9 @@ public final class MarkdownCli implements Callable<Integer> {
     private Path imagesDir;
 
     @Option(names = {"-e", "--emoji"}, paramLabel = "DIR",
-            description = "Directory of emoji PNGs named <shortcode>.png; enables :shortcode: inline images.")
+            description = "Directory of emoji PNGs named <shortcode>.png; enables :shortcode: inline images. "
+                    + "A file that is empty or not a picture is shown as if it were missing, "
+                    + "reported as an unavailable image, and refused by --strict.")
     private Path emojiDir;
 
     @Option(names = {"--mono-jetbrains"},
