@@ -490,7 +490,8 @@ public final class MarkdownComposer {
          * </ul>
          *
          * <p>The character check reads the built document and needs no layout; it logs nothing,
-         * so it reports the same problems on every call whatever the logging set-up. It runs once,
+         * so it finds the same problems on every call whatever the logging set-up (a DOCX
+         * written without page layout is added to the list once it is written). It runs once,
          * at the first call of this method or the first PDF or page-image output, and the result
          * is kept; in strict mode a DOCX output written before then checks its own document for
          * removed characters and keeps nothing. In the default mode the outputs
@@ -565,8 +566,9 @@ public final class MarkdownComposer {
          * session for the same layout, which the session keeps, so a document that lays out is
          * laid out once. A document that cannot be laid out is exported without layout; strict
          * mode refuses it here, with the removed characters. A failed layout is not kept, so in
-         * the default mode the export tries it a second time (and the engine logs its warning
-         * twice); the session gives no other way to learn of the failure.</p>
+         * the default mode the export tries it a second time (and the session logs its layout
+         * failure twice); the session gives no way to learn of the failure before the export
+         * writes.</p>
          *
          * @return the layout failure the export will meet, or {@code null} when there is none
          */

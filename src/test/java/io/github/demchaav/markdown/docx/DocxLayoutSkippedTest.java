@@ -50,6 +50,9 @@ class DocxLayoutSkippedTest {
                 + " |\n\nAfter the table.\n";
     }
 
+    /** A private-use character, which every output removes ({@code RemovedCharacter}). */
+    private static final String PRIVATE_USE = Character.toString(0xE000);
+
     private static final String TALL_ROW = document(3000);
     private static final String SHORT_ROW = document(50);
 
@@ -137,7 +140,7 @@ class DocxLayoutSkippedTest {
     @Test
     void inTheDefaultModeItIsListedAfterEveryOtherDiagnostic() {
         MarkdownComposer.Rendered rendered = composer(false)
-                .render(TALL_ROW.replace("After the table.", "After <u>it</u>."));
+                .render(TALL_ROW.replace("After the table.", "After <u>it</u>" + PRIVATE_USE + "."));
 
         rendered.toDocxBytes();
 
@@ -192,7 +195,7 @@ class DocxLayoutSkippedTest {
 
     @Test
     void strictModeListsRemovedCharactersFirstThenTheMissingLayout() {
-        MarkdownComposer.Rendered rendered = composer(true).render(TALL_ROW.replace("After the table.", "After."));
+        MarkdownComposer.Rendered rendered = composer(true).render(TALL_ROW.replace("After the table.", "After" + PRIVATE_USE + "."));
 
         MarkdownDiagnosticsException refused = catchThrowableOfType(MarkdownDiagnosticsException.class,
                 rendered::toDocxBytes);

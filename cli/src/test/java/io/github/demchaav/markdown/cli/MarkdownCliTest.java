@@ -698,6 +698,12 @@ class MarkdownCliTest {
         assertThat(lines.get(0)).startsWith("Rendered ");
         assertThat(lines.get(1)).startsWith("warning: DOCX written without page layout: Node '")
                 .endsWith("..." + NO_LAYOUT_TAIL);
+
+        CliResult piped = run(input.toString(), "-f", "docx", "-o", "-");
+        assertThat(piped.exitCode()).isZero();
+        assertValidDocxZip(piped.outBytes());
+        assertThat(piped.err().lines().toList()).hasSize(2).last(as(STRING))
+                .startsWith("warning: DOCX written without page layout: ");
     }
 
     @Test
