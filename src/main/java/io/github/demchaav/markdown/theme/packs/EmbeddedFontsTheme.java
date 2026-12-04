@@ -17,7 +17,8 @@ import io.github.demchaav.markdown.theme.tokens.MarkdownTokens;
  *
  * <p>The cost against the default theme: the fonts' line height is larger, so a body line
  * is about a fifth taller and a code line about three fifths taller, and a document takes
- * more pages. A PDF embeds the faces it draws; a DOCX embeds both families, about 1.2 MB.</p>
+ * more pages. A PDF embeds the faces it draws; a DOCX embeds the faces it uses, which makes
+ * the rendering benchmark's DOCX about 1.1 MB larger.</p>
  *
  * @since 0.6.0
  */

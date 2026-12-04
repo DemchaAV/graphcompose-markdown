@@ -137,7 +137,7 @@ needs no font artifact. Those fonts have no Cyrillic, Greek or symbols such as
 |---|---|---|
 | `FIRA_SANS` | Fira Sans | Latin, Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` |
 | `LATO` | Lato | Latin, Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` |
-| `MONO_JETBRAINS` | JetBrains Mono | Latin, Cyrillic and Greek; for code |
+| `MONO_JETBRAINS` | JetBrains Mono | Latin, Cyrillic for Russian, Ukrainian and Belarusian (U+0400–U+045F except `Ѐ Ѝ ѐ ѝ`, and `Ґ ґ`; 30 of the 160 letters U+0460–U+04FF), modern Greek and symbols such as `₴ ≤ ≥ ≠ → ←`; for code |
 
 Each family has its regular, bold, italic and bold-italic faces; the engine picks the face
 from the text's decoration, and registers the bundled families in every document itself,
