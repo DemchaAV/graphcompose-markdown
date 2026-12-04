@@ -10,8 +10,8 @@ import io.github.demchaav.markdown.theme.tokens.MarkdownTokens;
 /**
  * Opt-in helpers for the bundled fonts shipped by the {@code graph-compose-fonts}
  * artifact. The default theme uses only the PDF base-14 fonts, so it needs no font
- * dependency; call {@link #jetBrainsMonoCode(MarkdownTheme)} to give any theme a richer code font while it keeps its own
- * text font. For text and headings in an embedded font as well, use
+ * dependency; call {@link #jetBrainsMonoCode(MarkdownTheme)} to give any theme a
+ * richer code font while it keeps its own text font. For text and headings in an embedded font as well, use
  * {@link io.github.demchaav.markdown.theme.packs.EmbeddedFontsTheme}, or name
  * {@link FontFamily#FIRA_SANS} or {@link FontFamily#LATO} in the theme's
  * {@link io.github.demchaav.markdown.theme.tokens.TypographyTokens}.

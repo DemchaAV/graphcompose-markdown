@@ -208,7 +208,7 @@ After writing, the CLI prints each problem it finds (see
 [Diagnostics and strict mode](#diagnostics-and-strict-mode)) as a `warning: …` line on
 stderr, at most 20, and exits 0 (a DOCX gets no missing-glyph warnings: Word keeps those
 characters); stdout carries only the document. With `--strict` it prints
-`error: strict mode: N problems` and the list instead, writes no output, and exits 1.
+`error: strict mode: N problems` and the list instead, writes no output file, and exits 1.
 
 | Option | Meaning |
 |---|---|
@@ -410,6 +410,10 @@ Markdown, reskinned:
 MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
 ```
 
+The same package also has `EmbeddedFontsTheme.light()` / `.dark()`, the default theme in
+embedded fonts for Cyrillic and symbols (needs `graph-compose-fonts`, see
+[Rich fonts](#rich-fonts-optional)).
+
 Full theming guide: **[docs/theming.md](docs/theming.md)**.
 
 ## Custom renderers — change *how* Markdown renders
@@ -472,9 +476,13 @@ MarkdownTheme embedded = EmbeddedFontsTheme.light();          // or .dark()
 MarkdownTheme monoCode = BundledFonts.jetBrainsMonoCode(DefaultMarkdownTheme.light());
 
 // or name a bundled family in your own tokens: FIRA_SANS, LATO, MONO_JETBRAINS
-MarkdownTokens t = DefaultMarkdownTheme.light().tokens();
-MarkdownTheme lato = DefaultMarkdownTheme.of(t.withTypography(
-        t.typography().withBodyFamily(FontFamily.LATO).withHeadingFamily(FontFamily.LATO)));
+MarkdownTheme base = DefaultMarkdownTheme.light();
+MarkdownTokens t = base.tokens();
+MarkdownTheme lato = MarkdownTheme.builder(base)
+        .tokens(t.withTypography(t.typography()
+                .withBodyFamily(FontFamily.LATO)
+                .withHeadingFamily(FontFamily.LATO)))
+        .build();
 ```
 
 <p align="center"><img src="assets/readme/sample-jetbrains.png" width="420" alt="Code rendered in JetBrains Mono"></p>
