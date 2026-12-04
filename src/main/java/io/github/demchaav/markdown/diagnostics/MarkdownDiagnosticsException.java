@@ -12,7 +12,10 @@ import java.util.List;
  *       ({@link UnavailableImage}); every such place is listed;</li>
  *   <li>by an output that would lose characters: PDF and page-image output when a character has
  *       no glyph or is removed, DOCX output when a character is removed. It is thrown before the
- *       first byte is written, so no output file is created.</li>
+ *       first byte is written, so no output file is created;</li>
+ *   <li>by DOCX output, when the document cannot be laid out on pages and the DOCX would be
+ *       written without page layout ({@link DocxLayoutSkipped}); it is thrown before anything is
+ *       written too.</li>
  * </ul>
  *
  * <p>It extends {@link UnsupportedMarkdownException}, so code that already catches that keeps

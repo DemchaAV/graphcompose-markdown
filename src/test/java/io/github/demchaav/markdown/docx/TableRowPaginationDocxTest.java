@@ -30,7 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Not covered: a single table row taller than a page. With GraphCompose 2.5.4 such a row fails
  * the PDF layout, and the DOCX is then written without layout and without any keep property, a
- * limit of the engine that these tests do not pin.</p>
+ * limit of the engine that these tests do not pin; {@link DocxLayoutSkippedTest} pins that the
+ * library reports it.</p>
  */
 class TableRowPaginationDocxTest {
 

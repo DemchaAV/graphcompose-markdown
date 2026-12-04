@@ -126,17 +126,27 @@ line is known, a `line()`:
 | `UnavailableImage` | an image the theme's `ImageResolver` gives no drawable bytes for, or a `:shortcode:` emoji the theme's `EmojiResolver` gives empty or undrawable bytes for (shown as an emoji the resolver lacks) | by `render(...)`, which resolves every image and every shortcode once |
 | `MissingGlyph` | a character the PDF font has no glyph for (the PDF draws `?`) | by a check of the built document |
 | `RemovedCharacter` | a private-use, unassigned or control character the outputs drop | by a check of the built document |
+| `DocxLayoutSkipped` | a DOCX written without page layout, because the document cannot be laid out on pages (a table row taller than a page, say); Word then breaks the pages without the layout's keep-with-next and keep-together marks, and the page background and the measured line heights and column widths are left out | by DOCX output, which asks the session for its layout just before the export does; listed from the first DOCX written that way |
 
 The character check runs once, on the first `diagnostics()` call or the first PDF or
 page-image output, on the document as the PDF output builds it, and its result is kept.
 `render(MarkdownDocument)` gives no source lines.
+
+The layout check reuses the engine: `DocumentSession.layoutGraph()` is the call the DOCX
+export makes, and the session keeps the layout it computes, so a document that lays out is
+laid out once and its DOCX is unchanged. A failed layout is not kept, so the export tries
+it once more (only in that case). When the layout fails, the export catches the same
+failure and writes the DOCX from the document's structure alone; the diagnostic carries the
+engine's reason, which is not a contract and has no source line. PDF and page-image output
+never report it: they fail on such a document.
 
 For pipelines that would rather fail than emit unfaithful output,
 `MarkdownComposer.builder().strictMode(true)` refuses instead: `render(...)` throws a
 `MarkdownDiagnosticsException` (a subclass of `UnsupportedMarkdownException`) listing every
 unsupported place and unavailable image, and each output throws it, before writing its first
 byte, for the characters it would lose (PDF and page images: missing glyphs and removed
-characters; DOCX: removed characters only, since it keeps the others as text).
+characters; DOCX: removed characters only, since it keeps the others as text) and, for DOCX,
+for a document it would write without page layout.
 
 ## Why decouple the parser?
 

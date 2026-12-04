@@ -11,6 +11,7 @@ import com.demcha.compose.document.output.DocumentPageNumbering;
 import com.demcha.compose.document.output.DocumentViewerPreferences;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentTextStyle;
+import io.github.demchaav.markdown.diagnostics.DocxLayoutSkipped;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
 import io.github.demchaav.markdown.diagnostics.MissingGlyph;
@@ -139,6 +140,15 @@ public final class MarkdownComposer {
             throw new MarkdownDiagnosticsException(refused);
         }
         return new Rendered(document, renderTheme, openOutline, strict, unsupported, images);
+    }
+
+    /**
+     * How the DOCX export names a layout failure: its message, or its class name when the message
+     * is blank.
+     */
+    static String reasonOf(RuntimeException failure) {
+        String message = failure.getMessage();
+        return message == null || message.isBlank() ? failure.getClass().getName() : message;
     }
 
     /** A supplier that calls the one it wraps at most once, so the source is parsed at most once. */
@@ -349,8 +359,9 @@ public final class MarkdownComposer {
          * <p>Strict mode also refuses output that would lose characters: PDF and page-image
          * output throw a {@link MarkdownDiagnosticsException} when the font has no glyph for a
          * character or a character would be removed, and DOCX output throws it when a character
-         * would be removed (DOCX keeps characters the PDF font lacks). The exception is thrown
-         * before anything is written. See {@link Rendered#diagnostics()}.</p>
+         * would be removed (DOCX keeps characters the PDF font lacks) or when the DOCX would be
+         * written without page layout ({@link DocxLayoutSkipped}).
+         * The exception is thrown before anything is written. See {@link Rendered#diagnostics()}.</p>
          *
          * @param enabled whether to reject unsupported content
          * @return this builder
@@ -428,6 +439,12 @@ public final class MarkdownComposer {
         /** Guards the one computation of {@link #diagnostics}. */
         private final Object diagnosticsLock = new Object();
 
+        /**
+         * Set when a DOCX output was written without page layout; {@code null} until then. Every
+         * DOCX output builds the same document, so each finds the same failure.
+         */
+        private volatile DocxLayoutSkipped layoutSkipped;
+
         private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict,
                          List<UnsupportedContent> unsupported, ImageCheck images) {
             this.document = document;
@@ -446,7 +463,7 @@ public final class MarkdownComposer {
         /**
          * What this document cannot keep as written: first the content it shows as source, then
          * the images it cannot show, each in document order, then the characters its output
-         * loses, in the order they first appear.
+         * loses, in the order they first appear, and last a DOCX written without page layout.
          *
          * <ul>
          *   <li>{@link UnsupportedContent}: a raw HTML block, inline HTML, a formula
@@ -464,6 +481,12 @@ public final class MarkdownComposer {
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
          *       character such as a tab outside a code block, which PDF and DOCX output both
          *       drop without a trace.</li>
+         *   <li>{@link DocxLayoutSkipped}: a DOCX output was written without page layout, because
+         *       the document cannot be laid out on pages (a table row taller than a page, for
+         *       instance), so Word breaks its pages without the layout's page-break hints, and
+         *       the page background and what the layout measures are left out. Found by DOCX
+         *       output alone, just before it writes; listed last, once a DOCX output has been
+         *       written that way. PDF and page-image output never report it.</li>
          * </ul>
          *
          * <p>The character check reads the built document and needs no layout; it logs nothing,
@@ -489,12 +512,16 @@ public final class MarkdownComposer {
                     characters = diagnosticsOf(session);
                 }
             }
-            if (unsupported.isEmpty() && images.unavailable().isEmpty()) {
+            DocxLayoutSkipped skipped = layoutSkipped;
+            if (unsupported.isEmpty() && images.unavailable().isEmpty() && skipped == null) {
                 return characters;
             }
             List<MarkdownDiagnostic> all = new ArrayList<>(unsupported);
             all.addAll(images.unavailable());
             all.addAll(characters);
+            if (skipped != null) {
+                all.add(skipped);
+            }
             return List.copyOf(all);
         }
 
@@ -533,18 +560,52 @@ public final class MarkdownComposer {
          * none are known yet, for the removed characters alone, which both sessions share: a
          * drawn emoji is an assigned character, and one the running Java does not know stays
          * text in both.</p>
+         *
+         * <p>It also lays the DOCX session out, as the export is about to: the export asks the
+         * session for the same layout, which the session keeps, so a document that lays out is
+         * laid out once. A document that cannot be laid out is exported without layout; strict
+         * mode refuses it here, with the removed characters. A failed layout is not kept, so in
+         * the default mode the export tries it a second time (and the engine logs its warning
+         * twice); the session gives no other way to learn of the failure.</p>
+         *
+         * @return the layout failure the export will meet, or {@code null} when there is none
          */
-        private void checkDocx(DocumentSession docxSession) {
+        private DocxLayoutSkipped checkDocx(DocumentSession docxSession) {
+            DocxLayoutSkipped skipped = layoutFailure(docxSession);
             if (!strict) {
-                return;
+                return skipped;
             }
             List<MarkdownDiagnostic> known = diagnostics;
             List<MarkdownDiagnostic> found = known != null ? known : TextCoverage.check(docxSession.roots(), theme);
-            List<MarkdownDiagnostic> removed = found.stream()
-                    .filter(d -> d instanceof RemovedCharacter)
-                    .toList();
-            if (!removed.isEmpty()) {
-                throw new MarkdownDiagnosticsException(removed);
+            List<MarkdownDiagnostic> refused = new ArrayList<>();
+            found.stream().filter(d -> d instanceof RemovedCharacter).forEach(refused::add);
+            if (skipped != null) {
+                refused.add(skipped);
+            }
+            if (!refused.isEmpty()) {
+                throw new MarkdownDiagnosticsException(refused);
+            }
+            return null;
+        }
+
+        /**
+         * Lays the session out and reports a failure the way the DOCX export meets it: the export
+         * catches any {@link RuntimeException} from the layout and writes the DOCX without one,
+         * naming the failure by its message, or by its class name when the message is blank.
+         */
+        private static DocxLayoutSkipped layoutFailure(DocumentSession docxSession) {
+            try {
+                docxSession.layoutGraph();
+                return null;
+            } catch (RuntimeException failure) {
+                return new DocxLayoutSkipped(reasonOf(failure));
+            }
+        }
+
+        /** After a DOCX output is written: keeps the layout failure it was written with, if any. */
+        private void wroteDocx(DocxLayoutSkipped skipped) {
+            if (skipped != null) {
+                layoutSkipped = skipped;
             }
         }
 
@@ -606,15 +667,18 @@ public final class MarkdownComposer {
          *
          * @return the DOCX bytes
          * @throws MarkdownDiagnosticsException in strict mode, if the DOCX would remove characters
-         *                                      (see {@link #diagnostics()}); nothing is written
+         *                                      or be written without page layout (see
+         *                                      {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
         public byte[] toDocxBytes() throws DocumentRenderingException {
             try (DocumentSession session = newSession()) {
                 populate(session, Output.DOCX);
-                checkDocx(session);
-                return session.toDocxBytes();
+                DocxLayoutSkipped skipped = checkDocx(session);
+                byte[] docx = session.toDocxBytes();
+                wroteDocx(skipped);
+                return docx;
             } catch (MissingBackendException e) {
                 throw new DocumentRenderingException(e.getMessage(), e);
             }
@@ -631,7 +695,8 @@ public final class MarkdownComposer {
          * @param path the output file; must not be {@code null}
          * @throws NullPointerException       if {@code path} is {@code null}
          * @throws MarkdownDiagnosticsException in strict mode, if the DOCX would remove characters
-         *                                      (see {@link #diagnostics()}); nothing is written
+         *                                      or be written without page layout (see
+         *                                      {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
@@ -639,8 +704,9 @@ public final class MarkdownComposer {
             Objects.requireNonNull(path, "path");
             try (DocumentSession session = newSession()) {
                 populate(session, Output.DOCX);
-                checkDocx(session);
+                DocxLayoutSkipped skipped = checkDocx(session);
                 session.buildDocx(path);
+                wroteDocx(skipped);
             } catch (MissingBackendException e) {
                 throw new DocumentRenderingException(e.getMessage(), e);
             }
@@ -657,7 +723,8 @@ public final class MarkdownComposer {
          * @param output the output stream; must not be {@code null}
          * @throws NullPointerException       if {@code output} is {@code null}
          * @throws MarkdownDiagnosticsException in strict mode, if the DOCX would remove characters
-         *                                      (see {@link #diagnostics()}); nothing is written
+         *                                      or be written without page layout (see
+         *                                      {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException if exporting fails or the DOCX backend is absent
          */
         @Beta
@@ -665,8 +732,9 @@ public final class MarkdownComposer {
             Objects.requireNonNull(output, "output");
             try (DocumentSession session = newSession()) {
                 populate(session, Output.DOCX);
-                checkDocx(session);
+                DocxLayoutSkipped skipped = checkDocx(session);
                 session.writeDocx(output);
+                wroteDocx(skipped);
             } catch (MissingBackendException e) {
                 throw new DocumentRenderingException(e.getMessage(), e);
             }

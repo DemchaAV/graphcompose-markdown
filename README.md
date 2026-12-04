@@ -219,7 +219,7 @@ characters); stdout carries only the document. With `--strict` it prints
 | `-i, --images DIR` | Base dir for relative image paths (default: the input file's dir) |
 | `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline; a file that is empty or not a picture is shown as if missing, reported, and refused by `--strict` |
 | `--mono-jetbrains` | Render code in bundled JetBrains Mono |
-| `--strict` | Fail on unsupported Markdown, unavailable images, or characters the output would lose; no output is written |
+| `--strict` | Fail on unsupported Markdown, unavailable images, characters the output would lose, or a DOCX that would be written without page layout; no output is written |
 | `-h, --help` / `-V, --version` | Usage / version |
 
 ### Shortcut: the `gcmd` wrapper
@@ -329,14 +329,23 @@ for (MarkdownDiagnostic problem : rendered.diagnostics()) {
 rendered.writePdf(Path.of("doc.pdf"));
 ```
 
-The four kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedContent`,
-`UnavailableImage`, `MissingGlyph` and `RemovedCharacter`. The hierarchy is sealed but may
-grow, so keep a `default` branch in a `switch` over it.
+The five kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedContent`,
+`UnavailableImage`, `MissingGlyph`, `RemovedCharacter` and `DocxLayoutSkipped`. The
+hierarchy is sealed but may grow, so keep a `default` branch in a `switch` over it.
+
+`DocxLayoutSkipped` comes from DOCX output alone. When a document cannot be laid out on
+pages (a table row taller than a page, say), PDF output fails, but the DOCX is still
+written, without page layout: Word then breaks the pages itself, so a heading can end a
+page and a table row can split, and what only the layout carries is left out (the page
+background, so a dark theme's light text stands on a white page, and the measured line
+heights and column widths). `diagnostics()` lists it after that DOCX is written. Its
+reason is GraphCompose's own text and may change between versions.
 
 For pipelines that must fail loudly, `MarkdownComposer.builder().strictMode(true)` refuses
 the document instead: `render(...)` throws `MarkdownDiagnosticsException` listing every
 unsupported place and unavailable image, and each output refuses, before writing anything,
-the characters it would lose. The exception extends `UnsupportedMarkdownException`, so
+the characters it would lose; DOCX output also refuses a document it would write without
+page layout. The exception extends `UnsupportedMarkdownException`, so
 existing `catch` blocks keep working. The default `DefaultImageResolver` does not fetch
 remote addresses, so an `https://` image (a README badge, say) is reported, and refused in
 strict mode, unless you plug in a resolver that fetches it.

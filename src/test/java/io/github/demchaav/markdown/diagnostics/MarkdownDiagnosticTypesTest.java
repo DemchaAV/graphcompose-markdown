@@ -111,7 +111,23 @@ class MarkdownDiagnosticTypesTest {
     }
 
     @Test
+    void aDocxWithoutLayoutQuotesTheReasonOnOneLineCutToEightyCharacters() {
+        String tail = " — Word breaks the pages itself, so a heading can end a page and a table row can split";
+
+        assertThat(new DocxLayoutSkipped("Table width 1000.0 exceeds 360.0").message())
+                .isEqualTo("DOCX written without page layout: Table width 1000.0 exceeds 360.0" + tail);
+        assertThat(new DocxLayoutSkipped("first line\nsecond\r\nthird\r").message())
+                .isEqualTo("DOCX written without page layout: first line second third" + tail);
+        assertThat(new DocxLayoutSkipped("y".repeat(80)).message())
+                .isEqualTo("DOCX written without page layout: " + "y".repeat(80) + tail);
+        assertThat(new DocxLayoutSkipped("x".repeat(81)).message())
+                .isEqualTo("DOCX written without page layout: " + "x".repeat(77) + "..." + tail);
+        assertThat(new DocxLayoutSkipped("Node 'TableNode[2]' too tall").line()).isEmpty();
+    }
+
+    @Test
     void recordsRejectInvalidComponents() {
+        assertThatThrownBy(() -> new DocxLayoutSkipped(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new MissingGlyph(-1, "Helvetica", 1, "")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new MissingGlyph('a', null, 1, "")).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new MissingGlyph('a', "Helvetica", 0, "")).isInstanceOf(IllegalArgumentException.class);
