@@ -23,8 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class BundledFontsWithoutFontsTest {
 
-    /** Where the hidden artifact's jar sits on the test classpath. */
-    private static final String FONTS_JAR = "graph-compose-fonts";
+    /** The start of the hidden artifact's jar name on the test classpath. */
+    private static final String FONTS_JAR = "graph-compose-fonts-";
     /** The packages the isolated loader defines itself instead of asking its parent. */
     private static final List<String> OWN_PACKAGES = List.of("io.github.demchaav.markdown.", "com.demcha.compose.");
 
@@ -112,10 +112,11 @@ class BundledFontsWithoutFontsTest {
         }
 
         private Class<?> define(String name) throws ClassNotFoundException {
-            try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
-                if (in == null) {
-                    throw new ClassNotFoundException(name);
-                }
+            URL url = getParent().getResource(name.replace('.', '/') + ".class");
+            if (url == null || hidden(url)) {
+                throw new ClassNotFoundException(name);
+            }
+            try (InputStream in = url.openStream()) {
                 byte[] bytes = in.readAllBytes();
                 return defineClass(name, bytes, 0, bytes.length);
             } catch (IOException e) {
@@ -146,8 +147,11 @@ class BundledFontsWithoutFontsTest {
             }
         }
 
+        /** Whether the resource is inside the fonts jar: its file name, not any folder on the path. */
         private static boolean hidden(URL url) {
-            return url.toString().contains(FONTS_JAR);
+            String path = url.toString();
+            int jar = path.indexOf(".jar!/");
+            return jar >= 0 && path.substring(path.lastIndexOf('/', jar) + 1).startsWith(FONTS_JAR);
         }
 
         @Override

@@ -32,7 +32,7 @@ public enum FontFamily {
     /**
      * JetBrains Mono — a bundled monospace font, not base-14; needs
      * {@code io.github.demchaav:graph-compose-fonts} on the runtime classpath. Draws Latin,
-     * the basic Cyrillic letters U+0400–U+045F except {@code Ѐ Ѝ ѐ ѝ}, and {@code Ґ ґ} (so
+     * the basic Cyrillic letters U+0400–U+045F except {@code Ѐ Ѝ ѐ ѝ}, plus {@code Ґ ґ} (so
      * Russian, Ukrainian and Belarusian; 30 of the 160 code points U+0460–U+04FF), modern Greek
      * U+0384–U+03CE (not the archaic and Coptic letters), and symbols such as
      * {@code ₴ ≤ ≥ ≠ → ←}, in all four faces of {@code graph-compose-fonts} 1.1.0. Bold and
