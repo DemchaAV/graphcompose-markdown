@@ -682,7 +682,7 @@ class MarkdownCliTest {
     }
 
     private static final String NO_LAYOUT_TAIL =
-            " — Word breaks the pages itself, so a heading can end a page and a table row can split";
+            "; Word breaks the pages itself, so a heading can end a page and a table row can split";
 
     @Test
     void aDocxWrittenWithoutPageLayoutIsWarnedAndStillWritten() throws IOException {

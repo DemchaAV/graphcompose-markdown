@@ -112,7 +112,7 @@ class MarkdownDiagnosticTypesTest {
 
     @Test
     void aDocxWithoutLayoutQuotesTheReasonOnOneLineCutToEightyCharacters() {
-        String tail = " — Word breaks the pages itself, so a heading can end a page and a table row can split";
+        String tail = "; Word breaks the pages itself, so a heading can end a page and a table row can split";
 
         assertThat(new DocxLayoutSkipped("Table width 1000.0 exceeds 360.0").message())
                 .isEqualTo("DOCX written without page layout: Table width 1000.0 exceeds 360.0" + tail);

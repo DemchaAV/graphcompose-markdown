@@ -43,7 +43,7 @@ public record DocxLayoutSkipped(String reason) implements MarkdownDiagnostic {
 
     /**
      * Describes the problem, for example {@code DOCX written without page layout: Node
-     * 'ContainerNode[0]/Body[0]/TableNode[2]' requires outer height 2981.52498... — Word breaks the
+     * 'ContainerNode[0]/Body[0]/TableNode[2]' requires outer height 2981.52498...; Word breaks the
      * pages itself, so a heading can end a page and a table row can split}. The reason is put on
      * one line and cut to 80 characters.
      *
@@ -52,7 +52,7 @@ public record DocxLayoutSkipped(String reason) implements MarkdownDiagnostic {
     @Override
     public String message() {
         return "DOCX written without page layout: " + Texts.visible(Texts.oneLine(reason, REASON_LIMIT))
-                + " — Word breaks the pages itself, so a heading can end a page and a table row can split";
+                + "; Word breaks the pages itself, so a heading can end a page and a table row can split";
     }
 
     /**

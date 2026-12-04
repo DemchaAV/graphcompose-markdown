@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 class DocxLayoutSkippedTest {
 
     private static final String TAIL =
-            " — Word breaks the pages itself, so a heading can end a page and a table row can split";
+            "; Word breaks the pages itself, so a heading can end a page and a table row can split";
 
     /** A heading, then a one-row table whose cell holds {@code words} words, then a paragraph. */
     private static String document(int words) {
