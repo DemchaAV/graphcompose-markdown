@@ -43,9 +43,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
     shortcode as `source` and `:shortcode:` as `alt` (see Fixed); its message reads
     `line 3: emoji image not shown: rocket (shown as the emoji or as :rocket: text)`. An image
     whose alt text is its source between colons (`![:rocket:](rocket)`) gets the emoji wording
-    too; its document shows that alt text, as the message says. The check judges by what the
-    built-in renderers draw: an image only a custom `ImageNode` renderer can draw (an SVG, say)
-    is drawn by it as before, but still reported, and strict mode refuses the document.
+    too; its document shows that alt text, which the message's text half names. The check judges
+    by what the built-in renderers draw: an image only a custom `ImageNode` renderer can draw (an
+    SVG, say) is drawn by it as before, but still reported, and strict mode refuses the document.
 
   The character check reads the built document and logs nothing, so it reports the same on every
   render in the same JVM whatever the SLF4J binding. It runs once, on the first `diagnostics()`
@@ -240,8 +240,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   reported.** When the theme's `EmojiResolver` (the CLI's `-e DIR` included) returned bytes that
   are not a picture the outputs can draw (a damaged or cut-short PNG, say), `toPdfBytes()` and
   `toDocxBytes()` threw and `gcmd` wrote nothing; empty bytes fell back without a word. Both are
-  now shown as an emoji the resolver lacks is, the `graph-compose-emoji` glyph when that set
-  holds it, otherwise the `:shortcode:` text, and reported as an `UnavailableImage` (see Added);
+  now shown the way an emoji the resolver lacks is (the `graph-compose-emoji` glyph when that set
+  holds it, otherwise the `:shortcode:` text) and reported as an `UnavailableImage` (see Added);
   the CLI's `-e` help says so. An emoji the resolver has no image for is still not reported, and
   a drawable emoji image is drawn as before.
 - **Unicode emoji typed in the text are drawn in PDF and page images.** A typed emoji (`🚀 ✅ ⚠️`,
