@@ -9,10 +9,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **`Rendered.diagnostics()` reports what a document cannot keep as written.** A new package,
   `io.github.demchaav.markdown.diagnostics`, holds the sealed `MarkdownDiagnostic` (`message()`,
-  `line()`) and its four records; the list gives the unsupported places first, in document order
-  (footnotes last), then the images no output can show, then the lost characters. The hierarchy
-  is sealed and may grow in a later release: keep a `default` branch in a `switch` over it, since
-  an exhaustive `switch` without one stops compiling when a type is added.
+  `line()`) and its five records; the list gives the unsupported places first, in document order
+  (footnotes last), then the images no output can show, then the lost characters, then, once a
+  DOCX output has been written without page layout, that DOCX. The hierarchy is sealed and may
+  grow in a later release: keep a `default` branch in a `switch` over it, since an exhaustive
+  `switch` without one stops compiling when a type is added.
   - `UnsupportedContent(kind, raw, line)` for every raw HTML block, inline HTML tag, formula
     (`$...$`, `$$...$$`) and Mermaid diagram the outputs show as source, with its source line
     (`render(MarkdownDocument)` gives no lines). `UnsupportedKind` is `HTML_BLOCK`, `HTML_INLINE`,
@@ -46,6 +47,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
     too; its document shows that alt text, which the message's text half names. The check judges
     by what the built-in renderers draw: an image only a custom `ImageNode` renderer can draw (an
     SVG, say) is drawn by it as before, but still reported, and strict mode refuses the document.
+  - `DocxLayoutSkipped(reason)` for a DOCX written without page layout. When GraphCompose cannot
+    lay a document out on pages (a table row taller than a page, say), DOCX output is still
+    written, from the document's structure alone, so Word breaks the pages without the layout's
+    hints, and what only the layout carries, such as the page background, is lost.
+    `diagnostics()` lists it after such a DOCX output (`toDocxBytes` or either `writeDocx`); PDF
+    and page-image output never report it. `reason` is GraphCompose's own wording, which may
+    change with its version, and `line()` is always empty. The message reads
+    `DOCX written without page layout: <reason>; Word breaks the pages itself, so a heading can end a page and a table row can split`,
+    with the reason on one line and cut to 80 characters (ending in `...`), then any invisible
+    character in it written as `<U+XXXX>`.
 
   The character check reads the built document and logs nothing, so it reports the same on every
   render in the same JVM whatever the SLF4J binding. It runs once, on the first `diagnostics()`
@@ -82,8 +93,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   emoji are unchanged either way.
 - **CLI warnings.** After writing, `gcmd` prints each problem as a `warning: …` line on stderr
   (at most 20, then `… and K more`) and exits 0; unsupported places and unavailable images carry
-  their line (`warning: line N: …`). A DOCX gets no missing-glyph warnings. stdout carries only
-  the document.
+  their line (`warning: line N: …`). A DOCX gets no missing-glyph warnings, and one written
+  without page layout gets a warning for it last. stdout carries only the document.
 - **`EmbeddedFontsTheme.light()` and `.dark()` draw Cyrillic and symbols in PDF.** A ready theme
   in `io.github.demchaav.markdown.theme.packs`: the default theme with Fira Sans for text and
   headings and JetBrains Mono for code, and the default theme's colours, sizes and spacing. It
@@ -111,9 +122,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Characters an output would lose are refused by that output, before its first byte is
   written (no file is created): `toPdfBytes`, both `writePdf`, `toImages` and `toImage` for
   missing glyphs and removed characters, `toDocxBytes` and both `writeDocx` for removed characters
-  only. Because `render` refuses first, a document with both problems reports only its
-  unsupported places and unavailable images; the outputs refuse the lost characters once those
-  are fixed.
+  only. The DOCX outputs also refuse a document GraphCompose cannot lay out on pages
+  (`DocxLayoutSkipped`), in the same exception after any removed characters. Because `render`
+  refuses first, a document with both kinds of problem reports only its unsupported places and
+  unavailable images; the outputs refuse the rest once those are fixed.
 - **`render(...)` resolves every image once, and remote images are reported with the default
   resolver.** Every image, block and inline, is resolved through the theme's `ImageResolver` when
   the document is rendered, so an exception the resolver throws now comes from `render`. The
@@ -218,7 +230,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   than a page, the header row included, fails the PDF render with `AtomicNodeTooLargeException`,
   and the DOCX of such a document is written without layout, with no keep-with-next or
   keep-together anywhere in it, so in Word headings elsewhere in the document can end up alone at
-  a page bottom and short rows, code blocks, quotes and alerts can split.
+  a page bottom and short rows, code blocks, quotes and alerts can split; that DOCX is now
+  reported as `DocxLayoutSkipped` and refused in strict mode (see Added and Changed).
 - **DOCX headings are Word's Heading 1–6 at their Markdown level.** Every heading was one level
   too deep (`#` became Heading 2, `######` Heading 7), so Word's Navigation Pane, outline view and
   table of contents nested the whole document one level down. The PDF outline is unchanged.
@@ -295,7 +308,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   directories were created before the document was rendered, so a strict-mode refusal or a
   failed render left them on disk. They are now created only after the document renders and
   removed again if the file is not written; a directory that existed before is never touched.
-  The `--strict` help now names unavailable images among the refusals.
+  The `--strict` help now names unavailable images and a DOCX that would be written without page
+  layout among the refusals.
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.5.4.** A newline inside a rich-text run now breaks the
@@ -307,8 +321,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
   (`manual.pdf`, `manual-dark.pdf`) describe this release: diagnostics and strict mode, the
   embedded-fonts theme, the new line-break, image, anchor, list-indent and table-header rules,
-  and what happens to an empty or damaged emoji image; CONTRIBUTING explains how the benchmark's
-  known-failure listings work and how visual baselines are approved.
+  what happens to an empty or damaged emoji image, and a DOCX written without page layout;
+  CONTRIBUTING explains how the benchmark's known-failure listings work and how visual baselines
+  are approved.
 - `FontFamily.MONO_JETBRAINS` and the theming guide state what JetBrains Mono draws: the Cyrillic
   of Russian, Ukrainian and Belarusian (not `Ѐ Ѝ ѐ ѝ` or most other Cyrillic letters), modern
   Greek, and symbols such as `₴ ≤ ≥ ≠ → ←`. The font study, `docs/font-research.md`, now notes what
@@ -321,7 +336,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   code block or a heading is not;
   every row of a table whose rows fit a page, and a short code block, quote or alert, is marked to
   stay on one page (`w:cantSplit`), while a code block or quote taller than a page is not marked,
-  so Word may continue it on the next. A row taller than a page is not covered (see the
+  so Word may continue it on the next. A row taller than a page is not covered there;
+  `DocxLayoutSkippedTest` pins that such a DOCX has neither mark and is reported (see the
   header-row bullet under Fixed).
 - `NativeDocxTableTest` pins each Markdown table as one native Word table: a row per Markdown row
   and a cell per column on a regular grid, only the header row marked to repeat, the column
