@@ -2,6 +2,7 @@ package io.github.demchaav.markdown.cli;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -501,6 +502,96 @@ class MarkdownCliTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.err().lines()).hasSize(1).allMatch(l -> l.startsWith("Rendered "));
+    }
+
+    @Test
+    void strictHelpNamesEveryRefusalCase() {
+        CommandLine cmd = MarkdownCli.newCommandLine();
+        cmd.getCommandSpec().usageMessage().width(500); // one line per option: no wrapping to undo
+        String help = cmd.getUsageMessage(CommandLine.Help.Ansi.OFF).replaceAll("\\s+", " ");
+
+        assertThat(help).contains("--strict Fail on unsupported Markdown, unavailable images, or characters "
+                + "the output would lose, instead of degrading gracefully; no output is written.");
+    }
+
+    /**
+     * Each way strict mode refuses a document, written under {@code keep/<case>/deep/}: {@code keep}
+     * exists beforehand, the two levels below it do not. Unsupported Markdown and unavailable
+     * images are refused by {@code render}; lost characters only as the output is written.
+     */
+    @Test
+    void strictRefusalLeavesNoFileAndNoDirectoryBehind() throws IOException {
+        Path keep = Files.createDirectories(tmp.resolve("keep"));
+        record Case(String name, String markdown, String extension, List<String> err) {}
+        List<Case> cases = List.of(
+                new Case("html", "<div>raw html</div>\n", "pdf", List.of(
+                        "error: strict mode: 1 problem",
+                        "  line 1: unsupported block HTML kept as text: \"<div>raw html</div>\"")),
+                new Case("html-docx", "<div>raw html</div>\n", "docx", List.of(
+                        "error: strict mode: 1 problem",
+                        "  line 1: unsupported block HTML kept as text: \"<div>raw html</div>\"")),
+                new Case("image", "# T\n\n![a](missing.png)\n", "pdf", List.of(
+                        "error: strict mode: 1 problem",
+                        "  line 3: image not shown: missing.png (alt text kept)")),
+                new Case("image-docx", "# T\n\n![a](missing.png)\n", "docx", List.of(
+                        "error: strict mode: 1 problem",
+                        "  line 3: image not shown: missing.png (alt text kept)")),
+                new Case("glyph", "Жук\n", "pdf", List.of(
+                        "error: strict mode: 3 problems",
+                        "  font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"",
+                        "  font Helvetica has no glyph for U+0443 'у': the PDF draws '?' (1 time) near \"Жук\"",
+                        "  font Helvetica has no glyph for U+043A 'к': the PDF draws '?' (1 time) near \"Жук\"")),
+                new Case("removed-docx", "Жук \uE000\n", "docx", List.of(
+                        "error: strict mode: 1 problem",
+                        "  U+E000 is removed from the output (1 time) near \"Жук <U+E000>\"")));
+
+        for (Case c : cases) {
+            Path input = writeMarkdown(c.name() + ".md", c.markdown());
+            Path out = keep.resolve(c.name()).resolve("deep").resolve("out." + c.extension());
+
+            CliResult result = run(input.toString(), "--strict", "-o", out.toString());
+
+            assertThat(result.exitCode()).as(c.name()).isEqualTo(1);
+            assertThat(result.outBytes()).as(c.name()).isEmpty();
+            assertThat(result.err().lines().toList()).as(c.name()).isEqualTo(c.err());
+            assertThat(keep.resolve(c.name())).as(c.name()).doesNotExist();
+        }
+        assertThat(keep).isEmptyDirectory();
+    }
+
+    @Test
+    void nonStrictRunCreatesTheMissingOutputDirectories() throws IOException {
+        Path input = writeMarkdown("deep.md", "# Deep\n\nЖук\n");
+        for (String extension : List.of("pdf", "docx")) {
+            Path out = tmp.resolve("new-" + extension).resolve("a").resolve("b").resolve("out." + extension);
+
+            CliResult result = run(input.toString(), "-o", out.toString());
+
+            assertThat(result.exitCode()).isZero();
+            assertThat(out).isRegularFile();
+        }
+        assertValidPdf(Files.readAllBytes(tmp.resolve("new-pdf/a/b/out.pdf")));
+        assertValidDocxZip(Files.readAllBytes(tmp.resolve("new-docx/a/b/out.docx")));
+    }
+
+    /** An emoji file that is not an image makes the engine fail while the output is written. */
+    @Test
+    void failedRenderLeavesNoDirectoryBehind() throws IOException {
+        Path emoji = Files.createDirectories(tmp.resolve("emoji"));
+        Files.writeString(emoji.resolve("smile.png"), "not an image");
+        Path input = writeMarkdown("emoji.md", "Hi :smile:\n");
+        for (String extension : List.of("pdf", "docx")) {
+            Path top = tmp.resolve("failed-" + extension);
+            Path out = top.resolve("a").resolve("out." + extension);
+
+            CliResult result = run(input.toString(), "-e", emoji.toString(), "-o", out.toString());
+
+            assertThat(result.exitCode()).isEqualTo(1);
+            assertThat(result.outBytes()).isEmpty();
+            assertThat(result.err().lines().toList())
+                    .containsExactly("error: failed to render: No ImageReader found for raster image");
+            assertThat(top).doesNotExist();
+        }
     }
 
     @Test

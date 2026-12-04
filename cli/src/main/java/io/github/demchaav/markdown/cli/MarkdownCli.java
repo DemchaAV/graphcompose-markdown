@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -86,8 +87,8 @@ public final class MarkdownCli implements Callable<Integer> {
     private boolean monoJetbrains;
 
     @Option(names = {"--strict"},
-            description = "Fail on unsupported Markdown, or on characters the output would lose, "
-                    + "instead of degrading gracefully; no output is written.")
+            description = "Fail on unsupported Markdown, unavailable images, or characters the output "
+                    + "would lose, instead of degrading gracefully; no output is written.")
     private boolean strict;
 
     @Override
@@ -157,9 +158,7 @@ public final class MarkdownCli implements Callable<Integer> {
             } catch (MarkdownDiagnosticsException e) {
                 return strictModeFailure(e);
             } catch (Exception e) {
-                System.err.println("error: failed to render: "
-                        + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
-                return 1;
+                return renderFailure(e);
             }
             System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> <stdout>" + formatNote);
             printWarnings(rendered, outputFormat);
@@ -167,24 +166,37 @@ public final class MarkdownCli implements Callable<Integer> {
         }
 
         Path out = output != null ? output : defaultOutput(stdin, inputPath, outputFormat);
-        Path parent = out.toAbsolutePath().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
         MarkdownComposer.Rendered rendered;
         try {
             rendered = composer.render(markdown);
+        } catch (MarkdownDiagnosticsException e) {
+            return strictModeFailure(e);
+        } catch (Exception e) {
+            return renderFailure(e);
+        }
+
+        // The output's missing directories are made only once the document has rendered, and
+        // removed again if writing it fails: strict mode can still refuse the document at this
+        // point (writePdf / writeDocx check the characters the output would lose before the
+        // engine writes, and the engine needs the directory to exist), and a refused or failed
+        // run must leave nothing behind.
+        List<Path> created = createMissingDirectories(out.toAbsolutePath().getParent());
+        boolean written = false;
+        try {
             if (outputFormat == OutputFormat.DOCX) {
                 rendered.writeDocx(out);
             } else {
                 rendered.writePdf(out);
             }
+            written = true;
         } catch (MarkdownDiagnosticsException e) {
             return strictModeFailure(e);
         } catch (Exception e) {
-            System.err.println("error: failed to render: "
-                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
-            return 1;
+            return renderFailure(e);
+        } finally {
+            if (!written) {
+                removeEmptyDirectories(created);
+            }
         }
 
         System.err.println("Rendered " + (stdin ? "<stdin>" : input) + " -> " + out
@@ -220,6 +232,44 @@ public final class MarkdownCli implements Callable<Integer> {
                 + (problems.size() == 1 ? " problem" : " problems"));
         printList("  ", problems);
         return 1;
+    }
+
+    /** Rendering or writing failed for another reason: say why, exit 1. */
+    private static int renderFailure(Exception e) {
+        System.err.println("error: failed to render: "
+                + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+        return 1;
+    }
+
+    /**
+     * Creates {@code directory} and any missing ancestors.
+     *
+     * @return the directories this call created, deepest first; empty when none was missing
+     * @throws IOException if a directory cannot be created (a file stands in its place, say)
+     */
+    private static List<Path> createMissingDirectories(Path directory) throws IOException {
+        List<Path> missing = new ArrayList<>();
+        for (Path dir = directory; dir != null && Files.notExists(dir); dir = dir.getParent()) {
+            missing.add(dir);
+        }
+        if (!missing.isEmpty()) {
+            Files.createDirectories(directory);
+        }
+        return missing;
+    }
+
+    /**
+     * Removes the directories {@link #createMissingDirectories} made, deepest first, while they
+     * are empty; a directory that has gained content is kept, and so are its ancestors.
+     */
+    private static void removeEmptyDirectories(List<Path> created) {
+        for (Path dir : created) {
+            try {
+                Files.delete(dir);
+            } catch (IOException e) {
+                return;
+            }
+        }
     }
 
     /** Prints at most {@link #MAX_LISTED} diagnostics, then how many more there are. */
