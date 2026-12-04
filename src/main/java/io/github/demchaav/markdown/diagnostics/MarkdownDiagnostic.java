@@ -17,7 +17,8 @@ import java.util.OptionalInt;
  *   <li>{@link UnsupportedContent}: Markdown the library shows as its source text instead of
  *       rendering it;</li>
  *   <li>{@link UnavailableImage}: an image the outputs cannot show, so they show its alt text
- *       instead.</li>
+ *       instead; also a {@code :shortcode:} emoji whose image bytes cannot be shown, which the
+ *       outputs show as they show an emoji the emoji resolver lacks.</li>
  * </ul>
  *
  * <p>The hierarchy is sealed and may grow in a later release: a {@code switch} over it should

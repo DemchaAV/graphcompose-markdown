@@ -12,6 +12,12 @@ import java.util.Optional;
  * the classpath or a network CDN) to render real inline images. When the engine later
  * gains inline-SVG support, an SVG-based strategy can drop in behind this same seam
  * without touching the rest of the pipeline.</p>
+ *
+ * <p>{@code MarkdownComposer.render(...)} asks once per shortcode of the document, before any
+ * output is written; an exception the resolver throws is thrown from there. Bytes that
+ * are empty or not a picture the outputs can draw are not drawn: the emoji is shown as if the
+ * resolver had returned nothing, and is reported as an {@code UnavailableImage}, which strict
+ * mode refuses.</p>
  */
 @FunctionalInterface
 public interface EmojiResolver {
