@@ -55,8 +55,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
     and page-image output never report it. `reason` is GraphCompose's own wording, which may
     change with its version, and `line()` is always empty. The message reads
     `DOCX written without page layout: <reason>; Word breaks the pages itself, so a heading can end a page and a table row can split`,
-    with the reason on one line, invisible characters written as `<U+XXXX>`, and cut to 80
-    characters.
+    with the reason on one line and cut to 80 characters (ending in `...`), then any invisible
+    character in it written as `<U+XXXX>`.
 
   The character check reads the built document and logs nothing, so it reports the same on every
   render in the same JVM whatever the SLF4J binding. It runs once, on the first `diagnostics()`
@@ -231,7 +231,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
   and the DOCX of such a document is written without layout, with no keep-with-next or
   keep-together anywhere in it, so in Word headings elsewhere in the document can end up alone at
   a page bottom and short rows, code blocks, quotes and alerts can split; that DOCX is now
-  reported as `DocxLayoutSkipped` and refused in strict mode (see Added).
+  reported as `DocxLayoutSkipped` and refused in strict mode (see Added and Changed).
 - **DOCX headings are Word's Heading 1–6 at their Markdown level.** Every heading was one level
   too deep (`#` became Heading 2, `######` Heading 7), so Word's Navigation Pane, outline view and
   table of contents nested the whole document one level down. The PDF outline is unchanged.
