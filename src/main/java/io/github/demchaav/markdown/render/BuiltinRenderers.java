@@ -30,6 +30,7 @@ import io.github.demchaav.markdown.theme.RendererRegistry;
 import io.github.demchaav.markdown.theme.style.InlineStyle;
 import io.github.demchaav.markdown.theme.style.MarkdownStyles;
 import io.github.demchaav.markdown.theme.tokens.AlertColors;
+import io.github.demchaav.markdown.theme.tokens.FontFamily;
 import io.github.demchaav.markdown.theme.tokens.PageTokens;
 
 import java.util.ArrayList;
@@ -75,6 +76,21 @@ public final class BuiltinRenderers {
     }
 
     /**
+     * The style a paragraph built from rich text carries as its own: the engine's default
+     * style with the regular face of {@code family}. The engine falls back to a paragraph's
+     * own style wherever no run gives one — the DOCX paragraph mark after inline code, a run
+     * appended without a style — and, left unset, that style names Helvetica whatever fonts
+     * the theme uses. Only the font follows the theme; size and colour stay the engine's, so
+     * with the default theme's Helvetica this is the engine's default style itself.
+     *
+     * @param family the font family of the paragraph's text
+     * @return the paragraph's own text style
+     */
+    static DocumentTextStyle ownStyle(FontFamily family) {
+        return DocumentTextStyle.builder().fontName(family.resolve(false, false)).build();
+    }
+
+    /**
      * Renders a heading as a styled paragraph with space above it, attaches a PDF
      * bookmark (outline entry) at its level so the rendered document gets a navigable
      * heading tree in the viewer's outline pane, and declares a GitHub-style anchor so
@@ -101,7 +117,8 @@ public final class BuiltinRenderers {
             String planned = ctx.headingSlug(node);
             String anchor = planned != null ? planned : ctx.headingAnchor(title);
             Consumer<ParagraphBuilder> paragraph = p -> {
-                p.rich(rich).margin(new DocumentInsets(above, 0, 0, 0)).anchor(anchor);
+                p.rich(rich).textStyle(ownStyle(base.family())).margin(new DocumentInsets(above, 0, 0, 0))
+                        .anchor(anchor);
                 if (!title.isEmpty()) {
                     // The outline level is zero-based (0 is a root entry): H1 is 0, H6 is 5. DOCX
                     // export takes it as Word's heading level, so passing the Markdown level would
@@ -130,7 +147,7 @@ public final class BuiltinRenderers {
             // If this paragraph is the first to cite a footnote, anchor it so the note can link back.
             String backAnchor = ctx.footnoteBackAnchor(node.content());
             host.addParagraph(p -> {
-                p.rich(rich).lineSpacing(lineSpacing);
+                p.rich(rich).textStyle(ownStyle(base.family())).lineSpacing(lineSpacing);
                 if (backAnchor != null) {
                     p.anchor(backAnchor);
                 }
@@ -425,12 +442,14 @@ public final class BuiltinRenderers {
                 panel.softPanel(background, DocumentCornerRadius.right(style.cornerRadius()), style.padding());
                 panel.accentLeft(accent, style.accentWidth());
                 panel.keepTogether();
-                panel.addParagraph(p -> p.rich(rich -> {
-                    if (AlertIcons.append(rich, node.type(), accent, iconSize)) {
-                        rich.plain("  ");
-                    }
-                    rich.style(node.type().title(), titleStyle);
-                }));
+                // The spacer after the icon has no style of its own: it takes the paragraph's.
+                panel.addParagraph(p -> p.textStyle(ownStyle(ctx.tokens().typography().bodyFamily()))
+                        .rich(rich -> {
+                            if (AlertIcons.append(rich, node.type(), accent, iconSize)) {
+                                rich.plain("  ");
+                            }
+                            rich.style(node.type().title(), titleStyle);
+                        }));
                 childCtx.renderBlocks(node.content(), panel);
             });
         }
