@@ -585,6 +585,7 @@ class MarkdownCliTest {
         Path input = writeMarkdown("long.md", "# Long\n");
         for (String extension : List.of("pdf", "docx")) {
             Path top = tmp.resolve("failed-" + extension);
+            // NTFS, ext4 and APFS all refuse a file name longer than 255 characters.
             Path out = top.resolve("a").resolve("x".repeat(300) + "." + extension);
 
             CliResult result = run(input.toString(), "-o", out.toString());

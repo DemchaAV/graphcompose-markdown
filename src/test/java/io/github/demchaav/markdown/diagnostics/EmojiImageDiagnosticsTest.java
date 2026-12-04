@@ -150,6 +150,17 @@ class EmojiImageDiagnosticsTest {
     }
 
     @Test
+    void anExceptionTheResolverThrowsComesFromRender() {
+        MarkdownComposer throwing = MarkdownComposer.create(theme(s -> {
+            throw new IllegalStateException("emoji set offline");
+        }));
+
+        assertThatThrownBy(() -> throwing.render("Hi :rocket:\n"))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage("emoji set offline");
+    }
+
+    @Test
     void anEmojiTheResolverLacksIsNotReported() {
         MarkdownComposer.Rendered rendered = composer(SET, true).render("A :nosuchpng: and :rocket: here\n");
 

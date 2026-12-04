@@ -18,9 +18,9 @@ import java.util.OptionalInt;
  * {@code :shortcode:} text. An emoji the resolver gives nothing for is not reported.</p>
  *
  * <p>{@code MarkdownComposer.render(...)} resolves every image once to find these, block and
- * inline images alike, and every emoji shortcode once. In the default mode {@code Rendered.diagnostics()} lists them, in
- * document order; in strict mode {@code render} throws a {@link MarkdownDiagnosticsException}
- * listing them, so no output is ever written.</p>
+ * inline images alike, and every emoji shortcode once. In the default mode
+ * {@code Rendered.diagnostics()} lists them, in document order; in strict mode {@code render}
+ * throws a {@link MarkdownDiagnosticsException} listing them, so no output is ever written.</p>
  *
  * <p>The line is where the image or emoji stands in the Markdown source. It is empty for a
  * document built as a model, which has no source.</p>

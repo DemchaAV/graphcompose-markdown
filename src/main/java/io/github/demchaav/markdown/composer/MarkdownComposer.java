@@ -852,6 +852,8 @@ public final class MarkdownComposer {
             }
             Map<String, byte[]> checked = new HashMap<>();
             Map<String, byte[]> emoji = new HashMap<>();
+            // A null in emoji is either a shortcode the resolver lacks (not reported) or one whose
+            // bytes cannot be drawn (reported); only this set tells the two apart.
             Set<String> brokenEmoji = new HashSet<>();
             for (Place place : places) {
                 if (place.emoji()) {
