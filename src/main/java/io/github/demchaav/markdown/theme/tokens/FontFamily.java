@@ -18,7 +18,7 @@ import com.demcha.compose.font.FontName;
  * registers its bundled families in every document itself, so a theme only names the family.
  * Without the artifact, {@link TypographyTokens} that name such a family cannot be built: they
  * throw an {@link IllegalStateException} that names the artifact. A PDF embeds the faces it
- * draws, and a DOCX embeds the bundled families it names.</p>
+ * draws, and a DOCX embeds the faces it uses.</p>
  */
 public enum FontFamily {
 

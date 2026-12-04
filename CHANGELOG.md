@@ -38,10 +38,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
     GIF, BMP or TIFF, SVG, WebP and WBMP are not. Every output shows the alt text instead, or the
     source when the alt text is empty (an inline image used to show nothing then). The message
     reads `line 7: image not shown: diagram.png (alt text kept)`, or
-    `(no alt text, the source is shown)`; `render(MarkdownDocument)` gives no lines. The check
-    judges by what the built-in renderers draw: an image only a custom `ImageNode` renderer can
-    draw (an SVG, say) is drawn by it as before, but still reported, and strict mode refuses the
-    document.
+    `(no alt text, the source is shown)`; `render(MarkdownDocument)` gives no lines. A
+    `:shortcode:` emoji whose `EmojiResolver` bytes are empty or not drawable is one too, with the
+    shortcode as `source` and `:shortcode:` as `alt` (see Fixed); its message reads
+    `line 3: emoji image not shown: rocket (shown as the emoji or as :rocket: text)`. An image
+    whose alt text is its source between colons (`![:rocket:](rocket)`) gets the emoji wording
+    too; its document shows that alt text, as the message says. The check judges by what the
+    built-in renderers draw: an image only a custom `ImageNode` renderer can draw (an SVG, say)
+    is drawn by it as before, but still reported, and strict mode refuses the document.
 
   The character check reads the built document and logs nothing, so it reports the same on every
   render in the same JVM whatever the SLF4J binding. It runs once, on the first `diagnostics()`
@@ -102,7 +106,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Strict mode lists every problem at once, and refuses more.** `render(...)` now throws
   `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place instead of
   stopping at the first raw HTML; formulas and Mermaid diagrams, which passed before, are refused
-  too, and so is every image no output can show (`UnavailableImage`), which was accepted before.
+  too, and so is every image no output can show (`UnavailableImage`, an emoji image included),
+  which was accepted before.
   Characters an output would lose are refused by that output, before its first byte is
   written (no file is created): `toPdfBytes`, both `writePdf`, `toImages` and `toImage` for
   missing glyphs and removed characters, `toDocxBytes` and both `writeDocx` for removed characters
@@ -118,6 +123,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   `DefaultImageResolver` does not fetch remote addresses, so every `http://` or `https://` image
   (a README badge, say) is now an `UnavailableImage`: `gcmd` warns about each, and strict mode
   (`--strict` too) refuses the document. The resolver itself, its sandbox included, is unchanged.
+  The theme's `EmojiResolver` is asked the same way: once per `:shortcode:` of the document,
+  during `render` instead of while each output is built, so an exception it throws now comes
+  from `render` too.
 - **Small images are no longer enlarged.** A block image is drawn at its own size, one pixel to
   one point, and only made smaller, with one scale for both sides, to fit the width it stands in
   (a list or a quote narrows it) and the height of the page's text area; there is no setting to
@@ -228,6 +236,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Still: Word's picture description is `image` for a block image and empty for an inline one,
   because GraphCompose 2.5.4 has no public way to set it, and a PDF image has no `/Alt`, because
   the PDF is untagged.
+- **A `:shortcode:` emoji whose image cannot be drawn no longer stops the render, and is
+  reported.** When the theme's `EmojiResolver` (the CLI's `-e DIR` included) returned bytes that
+  are not a picture the outputs can draw (a damaged or cut-short PNG, say), `toPdfBytes()` and
+  `toDocxBytes()` threw and `gcmd` wrote nothing; empty bytes fell back without a word. Both are
+  now shown as an emoji the resolver lacks is, the `graph-compose-emoji` glyph when that set
+  holds it, otherwise the `:shortcode:` text, and reported as an `UnavailableImage` (see Added);
+  the CLI's `-e` help says so. An emoji the resolver has no image for is still not reported, and
+  a drawable emoji image is drawn as before.
 - **Unicode emoji typed in the text are drawn in PDF and page images.** A typed emoji (`🚀 ✅ ⚠️`,
   a ZWJ sequence such as `👩‍💻`) came out of the PDF as `?`. With the optional
   `graph-compose-emoji` artifact it is now drawn as the set's vector colour glyph, in tables,
@@ -290,9 +306,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Documentation
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
   (`manual.pdf`, `manual-dark.pdf`) describe this release: diagnostics and strict mode, the
-  embedded-fonts theme, and the new line-break, image, anchor, list-indent and table-header
-  rules; CONTRIBUTING explains how the benchmark's known-failure listings work and how visual
-  baselines are approved.
+  embedded-fonts theme, the new line-break, image, anchor, list-indent and table-header rules,
+  and what happens to an empty or damaged emoji image; CONTRIBUTING explains how the benchmark's
+  known-failure listings work and how visual baselines are approved.
 - `FontFamily.MONO_JETBRAINS` and the theming guide state what JetBrains Mono draws: the Cyrillic
   of Russian, Ukrainian and Belarusian (not `Ѐ Ѝ ѐ ѝ` or most other Cyrillic letters), modern
   Greek, and symbols such as `₴ ≤ ≥ ≠ → ←`. The font study, `docs/font-research.md`, now notes what
