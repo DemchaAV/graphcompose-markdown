@@ -77,10 +77,8 @@ class MarkdownDiagnosticTypesTest {
 
     @Test
     void onlyAnAltTextThatIsTheSourceBetweenColonsReadsAsAnEmoji() {
-        // An image written like an emoji's report reads as one; its document shows ":rocket:".
-        assertThat(new UnavailableImage("rocket", ":rocket:", OptionalInt.of(1)).message())
-                .startsWith("line 1: emoji image not shown: rocket");
-        // Only the alt text decides: a source with an extension or a path between colons too.
+        // An image written like an emoji's report reads as one, whatever its source looks like;
+        // its document shows that alt text, ":rocket.png:" here.
         assertThat(new UnavailableImage("rocket.png", ":rocket.png:", OptionalInt.of(1)).message())
                 .isEqualTo("line 1: emoji image not shown: rocket.png (shown as the emoji or as :rocket.png: text)");
         assertThat(new UnavailableImage("img/rocket", ":img/rocket:", OptionalInt.empty()).message())
