@@ -68,7 +68,9 @@ blockquotes, footnotes, `:::` custom blocks and an embedded image — all on tho
 - **Real PDF layout** — pagination, keep-together panels, GFM tables, vector list
   markers and footnotes, all from the GraphCompose engine.
 - **No mandatory font artifact.** The default themes use the PDF base-14 fonts;
-  JetBrains Mono is opt-in.
+  embedded fonts (Fira Sans, Lato, JetBrains Mono) are opt-in.
+- **Nothing lost silently.** `Rendered.diagnostics()` lists what a document cannot keep
+  as written; strict mode refuses such a document instead.
 - **Multiple entry points.** Render a Markdown string, a pre-parsed Flexmark
   `Document`, or a hand-built semantic model.
 
@@ -137,7 +139,7 @@ A composer is immutable and thread-safe — build it once and reuse it.
 | A parsed Flexmark **`Document`** | `composer.render(Document)` | bring your own parser/extensions; `:::` blocks are *not* extracted on this path |
 | A hand-built **`MarkdownDocument`** | `composer.render(MarkdownDocument)` | the stable semantic-model hand-off point |
 
-Each returns a `Rendered`, with PDF, PNG, and **DOCX (beta)** outputs (all throw `DocumentRenderingException` on a render failure):
+Each returns a `Rendered`, with PDF, PNG, and **DOCX (beta)** outputs (all throw `DocumentRenderingException` on a render failure; in strict mode, also `MarkdownDiagnosticsException`):
 
 | Get this out | Call | Notes |
 |---|---|---|
@@ -158,7 +160,8 @@ byte[] bytes = composer.render("# Hello").toPdfBytes();                   // str
 
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
-`AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`. No Java at all? The
+`AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`, and `EmbeddedFontsTheme` for
+Cyrillic and symbols ([Rich fonts](#rich-fonts-optional)). No Java at all? The
 [`gcmd` CLI](#command-line-cli) renders a file straight from the shell.
 
 Want **page numbers**? Footers are off by default; derive a theme with `FooterTokens`:
@@ -201,6 +204,12 @@ java -jar cli/target/graph-compose-markdown-cli.jar docs/guide.md -o build/guide
 cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pdf
 ```
 
+After writing, the CLI prints each problem it finds (see
+[Diagnostics and strict mode](#diagnostics-and-strict-mode)) as a `warning: …` line on
+stderr, at most 20, and exits 0 (a DOCX gets no missing-glyph warnings: Word keeps those
+characters); stdout carries only the document. With `--strict` it prints
+`error: strict mode: N problems` and the list instead, writes no output file, and exits 1.
+
 | Option | Meaning |
 |---|---|
 | `INPUT` | Markdown file, or `-` for stdin |
@@ -210,7 +219,7 @@ cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pd
 | `-i, --images DIR` | Base dir for relative image paths (default: the input file's dir) |
 | `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline |
 | `--mono-jetbrains` | Render code in bundled JetBrains Mono |
-| `--strict` | Fail on unsupported Markdown instead of degrading |
+| `--strict` | Fail on unsupported Markdown, unavailable images, or characters the output would lose; no output is written |
 | `-h, --help` / `-V, --version` | Usage / version |
 
 ### Shortcut: the `gcmd` wrapper
@@ -243,6 +252,22 @@ autolinking** and clickable **`[text](#heading)` internal links**), ordered & un
 shortcodes** (`:rocket:`), **YAML front matter** (a `---` … `---` title block), and
 `:::` custom blocks (e.g. callouts).
 
+A few rules worth knowing:
+
+- **Line breaks.** A plain line break in the source (a soft break) is a space in the style of
+  the text around it. Two trailing spaces, a trailing backslash or `<br>` (a hard break)
+  start a new line in PDF and DOCX, in paragraphs, list items, quotes, headings, footnotes
+  and table cells.
+- **Tables.** Columns share the width by their content: short columns stay narrow, long text
+  gets the room. A table's header row repeats on every page the table continues on, in PDF
+  and DOCX; in DOCX a Markdown table is a native Word table (a long table inside a quote is
+  written as one table per page piece, each starting with the header row).
+- **Images.** A block image is drawn at its own size (one pixel to one point) and only made
+  smaller, to fit the width it stands in and the page. An image no output can show (a
+  missing file, a remote address the resolver does not fetch, SVG, WebP, a damaged file)
+  shows its alt text, or its source when the alt text is empty, and is reported (see
+  below).
+
 Emoji shortcodes resolve in priority order: an **inline image** from a configured
 `EmojiResolver` (the override seam — e.g. `ClasspathEmojiResolver` over your own
 `<shortcode>.png` files); else a **crisp colour vector glyph** when the optional
@@ -259,6 +284,10 @@ since PDF fonts carry no emoji glyphs. Opting in to the vector set is one depend
 </dependency>
 ```
 
+With the same artifact, Unicode emoji typed in the text (`🚀 ✅ ⚠️`) are drawn as its vector
+glyphs in PDF and page images; a DOCX keeps them as text, which Word draws in its own font.
+An emoji the set does not hold (skin tones, keycaps, flags) stays text and is reported.
+
 **Geometric emoji**
 typed literally — coloured circles `🔴🟢🟡`, squares `🟥🟩`, `🔺`, diamonds `🔶🔷` and
 stars `⭐` — render as **native vector shapes** in their own colour (no font, no image),
@@ -267,7 +296,7 @@ instead of a missing-glyph `?`.
 Headings also become a **navigable PDF outline** — the viewer's bookmark/outline pane
 mirrors the document's heading tree and **opens automatically** when the document has
 headings (opt out via `MarkdownComposer.builder().openOutline(false)`) — and each
-declares a **GitHub-style anchor**, so
+declares a **GitHub-style anchor** (GitHub's rule: `Install & Run` → `install--run`), so
 `[text](#heading)` links jump straight to it as native PDF go-to actions (footnote markers
 jump to their note and back the same way). A standalone **`[TOC]`** (or `[[_TOC_]]`) line
 expands into an **auto-generated, clickable table of contents** — one link per heading,
@@ -281,9 +310,33 @@ MarkdownTheme book = MarkdownTheme.builder(DefaultMarkdownTheme.light())
         .build();
 ```
 
-Content the library does not model (raw HTML blocks, inline HTML) is **surfaced as raw
-text rather than silently dropped**; `MarkdownComposer.builder().strictMode(true)`
-rejects such a document instead, for pipelines that must fail loudly.
+## Diagnostics and strict mode
+
+Content the library does not model (raw HTML, `$...$` formulas, Mermaid diagrams) is
+**shown as its source rather than silently dropped**, and an image no output can show is
+replaced by its alt text. `Rendered.diagnostics()` lists every such place, together with
+the characters an output would lose (a character the PDF font has no glyph for, drawn as
+`?`; a private-use or control character, dropped):
+
+```java
+MarkdownComposer.Rendered rendered = composer.render(md);
+for (MarkdownDiagnostic problem : rendered.diagnostics()) {
+    System.err.println(problem.message());   // e.g. line 3: unsupported inline HTML kept as text: "<u>"
+}
+rendered.writePdf(Path.of("doc.pdf"));
+```
+
+The four kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedContent`,
+`UnavailableImage`, `MissingGlyph` and `RemovedCharacter`. The hierarchy is sealed but may
+grow, so keep a `default` branch in a `switch` over it.
+
+For pipelines that must fail loudly, `MarkdownComposer.builder().strictMode(true)` refuses
+the document instead: `render(...)` throws `MarkdownDiagnosticsException` listing every
+unsupported place and unavailable image, and each output refuses, before writing anything,
+the characters it would lose. The exception extends `UnsupportedMarkdownException`, so
+existing `catch` blocks keep working. The default `DefaultImageResolver` does not fetch
+remote addresses, so an `https://` image (a README badge, say) is reported, and refused in
+strict mode, unless you plug in a resolver that fetches it.
 
 ## Architecture
 
@@ -357,6 +410,10 @@ Markdown, reskinned:
 MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
 ```
 
+The same package also has `EmbeddedFontsTheme.light()` / `.dark()`, the default theme in
+embedded fonts for Cyrillic and symbols (needs `graph-compose-fonts`, see
+[Rich fonts](#rich-fonts-optional)).
+
 Full theming guide: **[docs/theming.md](docs/theming.md)**.
 
 ## Custom renderers — change *how* Markdown renders
@@ -396,25 +453,50 @@ from the theme's `SyntaxColors` token group (light/dark palettes).
 
 ### Rich fonts (optional)
 
-The default themes use the PDF **base-14** fonts (Helvetica / Times / Courier). To
-render code in **JetBrains Mono**, add the bundled-fonts artifact and upgrade any
-theme with `BundledFonts`:
+The default themes use the PDF **base-14** fonts (Helvetica / Times / Courier), which have
+no Cyrillic, Greek or symbols such as `≤ ≥ ≠ → ←`: the PDF draws those as `?` and
+`diagnostics()` reports each as a `MissingGlyph`. Embedded fonts come from the optional
+bundled-fonts artifact:
 
 ```xml
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-fonts</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
+With it on the classpath, pick one of:
+
 ```java
-MarkdownTheme theme = BundledFonts.jetBrainsMonoCode(DefaultMarkdownTheme.light());
+// the default theme in Fira Sans (text, headings) and JetBrains Mono (code)
+MarkdownTheme embedded = EmbeddedFontsTheme.light();          // or .dark()
+
+// any theme with only its code in JetBrains Mono
+MarkdownTheme monoCode = BundledFonts.jetBrainsMonoCode(DefaultMarkdownTheme.light());
+
+// or name a bundled family in your own tokens: FIRA_SANS, LATO, MONO_JETBRAINS
+MarkdownTheme base = DefaultMarkdownTheme.light();
+MarkdownTokens t = base.tokens();
+MarkdownTheme lato = MarkdownTheme.builder(base)
+        .tokens(t.withTypography(t.typography()
+                .withBodyFamily(FontFamily.LATO)
+                .withHeadingFamily(FontFamily.LATO)))
+        .build();
 ```
 
 <p align="center"><img src="assets/readme/sample-jetbrains.png" width="420" alt="Code rendered in JetBrains Mono"></p>
 
-The dependency is declared `optional`, so it only ships if you ask for it.
+`EmbeddedFontsTheme` draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` in PDF, and
+its DOCX embeds both families. It has a cost: these fonts have a taller line than
+Helvetica and Courier (a body line about a fifth taller, a code line about three fifths),
+so a document takes more pages, and a DOCX grows by about 1.1 MB. Arabic and Japanese are
+not in these fonts and are still drawn as `?` and reported.
+
+The dependency is declared `optional`, so it only ships if you ask for it. Without it,
+`EmbeddedFontsTheme`, `BundledFonts.jetBrainsMonoCode` and any `TypographyTokens` that
+name a bundled family throw an `IllegalStateException` naming
+`io.github.demchaav:graph-compose-fonts`, before anything is rendered.
 
 ## Bring your own AST
 

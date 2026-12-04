@@ -21,6 +21,41 @@ The suite includes fixture-driven smoke tests over `src/test/resources/markdown/
 text). `SamplePdfGenerationTest` writes preview PDFs/PNGs into the gitignored
 `preview/` directory — handy for eyeballing output locally.
 
+### The rendering benchmark and its known failures
+
+`src/test/resources/markdown/benchmark/rendering-benchmark.md` is a fixed document that
+exercises every hard case; it is never edited to make a run pass. `BenchmarkCorpusTest`
+renders it to PDF and DOCX and accepts **exactly** the failures listed in
+`src/test/resources/markdown/benchmark/known-failures/`. Each listing is one file, named
+`<section>-<what>.txt` (for example `1.5-pdf-cyrillic-missing.txt`), with two lines:
+
+```text
+check: <the id of one check>
+observed: <exactly what the check reports>
+```
+
+A new failure fails the test and must be fixed, not listed. When a change fixes a listed
+failure, the test fails with `… is out of date: … no longer fails as listed`: delete that
+file in the same pull request.
+
+### Visual baselines
+
+`BenchmarkVisualRegressionTest` compares every page of the benchmark, in the default light
+and dark themes, with the PNG baselines in `src/test/resources/visual-baselines/`; a single
+pixel that differs beyond a small per-channel tolerance fails the page, and the images to
+review are written under `target/visual-diffs/`.
+The baselines show today's output, known defects included, not a picture of correct output.
+
+When a change moves pages on purpose, rewrite the baselines on your machine:
+
+```bash
+./mvnw -B -ntp test -Dtest=BenchmarkVisualRegressionTest -Dgraphcompose.visual.approve=true
+```
+
+Approving is refused in CI (when the `CI` environment variable is set). Commit the changed
+PNG files with the change that moved them; reviewers check them in the pull request's diff,
+like any other change.
+
 ## Branch workflow
 
 ```text
@@ -58,6 +93,7 @@ src/main/java/io/github/demchaav/markdown/
   render/      NodeRenderer SPI, RenderContext, built-in renderers
   extension/   SyntaxHighlighter SPI, ImageResolver, BundledFonts, custom-block parser
   composer/    MarkdownComposer — the public entry point
+  diagnostics/ MarkdownDiagnostic and its kinds, MarkdownDiagnosticsException
 ```
 
 See [docs/architecture.md](docs/architecture.md) for how these fit together.

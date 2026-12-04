@@ -36,13 +36,19 @@ engine handles measurement, line breaking and pagination.
 | `renderBlock(node, host)` | `void` | dispatch one child block through the registry |
 | `renderBlocks(nodes, host)` | `void` | dispatch a list of child blocks |
 | `highlighter()` | `SyntaxHighlighter` | tokenize code for highlighting |
-| `images()` | `ImageResolver` | resolve image sources |
+| `images()` | `ImageResolver` | the theme's own resolver, for a custom `ImageNode` renderer: it gets every source's bytes, an SVG's included |
 | `withTextColor(color)` | `RenderContext` | a context whose inline text defaults to `color` |
 | `availableWidth()` | `double` | the width in points a block may take here: the theme's content width at the top level, less the insets of every container around it |
 | `withAvailableWidth(width)` | `RenderContext` | a context for a container's children whose content area is `width` points wide |
 
 **Always read styling from `ctx`, never hard-code values** — that is what lets a token
 change cascade across the whole theme.
+
+`render(...)` resolves every image once and the built-in renderers draw exactly the bytes
+found drawable then. A custom `ImageNode` renderer that draws a format the built-ins cannot
+(an SVG, say) still works, but `Rendered.diagnostics()` reports that image as an
+`UnavailableImage`, and strict mode refuses the document, because the check judges by what
+the built-in renderers draw.
 
 ## Example: a labelled code block
 
@@ -217,6 +223,7 @@ A heading or TOC renderer needs the anchors the built-ins plan up front (so its 
 navigable). Those are on `RenderContext`: `ctx.headingSlug(headingNode)` returns the planned,
 document-unique slug for a heading — use it rather than `ctx.headingAnchor(title)`, which
 allocates a *fresh* slug and would desync your anchor from what `[TOC]` and `[text](#slug)`
-jump to — and `ctx.tocEntries()` returns the document's headings (level, text, slug) as public
+jump to; the slug follows GitHub's rule, so `## Install & Run` gets `install--run` — and
+`ctx.tocEntries()` returns the document's headings (level, text, slug) as public
 `TocEntry` records for a custom `NodeRenderer<TocNode>` to lay out. `BookTocRenderer` is built on
 exactly these.

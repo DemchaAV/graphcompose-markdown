@@ -24,7 +24,7 @@ Pure cosmetic values, grouped:
 |-------|-------|
 | `ColorTokens` | text, muted text, accent, links, surface (the page background), code background, quote bar, rules, table row background |
 | `TypographyTokens` | body / heading / code font families, body & code sizes, line spacing, the six heading sizes |
-| `SpacingTokens` | block gaps, paddings, table cell padding |
+| `SpacingTokens` | block gaps, paddings, the top-level list indent (`listIndent`), table cell padding |
 | `ShapeTokens` | corner radii, border/line weights |
 | `PageTokens` | page size, margins, content width, `keepHeadingWithNext` |
 | `SyntaxColors` | code highlight colors (keyword, string, comment, number, annotation, function) |
@@ -55,6 +55,12 @@ MarkdownTokens tokens = base.tokens().withPage(
 `InlineStyle` via `headingInline(level)`. Renderers read styling exclusively from here
 (via the `RenderContext`), never from literal values — so a token change cascades
 everywhere automatically.
+
+`ListStyle.indent` (from `SpacingTokens.listIndent`) places only a **top-level** list's
+markers. A nested list's markers stand at its parent item's text column, so each level
+steps in by its parent's marker and gap, not by a fixed amount. A `[TOC]` still indents
+each level by `indent`. Item text hangs: wrapped lines and an item's later paragraphs,
+code blocks and tables start where its text starts, not under the marker.
 
 ## Layer 3 — node renderers
 
@@ -99,6 +105,7 @@ standard renderers.
 | `AcademicTheme.light()` | serif body, generous leading, wide margins |
 | `MinimalTheme.light()` | monochrome, hairline rules, lots of whitespace |
 | `BusinessReportTheme.light()` | serif headings over a sans body, navy + teal |
+| `EmbeddedFontsTheme.light()` / `.dark()` | the default theme in embedded Fira Sans and JetBrains Mono, for Cyrillic and symbols (needs `graph-compose-fonts`, see [Rich fonts](#rich-fonts-optional)) |
 
 ```java
 MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
@@ -120,25 +127,66 @@ change *which* spans get colored (the tokenizer), swap the highlighter — see
 
 ## Rich fonts (optional)
 
-The default themes use the PDF base-14 fonts, so the core needs no font artifact. To
-render code in JetBrains Mono, add `io.github.demchaav:graph-compose-fonts` (declared
-`optional`) and upgrade a theme:
+The default themes use the PDF base-14 fonts (Helvetica, Times, Courier), so the core
+needs no font artifact. Those fonts have no Cyrillic, Greek or symbols such as
+`≤ ≥ ≠ → ←`: the PDF draws them as `?`, and `Rendered.diagnostics()` reports each as a
+`MissingGlyph` (a DOCX keeps them as text). For those, add
+`io.github.demchaav:graph-compose-fonts` (declared `optional`) and name a bundled family:
+
+| `FontFamily` | Font | Draws |
+|---|---|---|
+| `FIRA_SANS` | Fira Sans | Latin, Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` |
+| `LATO` | Lato | Latin, Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` |
+| `MONO_JETBRAINS` | JetBrains Mono | Latin, Cyrillic and Greek; for code |
+
+Each family has its regular, bold, italic and bold-italic faces; the engine picks the face
+from the text's decoration, and registers the bundled families in every document itself,
+so a theme only names the family. Three ways to use them:
 
 ```java
-MarkdownTheme theme = BundledFonts.jetBrainsMonoCode(DefaultMarkdownTheme.light());
+// a ready theme: Fira Sans for text and headings, JetBrains Mono for code
+MarkdownTheme embedded = EmbeddedFontsTheme.light();        // or .dark()
+
+// only the code font of any theme
+MarkdownTheme monoCode = BundledFonts.jetBrainsMonoCode(GitHubTheme.light());
+
+// your own tokens
+MarkdownTokens t = base.tokens();
+MarkdownTheme lato = MarkdownTheme.builder(base)
+        .tokens(t.withTypography(t.typography()
+                .withBodyFamily(FontFamily.LATO)
+                .withHeadingFamily(FontFamily.LATO)))
+        .build();
 ```
 
-`BundledFonts` registers the font family into the render session (the theme carries a
-list of `FontFamilyDefinition`s) and switches the code token family to
-`FontFamily.MONO_JETBRAINS`. Body and headings are untouched. Because bundled fonts
-resolve weight/slant from the registered source set rather than from distinct font
-names, the rich code path is intended for regular-weight code.
+`EmbeddedFontsTheme` keeps the default theme's colours, sizes and spacing. A PDF embeds the
+faces it draws, and a DOCX embeds the bundled families it names. The cost: these fonts
+have a taller line than Helvetica and Courier, a body line about a fifth taller and a code
+line about three fifths, so a document takes more pages; a DOCX grows by about 1.1 MB, and
+its line heights are written as "at least" instead of exact. Arabic and Japanese are not
+in these fonts: they are still drawn as `?` and reported.
+
+Without the artifact on the runtime classpath, `TypographyTokens` that name `FIRA_SANS`,
+`LATO` or `MONO_JETBRAINS` (as body, heading or code family) refuse to build: they throw an
+`IllegalStateException` that names `io.github.demchaav:graph-compose-fonts`, and so do
+`EmbeddedFontsTheme.light()` / `.dark()` and `BundledFonts.jetBrainsMonoCode`. The error comes
+when the theme is built, not halfway through a render.
 
 ## Images
 
 `MarkdownTheme.builder().imageResolver(...)` sets the `ImageResolver` SPI used to load
 `![alt](src)` sources (the composer uses the theme's resolver). The default resolves
 local and classpath paths; network fetching is opt-in (implement your own resolver).
+
+`render(...)` resolves every image once, through the theme's resolver. A block image is
+drawn at its own size, one pixel to one point, and only made smaller, with one scale for
+both sides, to fit the width it stands in (a list or a quote narrows it) and the page's
+text area; an inline image keeps to the line height and is never enlarged. An image the
+resolver gives no bytes for (a missing file, a path outside a sandboxed folder, a remote
+address the default resolver does not fetch), or whose bytes are not a JPEG, PNG, GIF, BMP
+or TIFF the outputs can read (SVG, WebP, a damaged file), is shown as its alt text, or its
+source when the alt text is empty, and reported by `Rendered.diagnostics()` as an
+`UnavailableImage`; strict mode refuses the document.
 
 See also: [architecture.md](architecture.md) · [custom-renderers.md](custom-renderers.md)
 
