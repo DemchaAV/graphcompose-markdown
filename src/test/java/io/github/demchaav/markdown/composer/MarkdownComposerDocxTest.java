@@ -515,4 +515,14 @@ class MarkdownComposerDocxTest {
             Thread.currentThread().setContextClassLoader(prev);
         }
     }
+
+    /** A layout failure is named as the DOCX export names it: its message, else its class name. */
+    @Test
+    void aLayoutFailureIsNamedByItsMessageOrItsClassName() {
+        assertThat(MarkdownComposer.reasonOf(new IllegalStateException("too tall"))).isEqualTo("too tall");
+        assertThat(MarkdownComposer.reasonOf(new IllegalStateException()))
+                .isEqualTo("java.lang.IllegalStateException");
+        assertThat(MarkdownComposer.reasonOf(new IllegalArgumentException(" \n")))
+                .isEqualTo("java.lang.IllegalArgumentException");
+    }
 }

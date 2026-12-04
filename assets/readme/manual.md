@@ -264,7 +264,7 @@ for (MarkdownDiagnostic problem : rendered.diagnostics()) {
 rendered.writePdf(Path.of("doc.pdf"));
 ```
 
-There are four kinds, each with a `message()` and, when the source line is known, a
+There are five kinds, each with a `message()` and, when the source line is known, a
 `line()`:
 
 | Diagnostic | What it reports |
@@ -273,11 +273,18 @@ There are four kinds, each with a `message()` and, when the source line is known
 | `UnavailableImage` | an image shown as its alt text, or an emoji whose image cannot be drawn |
 | `MissingGlyph` | a character the PDF font cannot draw (drawn as `?`) |
 | `RemovedCharacter` | a private-use or control character every output drops |
+| `DocxLayoutSkipped` | a DOCX written without page layout, so Word breaks its pages alone and the page background is left out |
 
 A message reads like `line 3: unsupported inline HTML kept as text: "<u>"`. With
 `builder().strictMode(true)`, `render(...)` throws a `MarkdownDiagnosticsException` listing
 every unsupported place and unavailable image at once, and each output refuses, before it
 writes anything, the characters it would lose.
+
+`DocxLayoutSkipped` comes from DOCX output only: a document that cannot be laid out on pages
+(a table row taller than a page) makes the PDF fail, while the DOCX is written without page
+layout, so a heading can end a page and a table row can split, and a dark theme's page colour
+is lost. `diagnostics()` lists it once
+that DOCX is written; strict mode refuses the DOCX instead.
 
 This manual has none of them: it renders clean.
 

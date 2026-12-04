@@ -89,8 +89,9 @@ public final class MarkdownCli implements Callable<Integer> {
     private boolean monoJetbrains;
 
     @Option(names = {"--strict"},
-            description = "Fail on unsupported Markdown, unavailable images, or characters the output "
-                    + "would lose, instead of degrading gracefully; no output is written.")
+            description = "Fail on unsupported Markdown, unavailable images, characters the output "
+                    + "would lose, or a DOCX that would be written without page layout, instead of "
+                    + "degrading gracefully; no output is written.")
     private boolean strict;
 
     @Override
@@ -179,9 +180,9 @@ public final class MarkdownCli implements Callable<Integer> {
 
         // The output's missing directories are made only once the document has rendered, and
         // removed again if writing it fails: strict mode can still refuse the document at this
-        // point (writePdf / writeDocx check the characters the output would lose before the
-        // engine writes, and the engine needs the directory to exist), and a refused or failed
-        // run must leave nothing behind.
+        // point (writePdf / writeDocx check the characters the output would lose, and writeDocx
+        // the page layout, before the engine writes, and the engine needs the directory to
+        // exist), and a refused or failed run must leave nothing behind.
         List<Path> created = createMissingDirectories(out.toAbsolutePath().normalize().getParent());
         boolean written = false;
         try {
@@ -209,8 +210,9 @@ public final class MarkdownCli implements Callable<Integer> {
 
     /**
      * Warns on stderr about what the written output does not keep as written: Markdown shown as
-     * its source (raw HTML, formulas, Mermaid), then the characters it lost. DOCX keeps the
-     * characters the PDF font lacks, so a DOCX gets no missing-glyph warnings.
+     * its source (raw HTML, formulas, Mermaid), then the characters it lost, then a DOCX written
+     * without page layout. DOCX keeps the characters the PDF font lacks, so a DOCX gets no
+     * missing-glyph warnings.
      */
     private static void printWarnings(MarkdownComposer.Rendered rendered, OutputFormat outputFormat) {
         List<MarkdownDiagnostic> found;

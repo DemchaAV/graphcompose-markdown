@@ -512,8 +512,9 @@ class MarkdownCliTest {
         cmd.getCommandSpec().usageMessage().width(500); // one line per option: no wrapping to undo
         String help = cmd.getUsageMessage(CommandLine.Help.Ansi.OFF).replaceAll("\\s+", " ");
 
-        assertThat(help).contains("--strict Fail on unsupported Markdown, unavailable images, or characters "
-                + "the output would lose, instead of degrading gracefully; no output is written.");
+        assertThat(help).contains("--strict Fail on unsupported Markdown, unavailable images, characters "
+                + "the output would lose, or a DOCX that would be written without page layout, instead of "
+                + "degrading gracefully; no output is written.");
     }
 
     @Test
@@ -672,6 +673,71 @@ class MarkdownCliTest {
         CliResult piped = run(input.toString(), "--strict", "-e", emoji.toString(), "-o", "-");
         assertThat(piped.exitCode()).isEqualTo(1);
         assertThat(piped.outBytes()).isEmpty();
+    }
+
+    /** A table whose one row is taller than a page: the engine cannot lay it out. */
+    private static String tallRowMarkdown() {
+        return "# Rows\n\n| ID | Description |\n|---|---|\n| row | " + "layout ".repeat(3000).strip()
+                + " |\n";
+    }
+
+    private static final String NO_LAYOUT_TAIL =
+            "; Word breaks the pages itself, so a heading can end a page and a table row can split";
+
+    @Test
+    void aDocxWrittenWithoutPageLayoutIsWarnedAndStillWritten() throws IOException {
+        Path input = writeMarkdown("tall.md", tallRowMarkdown());
+        Path out = tmp.resolve("tall.docx");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertValidDocxZip(Files.readAllBytes(out));
+        List<String> lines = result.err().lines().toList();
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(0)).startsWith("Rendered ");
+        assertThat(lines.get(1)).startsWith("warning: DOCX written without page layout: Node '")
+                .endsWith("..." + NO_LAYOUT_TAIL);
+
+        CliResult piped = run(input.toString(), "-f", "docx", "-o", "-");
+        assertThat(piped.exitCode()).isZero();
+        assertValidDocxZip(piped.outBytes());
+        assertThat(piped.err().lines().toList()).hasSize(2).last(as(STRING))
+                .startsWith("warning: DOCX written without page layout: ");
+    }
+
+    @Test
+    void strictModeRefusesADocxWithoutPageLayoutAndLeavesNothingBehind() throws IOException {
+        Path input = writeMarkdown("tall-strict.md", tallRowMarkdown());
+        Path top = tmp.resolve("strict-tall");
+        Path out = top.resolve("deep").resolve("out.docx");
+
+        CliResult result = run(input.toString(), "--strict", "-o", out.toString());
+
+        assertThat(result.exitCode()).isEqualTo(1);
+        assertThat(result.outBytes()).isEmpty();
+        List<String> lines = result.err().lines().toList();
+        assertThat(lines).hasSize(2);
+        assertThat(lines.get(0)).isEqualTo("error: strict mode: 1 problem");
+        assertThat(lines.get(1)).startsWith("  DOCX written without page layout: Node '").endsWith(NO_LAYOUT_TAIL);
+        assertThat(top).doesNotExist();
+
+        CliResult piped = run(input.toString(), "--strict", "-f", "docx", "-o", "-");
+        assertThat(piped.exitCode()).isEqualTo(1);
+        assertThat(piped.outBytes()).isEmpty();
+        assertThat(piped.err()).startsWith("error: strict mode: 1 problem");
+    }
+
+    @Test
+    void aPdfOfADocumentThatCannotBeLaidOutFailsWithoutTheDocxWarning() throws IOException {
+        Path input = writeMarkdown("tall-pdf.md", tallRowMarkdown());
+        Path out = tmp.resolve("tall.pdf");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isEqualTo(1);
+        assertThat(out).doesNotExist();
+        assertThat(result.err()).startsWith("error: failed to render: ").doesNotContain("DOCX written");
     }
 
     @Test
