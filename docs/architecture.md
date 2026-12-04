@@ -107,14 +107,36 @@ composer.render(md).writeDocx(Path.of("out.docx"));
 composer.render(md).writeDocx(outputStream);
 ```
 
-## Unsupported content & strict mode
+## Unsupported content, diagnostics & strict mode
 
 A document engine must not lose content silently. When the mapper meets a block or
 inline element it does not model (a raw HTML block, unmodelled inline HTML, …) it does
 **not** drop it — it preserves the original source in an `UnsupportedBlockNode` /
-`UnsupportedInlineRun`, which a renderer surfaces as raw text. For pipelines that would
-rather fail than emit unfaithful output, `MarkdownComposer.builder().strictMode(true)`
-rejects such a document with `UnsupportedMarkdownException` instead.
+`UnsupportedInlineRun`, which a renderer surfaces as raw text. Formulas (`$...$`,
+`$$...$$`) and Mermaid diagrams are shown as their source too, and an image no output can
+show is replaced by its alt text.
+
+`Rendered.diagnostics()` reports all of it as a list of `MarkdownDiagnostic`s
+(`io.github.demchaav.markdown.diagnostics`), each with a `message()` and, where the source
+line is known, a `line()`:
+
+| Diagnostic | Reports | Found |
+|---|---|---|
+| `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source | by `render(...)` |
+| `UnavailableImage` | an image the theme's `ImageResolver` gives no drawable bytes for | by `render(...)`, which resolves every image once |
+| `MissingGlyph` | a character the PDF font has no glyph for (the PDF draws `?`) | by a check of the built document |
+| `RemovedCharacter` | a private-use, unassigned or control character the outputs drop | by a check of the built document |
+
+The character check runs once, on the first `diagnostics()` call or the first PDF or
+page-image output, on the document as the PDF output builds it, and its result is kept.
+`render(MarkdownDocument)` gives no source lines.
+
+For pipelines that would rather fail than emit unfaithful output,
+`MarkdownComposer.builder().strictMode(true)` refuses instead: `render(...)` throws a
+`MarkdownDiagnosticsException` (a subclass of `UnsupportedMarkdownException`) listing every
+unsupported place and unavailable image, and each output throws it, before writing its first
+byte, for the characters it would lose (PDF and page images: missing glyphs and removed
+characters; DOCX: removed characters only, since it keeps the others as text).
 
 ## Why decouple the parser?
 

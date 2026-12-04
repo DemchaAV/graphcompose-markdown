@@ -97,6 +97,13 @@ class ManualTest {
         }
     }
 
+    /** The manual says it "renders clean": nothing in it is shown as source, replaced or lost. */
+    @Test
+    void theManualHasNoDiagnostics() throws Exception {
+        assertThat(manualComposer().renderFile(BASE.resolve("manual.md")).diagnostics()).isEmpty();
+        assertThat(darkManualComposer().renderFile(BASE.resolve("manual.md")).diagnostics()).isEmpty();
+    }
+
     @Test
     void theDarkManualRendersTheSameDocumentReskinned() throws Exception {
         byte[] light = manualComposer().renderFile(BASE.resolve("manual.md")).toPdfBytes();

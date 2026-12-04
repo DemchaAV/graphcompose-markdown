@@ -9,15 +9,19 @@ import io.github.demchaav.markdown.theme.tokens.MarkdownTokens;
 
 /**
  * Opt-in helpers for the bundled fonts shipped by the {@code graph-compose-fonts}
- * artifact (JetBrains Mono, IBM Plex, …). The core themes use only the PDF base-14
- * fonts, so they need no font dependency; call these to upgrade a theme to a richer
- * code font.
+ * artifact. The default theme uses only the PDF base-14 fonts, so it needs no font
+ * dependency; call {@link #jetBrainsMonoCode(MarkdownTheme)} to give any theme a richer code font while it keeps its own
+ * text font. For text and headings in an embedded font as well, use
+ * {@link io.github.demchaav.markdown.theme.packs.EmbeddedFontsTheme}, or name
+ * {@link FontFamily#FIRA_SANS} or {@link FontFamily#LATO} in the theme's
+ * {@link io.github.demchaav.markdown.theme.tokens.TypographyTokens}.
  *
  * <p><strong>Requires {@code io.github.demchaav:graph-compose-fonts} on the runtime
  * classpath.</strong> This library declares that artifact {@code optional}, so a
  * consumer that calls {@code BundledFonts} must add the dependency themselves.
- * Without the font resources, {@link #jetBrainsMonoCode(MarkdownTheme)} throws
- * (the family is not found) rather than silently rendering the wrong font.</p>
+ * Without it, {@link #jetBrainsMonoCode(MarkdownTheme)} throws an
+ * {@link IllegalStateException} that names the artifact, rather than letting a render
+ * fail later or a DOCX name a font it cannot embed.</p>
  *
  * <pre>{@code
  * MarkdownTheme theme = BundledFonts.jetBrainsMonoCode(DefaultMarkdownTheme.light());
@@ -31,13 +35,16 @@ public final class BundledFonts {
 
     /**
      * Returns a copy of {@code base} that renders code in <em>JetBrains Mono</em>:
-     * the font family is registered into the render session and the code token
-     * family is switched to {@link FontFamily#MONO_JETBRAINS}. Body and heading
-     * fonts are left untouched.
+     * the code token family is switched to {@link FontFamily#MONO_JETBRAINS}, and the
+     * family's definition is added to the theme's
+     * {@linkplain MarkdownTheme#fontFamilies() font families}. Body and heading fonts are
+     * left untouched. Bold and italic code resolve to the same family name: the engine
+     * selects the face from the text's decoration.
      *
      * @param base the theme to upgrade
      * @return a new theme that renders code in JetBrains Mono
-     * @throws IllegalStateException if the bundled font family is not on the classpath
+     * @throws IllegalStateException if {@code io.github.demchaav:graph-compose-fonts} is not
+     *                               on the runtime classpath; the message names it
      */
     public static MarkdownTheme jetBrainsMonoCode(MarkdownTheme base) {
         return withBundledCodeFont(base, FontName.JETBRAINS_MONO, FontFamily.MONO_JETBRAINS);

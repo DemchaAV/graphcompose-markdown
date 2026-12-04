@@ -51,7 +51,7 @@ Three **optional** companion artifacts unlock extras; add them only if you want 
 | Artifact | What it adds |
 |---|---|
 | `graph-compose-render-docx` | Editable Word (DOCX) export (beta) |
-| `graph-compose-fonts` | JetBrains Mono for code (`BundledFonts.jetBrainsMonoCode(theme)`) |
+| `graph-compose-fonts` | Embedded fonts for Cyrillic and symbols (`EmbeddedFontsTheme`, `BundledFonts`) |
 | `graph-compose-emoji` | Noto vector emoji: `:rocket:` just works :rocket: |
 
 Requires Java 17+.
@@ -186,8 +186,31 @@ MarkdownTheme custom = MarkdownTheme.builder(base)
 ```
 
 Ready-made packs ship in `io.github.demchaav.markdown.theme.packs`: `GitHubTheme`
-(light/dark), `AcademicTheme`, `MinimalTheme`, `BusinessReportTheme` --- plus
-`DefaultMarkdownTheme.light()` / `.dark()`.
+(light/dark), `AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`, `EmbeddedFontsTheme`
+(light/dark) --- plus `DefaultMarkdownTheme.light()` / `.dark()`.
+
+## Embedded fonts
+
+The default themes draw in the PDF's built-in fonts (Helvetica, Times, Courier). They need
+no font artifact, but they have no Cyrillic, no Greek and no symbols such as arrows,
+comparison signs or the hryvnia sign: the PDF draws each of those as `?` and the library
+reports it (see [Diagnostics and strict mode](#diagnostics-and-strict-mode)). With the
+optional `graph-compose-fonts` artifact on the classpath, `EmbeddedFontsTheme` draws them:
+
+```java
+MarkdownTheme theme = EmbeddedFontsTheme.light();   // or .dark()
+```
+
+It is the default theme in Fira Sans for text and headings and JetBrains Mono for code,
+with the same colours, sizes and spacing; a DOCX embeds both families. Any theme can name
+the bundled families itself, `FontFamily.FIRA_SANS`, `LATO` or `MONO_JETBRAINS`, through its
+typography tokens, or keep its text font and take only JetBrains Mono for code with
+`BundledFonts.jetBrainsMonoCode(theme)`.
+
+The cost: these fonts have a taller line, so a document takes more pages, and a DOCX grows
+by about 1.1 MB. Arabic and Japanese are not in these fonts. Without the artifact, the theme
+and any tokens that name a bundled family throw an `IllegalStateException` naming
+`io.github.demchaav:graph-compose-fonts` --- at once, not halfway through a render.
 
 # Navigation and page chrome
 
@@ -221,8 +244,40 @@ MarkdownTheme book = MarkdownTheme.builder(base)
 - **Emoji override** --- an `EmojiResolver` supplying PNG bytes wins over the vector set.
 - **Syntax highlighting** --- plug a grammar-based `SyntaxHighlighter` via
   `builder().highlighter(...)`; colors stay theme tokens.
-- **Strict mode** --- `builder().strictMode(true)` rejects unsupported content (raw HTML)
-  instead of surfacing it as literal text.
+- **Strict mode** --- `builder().strictMode(true)` refuses what the document cannot keep as
+  written; see the next section.
+
+# Diagnostics and strict mode
+
+Nothing is lost silently. Raw HTML, formulas and Mermaid diagrams are shown as their
+source; an image no output can show (a missing file, a remote address the default resolver
+does not fetch, an SVG) is replaced by its alt text. `diagnostics()` lists every such place,
+and every character an output would lose:
+
+```java
+MarkdownComposer.Rendered rendered = composer.render(markdown);
+for (MarkdownDiagnostic problem : rendered.diagnostics()) {
+    System.err.println(problem.message());
+}
+rendered.writePdf(Path.of("doc.pdf"));
+```
+
+There are four kinds, each with a `message()` and, when the source line is known, a
+`line()`:
+
+| Diagnostic | What it reports |
+|:---|:---|
+| `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source |
+| `UnavailableImage` | an image shown as its alt text |
+| `MissingGlyph` | a character the PDF font cannot draw (drawn as `?`) |
+| `RemovedCharacter` | a private-use or control character every output drops |
+
+A message reads like `line 3: unsupported inline HTML kept as text: "<u>"`. With
+`builder().strictMode(true)`, `render(...)` throws a `MarkdownDiagnosticsException` listing
+every unsupported place and unavailable image at once, and each output refuses, before it
+writes anything, the characters it would lose.
+
+This manual has none of them: it renders clean.
 
 # Command line
 
@@ -233,7 +288,13 @@ gcmd README.md -t github-dark          # theme by name
 gcmd docs/guide.md -o out/guide.pdf    # explicit output
 gcmd docs/guide.md -o out/guide.docx   # Word DOCX (beta)
 cat notes.md | gcmd - -o notes.pdf     # stdin
+gcmd docs/guide.md --strict            # fail instead of writing a degraded file
 ```
+
+After writing, `gcmd` prints each diagnostic as a `warning: ...` line on stderr and exits 0
+(a DOCX gets no missing-glyph warnings: Word keeps those characters).
+With `--strict` it prints `error: strict mode: N problems` and the list, writes no file and
+exits 1.
 
 # Runnable examples
 
@@ -250,7 +311,8 @@ composer --- the self-referential proof that the pipeline works:
 MarkdownTheme base = DefaultMarkdownTheme.light();
 MarkdownTheme manualTheme = MarkdownTheme.builder(base)
         .renderer(TocNode.class, new BookTocRenderer())           // page-numbered contents
-        .tokens(base.tokens().withFooter(FooterTokens.pageNumbers()))
+        .tokens(base.tokens().withFooter(                          // muted ink, both themes
+                FooterTokens.pageNumbers().withColor(base.tokens().colors().muted())))
         .imageResolver(new DefaultImageResolver(Path.of("assets", "readme")))
         .build();
 
