@@ -23,6 +23,9 @@
 #   THEMES=light     light, dark or "light dark"
 #   HEAP=2g          -Xmx of every measuring JVM
 #   QUICK=1          a dry run: allows fewer runs, and marks every result as not a measurement
+case "${BASH_VERSION:-}" in
+    ''|[0-4].*) echo "$0 needs bash 5 or later" >&2; exit 2 ;;
+esac
 set -euo pipefail
 
 if [ $# -lt 3 ]; then
@@ -58,6 +61,12 @@ if [ "$WARMUP" -lt 1 ]; then
     echo "WARMUP must be at least 1: the parallel figure compares threads with a warm-up render" >&2
     exit 2
 fi
+for knob in PAR_RUNS LARGE_WARMUP; do
+    if [ "${!knob}" -lt 1 ]; then
+        echo "$knob must be at least 1, not '${!knob}'" >&2
+        exit 2
+    fi
+done
 if [ "$QUICK" != 1 ]; then
     if [ "$RUNS" -lt 20 ] || [ "$COLD_RUNS" -lt 20 ] || [ "$LEAK_RENDERS" -lt 100 ]; then
         echo "a full run needs RUNS>=20, COLD_RUNS>=20 and LEAK_RENDERS>=100 (QUICK=1 for a dry run)" >&2
@@ -69,6 +78,37 @@ here="$(cd "$(dirname "$0")" && pwd)"
 sep=':'
 windows=0
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sep=';'; windows=1 ;; esac
+
+physical() {   # physical <path>: its absolute path with links resolved; the path need not exist yet
+    local p="$1" rest="" base part parts
+    while [ ! -d "$p" ]; do
+        rest="$(basename "$p")/$rest"
+        p="$(dirname "$p")"
+    done
+    base="$(cd "$p" && pwd -P)"
+    # The part that does not exist yet holds no links: fold its "." and ".." by name.
+    IFS=/ read -ra parts <<< "$rest"
+    for part in "${parts[@]}"; do
+        case "$part" in
+        ''|.) ;;
+        ..) base="$(dirname "$base")" ;;
+        *) base="${base%/}/$part" ;;
+        esac
+    done
+    echo "$base"
+}
+# Nothing is written into the repository: a results root inside it is refused.
+if top="$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)"; then
+    top="$(physical "$top")"
+    under="$(physical "$root")/"
+    if [ "$windows" = 1 ]; then top="${top,,}"; under="${under,,}"; fi
+    case "$under" in
+    "$top"/*)
+        echo "the results root $root is inside the repository $top; use a folder outside it" >&2
+        exit 2
+        ;;
+    esac
+fi
 
 check_corpus() {
     local actual

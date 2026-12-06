@@ -88,7 +88,7 @@ public final class PerfHarness {
             "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png", "images/square.png");
 
     /**
-     * Text the output must contain, once per copy at least. Plain ASCII from sections spread over
+     * Text the output must contain exactly once per copy. Plain ASCII from sections spread over
      * the whole benchmark, so a copy that lost a section or a copy that was never added shows.
      */
     static final List<String> MARKERS = List.of(
