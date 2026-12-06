@@ -169,6 +169,97 @@ class CustomBlockLinesTest {
     }
 
     @Test
+    void aFormulaOnAFenceLineIsNotContent() {
+        String markdown = """
+                :::note $x$
+                Inside $y$
+                :::
+
+                After $z$
+                """;
+
+        assertThat(unsupported(markdown)).extracting(UnsupportedContent::raw, UnsupportedContent::line)
+                .containsExactly(tuple("$y$", OptionalInt.of(2)), tuple("$z$", OptionalInt.of(5)));
+    }
+
+    @Test
+    void dollarsOnBothSidesOfAFenceAreNotAFormula() {
+        // Each side is its own segment: "$5" and "x$" are money, not one formula across the fence.
+        String markdown = """
+                Price $5
+                :::note
+                x$ more
+                :::
+                """;
+
+        assertThat(unsupported(markdown)).isEmpty();
+    }
+
+    @Test
+    void aFormulaAfterAnHtmlBlockLeftOpenInsideABlockIsFound() {
+        // The HTML block ends at the block's fence, so the formula after it is shown, and found.
+        String markdown = """
+                :::note
+                <div>
+                :::
+                After $x$
+                """;
+
+        assertThat(unsupported(markdown)).extracting(UnsupportedContent::kind, UnsupportedContent::line)
+                .containsExactly(
+                        tuple(UnsupportedKind.HTML_BLOCK, OptionalInt.of(2)),
+                        tuple(UnsupportedKind.FORMULA, OptionalInt.of(4)));
+    }
+
+    @Test
+    void aFootnoteDefinedInsideABlockNamesItsLine() {
+        String markdown = """
+                Text[^1]
+
+                :::note
+
+                [^1]: A note with ![pic](gone.png)
+
+                :::
+                """;
+
+        assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("gone.png", "pic", OptionalInt.of(5)));
+    }
+
+    @Test
+    void anHtmlBlockLeftOpenInsideABlockEndsAtItsFence() {
+        String markdown = """
+                :::note
+                <div>
+                text
+                :::
+
+                After <kbd>k</kbd>
+                """;
+
+        assertThat(unsupported(markdown)).extracting(UnsupportedContent::kind, UnsupportedContent::line)
+                .containsExactly(
+                        tuple(UnsupportedKind.HTML_BLOCK, OptionalInt.of(2)),
+                        tuple(UnsupportedKind.HTML_INLINE, OptionalInt.of(6)),
+                        tuple(UnsupportedKind.HTML_INLINE, OptionalInt.of(6)));
+    }
+
+    @Test
+    void anImageInAFootnoteNamesItsLine() {
+        String markdown = """
+                :::note
+                Text[^1]
+                :::
+
+                [^1]: A note with ![pic](gone.png)
+                """;
+
+        assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("gone.png", "pic", OptionalInt.of(5)));
+    }
+
+    @Test
     void strictModeRefusesWithTheSameLines() {
         String markdown = """
                 :::note

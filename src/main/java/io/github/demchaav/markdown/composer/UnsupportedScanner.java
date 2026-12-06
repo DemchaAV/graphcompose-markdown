@@ -58,7 +58,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * Finds every place in a document that the library shows as its Markdown source instead of
@@ -68,16 +67,11 @@ import java.util.function.Supplier;
  * <p>The semantic model says <em>what</em> is shown as source: an {@link UnsupportedBlockNode},
  * an {@link UnsupportedInlineRun}, a {@code mermaid} code block. It carries no positions, and the
  * mapper unescapes text, so {@code \$5\$} and {@code $5$} look the same there. When the Flexmark
- * tree of the source is at hand, it gives the line of each model place and finds the formulas,
- * reading the text as written (escapes intact, code spans masked). A model built by hand has no
- * source: its places have no line, and formulas are found in its plain text.</p>
- *
- * <p>With {@code :::} custom blocks the model is mapped segment by segment, while the source
- * tree is one parse of the whole text. They agree except where a {@code :::} line sits inside or
- * against other Markdown that the whole-text parse reads differently (an HTML block left open
- * over a fence, a formula's dollars on both sides of a fence, a {@code $...$} on the fence line
- * itself): there a formula can be missed or found where none is shown, and a place keeps its
- * model position without a line.</p>
+ * trees of the source are at hand, they give the line of each model place and find the formulas,
+ * reading the text as written (escapes intact, code spans masked). With {@code :::} custom blocks
+ * the trees are the segments the body was mapped from, so a fence line is not searched. A model
+ * built by hand has no source: its places have no line, and formulas are found in its plain
+ * text.</p>
  *
  * <p>Inline HTML inside image alt text or inside a reference with no definition is shown as
  * part of that text, not modelled as HTML, so it is not reported.</p>
@@ -103,12 +97,12 @@ final class UnsupportedScanner {
      * as they are rendered).
      *
      * @param document the semantic document
-     * @param source   gives the Flexmark tree the document was mapped from, or {@code null} when
-     *                 there is none (a hand-built model); called only when it can matter
+     * @param source   the Flexmark trees the document was mapped from, or {@code null} when there
+     *                 are none (a hand-built model); read only when it can matter
      * @param mapper   numbers the footnotes of the source the same way the model did
      * @return an immutable list, empty when everything is rendered
      */
-    static List<UnsupportedContent> scan(MarkdownDocument document, Supplier<Document> source,
+    static List<UnsupportedContent> scan(MarkdownDocument document, SourceTrees source,
                                          FlexmarkAstMapper mapper) {
         ModelWalk walk = new ModelWalk(source == null);
         walk.blocks(document.blocks());
@@ -120,15 +114,14 @@ final class UnsupportedScanner {
         if (walk.found.isEmpty() && !walk.sawDollar) {
             return List.of(); // no place, and no text that could hold a formula
         }
-        return locate(walk.found, source.get(), mapper);
+        return locate(walk.found, source, mapper);
     }
 
     // ------------------------------------------------------------------ the rules, one per kind
 
     /**
-     * HTML_BLOCK: a block the mapper keeps as source (a raw HTML block, an HTML comment). Inside
-     * a {@code :::} block the model's HTML block ends at the closing fence, while the whole-text
-     * parse runs it on over the fence line: the source block starts with the model's.
+     * HTML_BLOCK: a block the mapper keeps as source (a raw HTML block, an HTML comment): the
+     * source block starts with the model's.
      */
     private static Found htmlBlock(UnsupportedBlockNode node) {
         String raw = lf(node.raw());
@@ -282,7 +275,7 @@ final class UnsupportedScanner {
 
     // ------------------------------------------------------------------ locating in the source
 
-    private static List<UnsupportedContent> locate(List<Found> found, Document source, FlexmarkAstMapper mapper) {
+    private static List<UnsupportedContent> locate(List<Found> found, SourceTrees source, FlexmarkAstMapper mapper) {
         List<Node> order = renderOrder(source, mapper);
         Map<Node, Integer> index = new IdentityHashMap<>();
         for (int i = 0; i < order.size(); i++) {
@@ -304,7 +297,7 @@ final class UnsupportedScanner {
             if (at >= 0) {
                 cursor = at + 1;
                 lastKey = at;
-                line = OptionalInt.of(lineOf(source, order.get(at).getStartOffset()));
+                line = OptionalInt.of(source.line(order.get(at)));
             }
             // A place not found in the source keeps its model position, without a line.
             placed.add(new Placed(lastKey, new UnsupportedContent(place.kind(), place.raw(), line)));
@@ -317,9 +310,10 @@ final class UnsupportedScanner {
                 for (int[] range : formulas(text)) {
                     int start = text.offsets.get(range[0]);
                     int end = text.offsets.get(range[1] - 1) + 1;
-                    String raw = source.getChars().subSequence(start, end).toString();
+                    String raw = node.getDocument().getChars().subSequence(start, end).toString();
                     placed.add(new Placed(index.get(text.nodes.get(range[0])),
-                            new UnsupportedContent(UnsupportedKind.FORMULA, raw, OptionalInt.of(lineOf(source, start)))));
+                            new UnsupportedContent(UnsupportedKind.FORMULA, raw,
+                                    OptionalInt.of(source.line(node, start)))));
                 }
             }
         }
@@ -328,16 +322,19 @@ final class UnsupportedScanner {
     }
 
     /**
-     * The Flexmark nodes in the order the model renders them: the body (footnote definitions
-     * left out), then each referenced footnote definition by its number. An unreferenced
-     * definition is not rendered, so it is not scanned.
+     * The Flexmark nodes in the order the model renders them: the body's segments (footnote
+     * definitions left out), then each referenced footnote definition of the whole text by its
+     * number. An unreferenced definition is not rendered, so it is not scanned.
      */
-    private static List<Node> renderOrder(Document source, FlexmarkAstMapper mapper) {
+    private static List<Node> renderOrder(SourceTrees source, FlexmarkAstMapper mapper) {
         List<Node> order = new ArrayList<>();
-        preOrder(source, order);
-        Map<String, Integer> numbers = mapper.numberFootnotes(source);
+        for (Document segment : source.segments()) {
+            preOrder(segment, order);
+        }
+        Document whole = source.whole();
+        Map<String, Integer> numbers = mapper.numberFootnotes(whole);
         List<FootnoteBlock> definitions = new ArrayList<>();
-        for (Node child = source.getFirstChild(); child != null; child = child.getNext()) {
+        for (Node child = whole.getFirstChild(); child != null; child = child.getNext()) {
             if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
                 definitions.add(block);
             }
@@ -377,10 +374,6 @@ final class UnsupportedScanner {
 
     private static String label(FootnoteBlock block) {
         return block.getText() == null ? "" : block.getText().toString().trim();
-    }
-
-    private static int lineOf(Document source, int offset) {
-        return source.getLineNumber(offset) + 1;
     }
 
     /** The text of an inline container as written: escapes kept, code and HTML masked. */
