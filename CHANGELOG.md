@@ -95,8 +95,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   document renders them. The text outside a fence and each block's content are separate segments;
   the lines that open and close a block belong to none. A node's source line is then
   `firstLine + tree.getLineNumber(node.getStartOffset())`. Footnote definitions come from one
-  parse of the whole text, which is not handed over. Offsets are in the text with `\r\n` and a
-  lone `\r` read as `\n`, and a segment of blank lines only is not handed over.
+  parse of the whole text; for a text with no custom block the document is mapped from that parse
+  alone, and it is the only tree handed over, with first line 1. Offsets are in the text with
+  `\r\n` and a lone `\r` read as `\n`, and a segment of blank lines only is not handed over.
 - **`InlineRenderer.withTypedEmojiDrawn(boolean)`** returns a renderer with the same resolvers
   that either draws the Unicode emoji typed in the text as the optional `graph-compose-emoji`
   set's glyphs (`true`, the default of every constructor, so existing callers and custom
@@ -324,6 +325,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Changed). With `EmbeddedFontsTheme`, the rendering benchmark's PDF and DOCX name only the fonts
   it embeds, Fira Sans and JetBrains Mono, so a reader no longer substitutes a font for Helvetica.
   The default theme's PDF and DOCX are unchanged.
+- **An unclosed code fence at the end of a document without `:::` blocks no longer ends in an
+  empty line.** With custom blocks on (the default), such a document ending in a line end was read
+  with one more, blank, line at its end, which the open code block took in, so in PDF and DOCX its
+  code ended in an empty line that `customBlocks(false)` did not show. Still: a document with `:::`
+  blocks is read as before, so a code block left open after its last `:::` block still ends in that
+  empty line.
 - **CLI: `--strict` and a failed render leave no new directory behind.** The output's missing
   directories were created before the document was rendered, so a strict-mode refusal or a
   failed render left them on disk. They are now created only after the document renders and
