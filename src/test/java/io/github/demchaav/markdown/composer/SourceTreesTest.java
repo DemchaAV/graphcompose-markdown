@@ -4,6 +4,7 @@ import com.vladsch.flexmark.util.ast.Document;
 import io.github.demchaav.markdown.extension.CustomBlockParser;
 import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 import io.github.demchaav.markdown.parser.FlexmarkMarkdownParser;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -18,6 +19,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link SourceTrees#line(com.vladsch.flexmark.util.ast.Node, int)} gives, for every position of
@@ -29,7 +31,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SourceTreesTest {
 
     private static final FlexmarkMarkdownParser PARSER = new FlexmarkMarkdownParser();
-    private static final CustomBlockParser CUSTOM = new CustomBlockParser(PARSER, new FlexmarkAstMapper());
+    private static final FlexmarkAstMapper MAPPER = new FlexmarkAstMapper();
+    private static final CustomBlockParser CUSTOM = new CustomBlockParser(PARSER, MAPPER);
 
     static Stream<String> texts() {
         String benchmark = benchmark();
@@ -73,11 +76,54 @@ class SourceTreesTest {
             firstLines.put(tree, firstLine);
         });
         String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-        SourceTrees source = SourceTrees.of(segments, firstLines, () -> PARSER.parse(normalized));
+        SourceTrees source = SourceTrees.of(segments, firstLines, normalized, PARSER::parse);
         for (Document segment : segments) {
             assertSameLines(source, segment, firstLines.get(segment));
         }
-        assertSameLines(source, source.whole(), 1);
+        if (normalized.contains("[^")) {
+            assertSameLines(source, source.whole(), 1);
+        }
+    }
+
+    @Test
+    void aTextWithNoFootnoteDefinitionIsNotParsedWhole() {
+        List<String> parsed = new ArrayList<>();
+        SourceTrees source = SourceTrees.of(List.of(PARSER.parse("Text [link](x) and ^caret.\n")), Map.of(),
+                "Text [link](x) and ^caret.\n", text -> {
+                    parsed.add(text);
+                    return PARSER.parse(text);
+                });
+        assertThat(source.footnotes(MAPPER)).isEmpty();
+        assertThat(parsed).isEmpty();
+        assertThatThrownBy(source::whole).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aTextWithAFootnoteDefinitionIsParsedWholeOnceAndGivesTheUsedDefinitionsByNumber() {
+        String text = "B[^b] then A[^a].\n\n[^a]: first\n\n[^unused]: never\n\n[^b]: second\n";
+        List<String> parsed = new ArrayList<>();
+        SourceTrees source = SourceTrees.of(List.of(PARSER.parse(text)), Map.of(), text, whole -> {
+            parsed.add(whole);
+            return PARSER.parse(whole);
+        });
+        List<String> labels = source.footnotes(MAPPER).stream().map(block -> block.getText().toString()).toList();
+        assertThat(labels).containsExactly("b", "a");
+        assertThat(source.footnotes(MAPPER)).isSameAs(source.footnotes(MAPPER));
+        assertThat(parsed).containsExactly(text);
+    }
+
+    @Test
+    void theDiagnosticsOfATextWithoutFootnotesKeepTheirLines() {
+        String text = ":::note\nInside <b>bold</b> and $x$\n:::\n\nAfter <i>it</i> and $$y$$\r\n";
+        List<String> lines = MarkdownComposer.create(io.github.demchaav.markdown.theme.DefaultMarkdownTheme.light())
+                .render(text).diagnostics().stream().map(Object::toString).toList();
+        assertThat(lines).containsExactly(
+                "UnsupportedContent[kind=HTML_INLINE, raw=<b>, line=OptionalInt[2]]",
+                "UnsupportedContent[kind=HTML_INLINE, raw=</b>, line=OptionalInt[2]]",
+                "UnsupportedContent[kind=FORMULA, raw=$x$, line=OptionalInt[2]]",
+                "UnsupportedContent[kind=HTML_INLINE, raw=<i>, line=OptionalInt[5]]",
+                "UnsupportedContent[kind=HTML_INLINE, raw=</i>, line=OptionalInt[5]]",
+                "UnsupportedContent[kind=FORMULA, raw=$$y$$, line=OptionalInt[5]]");
     }
 
     /** Every position of the tree, one past its end and a little beyond included. */

@@ -73,7 +73,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -155,8 +154,9 @@ public final class MarkdownComposer {
         if (customBlocksEnabled) {
             // The ::: pre-pass maps the body in segments, and each segment's tree gives the lines
             // of its places. Footnote definitions are mapped from one parse of the whole text,
-            // normalised as the pre-pass does, made only when a place needs a line. The pre-pass
-            // parses the whole text for footnotes too, but keeps that tree to itself.
+            // normalised as the pre-pass does, made only when a place needs a line and the text
+            // has a footnote definition. The pre-pass parses the whole text for footnotes too,
+            // but keeps that tree to itself.
             List<com.vladsch.flexmark.util.ast.Document> segments = new ArrayList<>();
             Map<com.vladsch.flexmark.util.ast.Document, Integer> firstLines = new IdentityHashMap<>();
             MarkdownDocument document = customBlockParser.parse(text, (tree, firstLine) -> {
@@ -164,7 +164,7 @@ public final class MarkdownComposer {
                 firstLines.put(tree, firstLine);
             });
             String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-            return toRendered(document, SourceTrees.of(segments, firstLines, () -> parser.parse(normalized)),
+            return toRendered(document, SourceTrees.of(segments, firstLines, normalized, parser::parse),
                     renderTheme);
         }
         com.vladsch.flexmark.util.ast.Document source = parser.parse(text);
@@ -1090,16 +1090,7 @@ public final class MarkdownComposer {
             for (com.vladsch.flexmark.util.ast.Document segment : source.segments()) {
                 collect(segment, source, found);
             }
-            com.vladsch.flexmark.util.ast.Document whole = source.whole();
-            Map<String, Integer> numbers = mapper.numberFootnotes(whole);
-            List<FootnoteBlock> definitions = new ArrayList<>();
-            for (Node child = whole.getFirstChild(); child != null; child = child.getNext()) {
-                if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
-                    definitions.add(block);
-                }
-            }
-            definitions.sort(Comparator.comparingInt(block -> numbers.get(label(block))));
-            for (FootnoteBlock definition : definitions) {
+            for (FootnoteBlock definition : source.footnotes(mapper)) {
                 for (Node child = definition.getFirstChild(); child != null; child = child.getNext()) {
                     collect(child, source, found);
                 }
@@ -1131,10 +1122,6 @@ public final class MarkdownComposer {
                     collect(child, source, found);
                 }
             }
-        }
-
-        private static String label(FootnoteBlock block) {
-            return block.getText() == null ? "" : block.getText().toString().trim();
         }
     }
 }
