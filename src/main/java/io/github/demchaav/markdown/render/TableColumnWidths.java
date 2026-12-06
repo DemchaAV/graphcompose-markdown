@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -61,13 +62,89 @@ final class TableColumnWidths {
      * @return the natural and the widest-word width of each column, in points
      */
     static Content measure(List<List<RichText>> columns, List<FontFamilyDefinition> fonts) {
-        return measure(columns, fonts, () -> GraphCompose.document()
-                .pageSize(PROBE_PAGE, PROBE_PAGE).margin(0, 0, 0, 0).create());
+        return measure(columns, fonts, TableColumnWidths::probeSession);
     }
 
     /** As {@link #measure(List, List)}, with the probe session from {@code sessions}; closes it. */
     static Content measure(List<List<RichText>> columns, List<FontFamilyDefinition> fonts,
                            Supplier<DocumentSession> sessions) {
+        return measure(columns, names -> {
+            try (DocumentSession session = sessions.get()) {
+                fonts.forEach(session::registerFontFamily);
+                return layOut(names, session);
+            }
+        });
+    }
+
+    /** A new, empty probe session: one wide page, no margins. */
+    static DocumentSession probeSession() {
+        return GraphCompose.document().pageSize(PROBE_PAGE, PROBE_PAGE).margin(0, 0, 0, 0).create();
+    }
+
+    /**
+     * One probe session for every measurement of one render, so a document with many tables and
+     * lists opens one session, and registers its fonts once, instead of once per table. The
+     * session is opened at the first measurement that has text to lay out, and emptied before
+     * each one, so a measurement never sees an earlier one's content. Not thread-safe: it belongs
+     * to one render, which closes it when it ends.
+     */
+    static final class Probe implements AutoCloseable {
+
+        private final List<FontFamilyDefinition> fonts;
+        private final Supplier<DocumentSession> sessions;
+        private DocumentSession session;
+
+        /**
+         * @param fonts    the font families the document registers
+         * @param sessions opens the probe session, at most once while the probe is open
+         */
+        Probe(List<FontFamilyDefinition> fonts, Supplier<DocumentSession> sessions) {
+            this.fonts = List.copyOf(fonts);
+            this.sessions = sessions;
+        }
+
+        /** As {@link TableColumnWidths#measure(List, List)}, in this probe's session. */
+        Content measure(List<List<RichText>> columns) {
+            return TableColumnWidths.measure(columns, names -> layOut(names, session()));
+        }
+
+        private DocumentSession session() {
+            if (session == null) {
+                DocumentSession opened = sessions.get();
+                try {
+                    fonts.forEach(opened::registerFontFamily);
+                } catch (RuntimeException failure) {
+                    try {
+                        opened.close();
+                    } catch (RuntimeException closing) {
+                        failure.addSuppressed(closing);
+                    }
+                    throw failure;
+                }
+                session = opened;
+            } else {
+                session.clear();
+            }
+            return session;
+        }
+
+        /** Closes the probe session, if one was opened. */
+        @Override
+        public void close() {
+            DocumentSession opened = session;
+            session = null;
+            if (opened != null) {
+                opened.close();
+            }
+        }
+    }
+
+    /**
+     * Measures every column of a table, laying the distinct cells and words out with
+     * {@code layOut}: their runs and paragraph names in, each paragraph's text width out.
+     */
+    private static Content measure(List<List<RichText>> columns,
+                                   Function<Map<List<InlineRun>, String>, Map<String, Double>> layOut) {
         int count = columns.size();
         // The runs to lay out -> their paragraph's name; one entry per distinct cell or word.
         Map<List<InlineRun>, String> names = new LinkedHashMap<>();
@@ -91,7 +168,7 @@ final class TableColumnWidths {
             }
             cells.add(measured);
         }
-        Map<String, Double> widths = names.isEmpty() ? Map.of() : layOut(names, fonts, sessions);
+        Map<String, Double> widths = names.isEmpty() ? Map.of() : layOut.apply(names);
         double[] natural = new double[count];
         double[] word = new double[count];
         for (int c = 0; c < count; c++) {
@@ -213,24 +290,23 @@ final class TableColumnWidths {
         return names.computeIfAbsent(List.copyOf(runs), key -> "m" + names.size());
     }
 
-    /** Lays every entry out as its own paragraph and returns each paragraph's text width. */
-    private static Map<String, Double> layOut(Map<List<InlineRun>, String> names, List<FontFamilyDefinition> fonts,
-                                              Supplier<DocumentSession> sessions) {
+    /**
+     * Lays every entry out as its own paragraph in {@code session}, which holds nothing else,
+     * and returns each paragraph's text width.
+     */
+    private static Map<String, Double> layOut(Map<List<InlineRun>, String> names, DocumentSession session) {
         Map<String, Double> widths = new HashMap<>();
-        try (DocumentSession session = sessions.get()) {
-            fonts.forEach(session::registerFontFamily);
-            session.pageFlow(flow -> flow.addSection("probe", section -> names.forEach((runs, name) ->
-                    section.addParagraph(paragraph -> paragraph.name(name).inlineRunsMixed(runs)))));
-            for (LayoutTypographySnapshot text : session.layoutSnapshot(
-                    LayoutSnapshotOptions.builder().typography(true).build()).typography()) {
-                // The widest line: a cell with line breaks (<br>) is as wide as its widest line.
-                // On the probe page a line wraps only past thousands of characters.
-                double width = 0;
-                for (LayoutTextLineSnapshot line : text.lines()) {
-                    width = Math.max(width, line.width());
-                }
-                widths.merge(leaf(text.path()), width, Math::max);
+        session.pageFlow(flow -> flow.addSection("probe", section -> names.forEach((runs, name) ->
+                section.addParagraph(paragraph -> paragraph.name(name).inlineRunsMixed(runs)))));
+        for (LayoutTypographySnapshot text : session.layoutSnapshot(
+                LayoutSnapshotOptions.builder().typography(true).build()).typography()) {
+            // The widest line: a cell with line breaks (<br>) is as wide as its widest line.
+            // On the probe page a line wraps only past thousands of characters.
+            double width = 0;
+            for (LayoutTextLineSnapshot line : text.lines()) {
+                width = Math.max(width, line.width());
             }
+            widths.merge(leaf(text.path()), width, Math::max);
         }
         return widths;
     }

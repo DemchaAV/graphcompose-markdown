@@ -240,6 +240,24 @@ final class UnicodeEmoji {
         return !index().byKey.isEmpty();
     }
 
+    /**
+     * @param codePoint a code point
+     * @return whether a sequence the set holds starts with it: {@link #match} finds nothing at a
+     * code point for which this is {@code false}
+     */
+    boolean startsSequence(int codePoint) {
+        Index idx = index();
+        return codePoint >= idx.lowestStart && idx.starts.contains(codePoint);
+    }
+
+    /**
+     * @return the lowest code point a sequence the set holds starts with, or
+     * {@link Integer#MAX_VALUE} when the set holds none
+     */
+    int lowestStart() {
+        return index().lowestStart;
+    }
+
     static boolean isTextDefault(int codePoint) {
         return Arrays.binarySearch(TEXT_DEFAULT, codePoint) >= 0;
     }
@@ -310,7 +328,16 @@ final class UnicodeEmoji {
         return new Index(Map.copyOf(byKey), Set.copyOf(starts), maxLength);
     }
 
-    private record Index(Map<String, String> byKey, Set<Integer> starts, int maxLength) {
+    /**
+     * @param lowestStart the lowest of {@code starts}, or {@link Integer#MAX_VALUE} when it is
+     *                    empty: the code points below it start nothing, so most characters of
+     *                    Latin or Cyrillic text are ruled out without a set lookup
+     */
+    private record Index(Map<String, String> byKey, Set<Integer> starts, int maxLength, int lowestStart) {
         static final Index EMPTY = new Index(Map.of(), Set.of(), 1);
+
+        Index(Map<String, String> byKey, Set<Integer> starts, int maxLength) {
+            this(byKey, starts, maxLength, starts.stream().mapToInt(Integer::intValue).min().orElse(Integer.MAX_VALUE));
+        }
     }
 }

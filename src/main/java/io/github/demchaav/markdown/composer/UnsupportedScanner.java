@@ -331,16 +331,7 @@ final class UnsupportedScanner {
         for (Document segment : source.segments()) {
             preOrder(segment, order);
         }
-        Document whole = source.whole();
-        Map<String, Integer> numbers = mapper.numberFootnotes(whole);
-        List<FootnoteBlock> definitions = new ArrayList<>();
-        for (Node child = whole.getFirstChild(); child != null; child = child.getNext()) {
-            if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
-                definitions.add(block);
-            }
-        }
-        definitions.sort(Comparator.comparingInt(block -> numbers.get(label(block))));
-        for (FootnoteBlock definition : definitions) {
+        for (FootnoteBlock definition : source.footnotes(mapper)) {
             preOrderChildren(definition, order);
         }
         return order;
@@ -370,10 +361,6 @@ final class UnsupportedScanner {
                 preOrder(child, order);
             }
         }
-    }
-
-    private static String label(FootnoteBlock block) {
-        return block.getText() == null ? "" : block.getText().toString().trim();
     }
 
     /** The text of an inline container as written: escapes kept, code and HTML masked. */

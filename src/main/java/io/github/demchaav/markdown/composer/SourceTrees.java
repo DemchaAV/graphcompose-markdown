@@ -1,12 +1,18 @@
 package io.github.demchaav.markdown.composer;
 
+import com.vladsch.flexmark.ext.footnotes.FootnoteBlock;
 import com.vladsch.flexmark.util.ast.Document;
 import com.vladsch.flexmark.util.ast.Node;
+import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -15,15 +21,20 @@ import java.util.function.Supplier;
  *
  * <p>The body is mapped from {@link #segments()}: one tree of the whole text, or, with
  * {@code :::} custom blocks, one tree per segment, in render order. Footnote definitions are
- * mapped from one tree of the whole text, {@link #whole()}, made only when it is asked for.</p>
+ * mapped from one tree of the whole text, {@link #whole()}, made only when it is asked for, and
+ * never for a text with no footnote definition ({@link #footnotes(FlexmarkAstMapper)}).</p>
  */
 final class SourceTrees {
 
     private final List<Document> segments;
     /** The 1-based source line each tree's text starts on, by identity. */
     private final Map<Document, Integer> firstLines = new IdentityHashMap<>();
+    /** Parses the whole text; {@code null} when the text has no footnote definition. */
     private final Supplier<Document> whole;
     private Document wholeTree;
+    private List<FootnoteBlock> footnotes;
+    /** Each tree's line starts, found when a line of it is first asked for. */
+    private final Map<Document, int[]> lineStarts = new IdentityHashMap<>();
 
     private SourceTrees(List<Document> segments, Map<Document, Integer> firstLines, Supplier<Document> whole) {
         this.segments = List.copyOf(segments);
@@ -42,10 +53,14 @@ final class SourceTrees {
      *
      * @param segments   the segment trees, in render order
      * @param firstLines the 1-based source line each segment's text starts on
-     * @param whole      parses the whole text; called at most once, when it is first asked for
+     * @param text       the whole text, its line ends made {@code \n}
+     * @param parse      parses the whole text; called at most once, when the footnote definitions
+     *                   are first asked for, and not at all when {@code text} has none: a
+     *                   definition starts with {@code [^}
      */
-    static SourceTrees of(List<Document> segments, Map<Document, Integer> firstLines, Supplier<Document> whole) {
-        return new SourceTrees(segments, firstLines, whole);
+    static SourceTrees of(List<Document> segments, Map<Document, Integer> firstLines, String text,
+                          Function<String, Document> parse) {
+        return new SourceTrees(segments, firstLines, text.contains("[^") ? () -> parse.apply(text) : null);
     }
 
     /** @return the trees the body was mapped from, in render order */
@@ -53,13 +68,52 @@ final class SourceTrees {
         return segments;
     }
 
-    /** @return the tree of the whole text, which the footnote definitions were mapped from */
+    /**
+     * @return the tree of the whole text, which the footnote definitions were mapped from
+     * @throws IllegalStateException when the text has no footnote definition, so it is not parsed
+     */
     Document whole() {
+        if (whole == null) {
+            throw new IllegalStateException("the text has no footnote definition");
+        }
         if (wholeTree == null) {
             wholeTree = Objects.requireNonNull(whole.get(), "whole");
             firstLines.putIfAbsent(wholeTree, 1);
         }
         return wholeTree;
+    }
+
+    /**
+     * The footnote definitions the model renders, in the order it renders them: each definition
+     * of the whole text that a reference uses, by its number. Empty, without parsing anything,
+     * for a text with no footnote definition.
+     *
+     * @param mapper numbers the footnotes the way the model did; the list is found once, with
+     *               the mapper of the first call
+     * @return the definitions, nodes of {@link #whole()}
+     */
+    List<FootnoteBlock> footnotes(FlexmarkAstMapper mapper) {
+        if (footnotes == null) {
+            if (whole == null) {
+                footnotes = List.of();
+            } else {
+                Document tree = whole();
+                Map<String, Integer> numbers = mapper.numberFootnotes(tree);
+                List<FootnoteBlock> definitions = new ArrayList<>();
+                for (Node child = tree.getFirstChild(); child != null; child = child.getNext()) {
+                    if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
+                        definitions.add(block);
+                    }
+                }
+                definitions.sort(Comparator.comparingInt(block -> numbers.get(label(block))));
+                footnotes = List.copyOf(definitions);
+            }
+        }
+        return footnotes;
+    }
+
+    private static String label(FootnoteBlock block) {
+        return block.getText() == null ? "" : block.getText().toString().trim();
     }
 
     /**
@@ -74,7 +128,41 @@ final class SourceTrees {
         if (firstLine == null) {
             throw new IllegalArgumentException("node of a tree that is not a source tree");
         }
-        return firstLine + tree.getLineNumber(offset);
+        return firstLine + lineIndex(tree, offset);
+    }
+
+    /**
+     * The 0-based line of a position in a tree's text, as Flexmark's
+     * {@link Document#getLineNumber(int)} gives it: the number of line ends ({@code \n},
+     * {@code \r\n} or a lone {@code \r}) that lie wholly before the position. Flexmark counts
+     * them from the start of the text on every call, so a document with many places paid a
+     * scan of its text for each; the positions where lines start are found once per tree here,
+     * and each call is a binary search.
+     */
+    private int lineIndex(Document tree, int offset) {
+        int[] starts = lineStarts.computeIfAbsent(tree, t -> lineStarts(t.getChars().getBaseSequence()));
+        int at = Arrays.binarySearch(starts, offset);
+        return at >= 0 ? at + 1 : -at - 1;
+    }
+
+    /** @return the position after each line end of {@code text}, ascending */
+    private static int[] lineStarts(CharSequence text) {
+        int[] starts = new int[16];
+        int count = 0;
+        int length = text.length();
+        for (int i = 0; i < length; i++) {
+            char c = text.charAt(i);
+            if (c == '\r' && i + 1 < length && text.charAt(i + 1) == '\n') {
+                i++; // \r\n is one line end
+            } else if (c != '\n' && c != '\r') {
+                continue;
+            }
+            if (count == starts.length) {
+                starts = Arrays.copyOf(starts, count * 2);
+            }
+            starts[count++] = i + 1;
+        }
+        return Arrays.copyOf(starts, count);
     }
 
     /** @return the 1-based source line a node starts on */
