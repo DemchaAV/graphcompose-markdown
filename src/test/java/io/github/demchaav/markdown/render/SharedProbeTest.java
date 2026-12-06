@@ -165,6 +165,44 @@ class SharedProbeTest {
     }
 
     @Test
+    void theWidthsOfOneRenderAreNotKeptForTheNext() {
+        // the second render has exactly the cells of the first: it lays them out again
+        Sessions sessions = new Sessions();
+        RenderContext ctx = context(THEME);
+        ctx.probeSessions(sessions);
+        MarkdownDocument document = parse(TABLES, THEME);
+        for (int render = 0; render < 2; render++) {
+            try (DocumentSession session = session(THEME)) {
+                session.pageFlow(flow -> flow.addSection("Body", body -> ctx.renderBlocks(document.blocks(), body)));
+            }
+        }
+        assertThat(sessions.opened).hasSize(2).allMatch(DocumentSession::isClosed);
+    }
+
+    @Test
+    void aFailedRenderLeavesNoWidthsToTheNext() {
+        MarkdownTheme failing = MarkdownTheme.builder(THEME).renderer(ParagraphNode.class, (node, host, ctx) -> {
+            throw new IllegalStateException("paragraph refused");
+        }).build();
+        Sessions sessions = new Sessions();
+        RenderContext ctx = context(failing);
+        ctx.probeSessions(sessions);
+        String table = "| A | B |\n|---|---|\n| 1 | 2 |\n";
+        MarkdownDocument fails = parse(table + "\nA paragraph.\n", failing);
+        try (DocumentSession session = session(failing)) {
+            assertThatThrownBy(() -> session.pageFlow(flow -> flow.addSection("Body",
+                    body -> ctx.renderBlocks(fails.blocks(), body)))).isNotNull();
+        }
+
+        // the same table again: measured in a new probe, not taken from the failed render
+        MarkdownDocument same = parse(table, failing);
+        try (DocumentSession session = session(failing)) {
+            session.pageFlow(flow -> flow.addSection("Body", body -> ctx.renderBlocks(same.blocks(), body)));
+        }
+        assertThat(sessions.opened).hasSize(2).allMatch(DocumentSession::isClosed);
+    }
+
+    @Test
     void aTableRenderedOutsideRenderBlocksMeasuresInASessionOfItsOwn() {
         Sessions sessions = new Sessions();
         RenderContext ctx = context(THEME);

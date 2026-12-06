@@ -76,8 +76,9 @@ public final class CustomBlockParser {
      * the text with {@code \r\n} and a lone {@code \r} read as {@code \n}, so its offsets are
      * offsets in that text, and lines are counted the same way. The lines that open and close
      * a custom block belong to no segment, and a segment of blank lines only is neither mapped
-     * nor handed over. Footnote definitions are mapped from one parse of the whole text, which
-     * is not handed over.</p>
+     * nor handed over. Footnote definitions are mapped from one parse of the whole text. A text
+     * with no custom block is mapped from that parse alone: it is the only segment handed over,
+     * with first line 1, and its text is the whole text with its line ends read as above.</p>
      *
      * @param markdown the Markdown source ({@code null} treated as empty)
      * @param segments receives each segment's tree and the 1-based source line its text starts
@@ -99,7 +100,7 @@ public final class CustomBlockParser {
         Map<String, Integer> footnoteNumbers = mapper.numberFootnotes(full);
         List<FootnoteDefinitionNode> footnotes = mapper.footnoteDefinitions(full, footnoteNumbers);
 
-        List<MarkdownNode> blocks = parseBlocks(normalized, 1, footnoteNumbers, segments);
+        List<MarkdownNode> blocks = parseBlocks(normalized, 1, full, footnoteNumbers, segments);
         if (!footnotes.isEmpty()) {
             blocks.add(new FootnotesNode(footnotes));
         }
@@ -108,26 +109,28 @@ public final class CustomBlockParser {
 
     /**
      * @param firstLine the 1-based source line {@code text} starts on
+     * @param whole     the parse of {@code text}, mapped as its only segment when it has no custom
+     *                  block; {@code null} for a block's content, which is parsed segment by segment
      * @param segments  receives each mapped segment's tree and its first source line
      */
-    private List<MarkdownNode> parseBlocks(String text, int firstLine, Map<String, Integer> footnoteNumbers,
+    private List<MarkdownNode> parseBlocks(String text, int firstLine, com.vladsch.flexmark.util.ast.Document whole,
+                                           Map<String, Integer> footnoteNumbers,
                                            BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
         String[] lines = text.split("\n", -1);
         List<MarkdownNode> result = new ArrayList<>();
-        StringBuilder normal = new StringBuilder();
-        int normalStart = firstLine; // the source line the pending normal text starts on
+        // The pending normal text is lines[pending, i), or nothing when pending is -1; it is
+        // joined into a segment only when a custom block or the end of the text flushes it.
+        int pending = -1;
+        boolean sawBlock = false;
         String codeFence = null; // the active ``` / ~~~ fence run, or null when outside a code block
         int i = 0;
         while (i < lines.length) {
             String line = lines[i];
 
-            // A ::: line inside a fenced code block is code, not a custom-block fence — copy
-            // the whole fenced block verbatim so Flexmark renders it as code.
-            if (normal.length() == 0) {
-                normalStart = firstLine + i;
-            }
+            // A ::: line inside a fenced code block is code, not a custom-block fence — keep
+            // the whole fenced block in the normal text so Flexmark renders it as code.
             if (codeFence != null) {
-                normal.append(line).append('\n');
+                pending = pending < 0 ? i : pending;
                 if (closesFence(line, codeFence)) {
                     codeFence = null;
                 }
@@ -137,14 +140,16 @@ public final class CustomBlockParser {
             String fence = fenceMarker(line);
             if (fence != null) {
                 codeFence = fence;
-                normal.append(line).append('\n');
+                pending = pending < 0 ? i : pending;
                 i++;
                 continue;
             }
 
             Matcher open = OPEN.matcher(line.strip());
             if (isOpen(line) && open.matches()) {
-                flushNormal(normal, normalStart, result, footnoteNumbers, segments);
+                sawBlock = true;
+                flushNormal(lines, pending, i, firstLine, result, footnoteNumbers, segments);
+                pending = -1;
                 String type = open.group(1).toLowerCase(java.util.Locale.ROOT);
                 String variant = open.group(2);
 
@@ -175,14 +180,25 @@ public final class CustomBlockParser {
                 }
                 String inner = String.join("\n", List.of(lines).subList(innerStart, Math.min(j, lines.length)));
                 result.add(new CustomBlockNode(type, variant,
-                        parseBlocks(inner, firstLine + innerStart, footnoteNumbers, segments)));
+                        parseBlocks(inner, firstLine + innerStart, null, footnoteNumbers, segments)));
                 i = (j < lines.length) ? j + 1 : j; // skip the closing fence
             } else {
-                normal.append(line).append('\n');
+                pending = pending < 0 ? i : pending;
                 i++;
             }
         }
-        flushNormal(normal, normalStart, result, footnoteNumbers, segments);
+        if (whole != null && !sawBlock) {
+            // No custom block: the pending text is all of the text, which is parsed already. The
+            // joined lines would hold one line end more than the text (a text that ends in a line
+            // end splits into a last, empty line), and that blank line would change a block still
+            // open at the end of the text, such as an unclosed code fence.
+            if (!text.isBlank()) {
+                result.addAll(mapper.mapSegment(whole, footnoteNumbers));
+                segments.accept(whole, firstLine);
+            }
+            return result;
+        }
+        flushNormal(lines, pending, lines.length, firstLine, result, footnoteNumbers, segments);
         return result;
     }
 
@@ -221,14 +237,23 @@ public final class CustomBlockParser {
         return true;
     }
 
-    private void flushNormal(StringBuilder normal, int firstLine, List<MarkdownNode> result,
+    /**
+     * Parses and maps {@code lines[from, to)}, each with a line end after it, as one segment
+     * starting on source line {@code firstLine + from}; nothing when {@code from} is -1 or the
+     * lines are blank.
+     */
+    private void flushNormal(String[] lines, int from, int to, int firstLine, List<MarkdownNode> result,
                              Map<String, Integer> footnoteNumbers,
                              BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
-        if (normal.length() == 0) {
+        if (from < 0) {
             return;
         }
+        StringBuilder normal = new StringBuilder();
+        for (int k = from; k < to; k++) {
+            normal.append(lines[k]).append('\n');
+        }
         String segment = normal.toString();
-        normal.setLength(0);
+        firstLine += from;
         if (segment.isBlank()) {
             return;
         }

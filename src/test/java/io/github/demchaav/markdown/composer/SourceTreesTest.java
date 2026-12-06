@@ -113,6 +113,49 @@ class SourceTreesTest {
     }
 
     @Test
+    void aTextWithNoCustomBlockIsParsedOnce() {
+        // the pre-pass hands over its parse of the whole text, which serves the footnotes too
+        String text = "Body[^n] <b>x</b>\r\n\r\n[^n]: Note <i>y</i>\r\n";
+        List<Document> segments = new ArrayList<>();
+        Map<Document, Integer> firstLines = new IdentityHashMap<>();
+        CUSTOM.parse(text, (tree, firstLine) -> {
+            segments.add(tree);
+            firstLines.put(tree, firstLine);
+        });
+        List<String> parsed = new ArrayList<>();
+        SourceTrees source = SourceTrees.of(segments, firstLines, text.replace("\r\n", "\n"), whole -> {
+            parsed.add(whole);
+            return PARSER.parse(whole);
+        });
+
+        assertThat(source.footnotes(MAPPER)).hasSize(1);
+        assertThat(source.whole()).isSameAs(segments.get(0));
+        assertThat(parsed).isEmpty();
+    }
+
+    @Test
+    void aSegmentThatIsNotTheWholeTextIsNotTakenForIt() {
+        // one segment from line 1, but the text goes on with a custom block of blank content
+        String text = "Body[^n]\n\n[^n]: Note\n:::note\n\n:::\n";
+        List<Document> segments = new ArrayList<>();
+        Map<Document, Integer> firstLines = new IdentityHashMap<>();
+        CUSTOM.parse(text, (tree, firstLine) -> {
+            segments.add(tree);
+            firstLines.put(tree, firstLine);
+        });
+        List<String> parsed = new ArrayList<>();
+        SourceTrees source = SourceTrees.of(segments, firstLines, text, whole -> {
+            parsed.add(whole);
+            return PARSER.parse(whole);
+        });
+
+        assertThat(segments).hasSize(1);
+        assertThat(firstLines.get(segments.get(0))).isEqualTo(1);
+        assertThat(source.whole()).isNotSameAs(segments.get(0));
+        assertThat(parsed).containsExactly(text);
+    }
+
+    @Test
     void theDiagnosticsOfATextWithoutFootnotesKeepTheirLines() {
         String text = ":::note\nInside <b>bold</b> and $x$\n:::\n\nAfter <i>it</i> and $$y$$\r\n";
         List<String> lines = MarkdownComposer.create(io.github.demchaav.markdown.theme.DefaultMarkdownTheme.light())
