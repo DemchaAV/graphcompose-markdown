@@ -3,6 +3,7 @@ package io.github.demchaav.markdown.composer;
 import com.vladsch.flexmark.util.ast.Document;
 import com.vladsch.flexmark.util.ast.Node;
 
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,8 @@ final class SourceTrees {
     private final Map<Document, Integer> firstLines = new IdentityHashMap<>();
     private final Supplier<Document> whole;
     private Document wholeTree;
+    /** Each tree's line starts, found when a line of it is first asked for. */
+    private final Map<Document, int[]> lineStarts = new IdentityHashMap<>();
 
     private SourceTrees(List<Document> segments, Map<Document, Integer> firstLines, Supplier<Document> whole) {
         this.segments = List.copyOf(segments);
@@ -74,7 +77,41 @@ final class SourceTrees {
         if (firstLine == null) {
             throw new IllegalArgumentException("node of a tree that is not a source tree");
         }
-        return firstLine + tree.getLineNumber(offset);
+        return firstLine + lineIndex(tree, offset);
+    }
+
+    /**
+     * The 0-based line of a position in a tree's text, as Flexmark's
+     * {@link Document#getLineNumber(int)} gives it: the number of line ends ({@code \n},
+     * {@code \r\n} or a lone {@code \r}) that lie wholly before the position. Flexmark counts
+     * them from the start of the text on every call, so a document with many places paid a
+     * scan of its text for each; the positions where lines start are found once per tree here,
+     * and each call is a binary search.
+     */
+    private int lineIndex(Document tree, int offset) {
+        int[] starts = lineStarts.computeIfAbsent(tree, t -> lineStarts(t.getChars().getBaseSequence()));
+        int at = Arrays.binarySearch(starts, offset);
+        return at >= 0 ? at + 1 : -at - 1;
+    }
+
+    /** @return the position after each line end of {@code text}, ascending */
+    private static int[] lineStarts(CharSequence text) {
+        int[] starts = new int[16];
+        int count = 0;
+        int length = text.length();
+        for (int i = 0; i < length; i++) {
+            char c = text.charAt(i);
+            if (c == '\r' && i + 1 < length && text.charAt(i + 1) == '\n') {
+                i++; // \r\n is one line end
+            } else if (c != '\n' && c != '\r') {
+                continue;
+            }
+            if (count == starts.length) {
+                starts = Arrays.copyOf(starts, count * 2);
+            }
+            starts[count++] = i + 1;
+        }
+        return Arrays.copyOf(starts, count);
     }
 
     /** @return the 1-based source line a node starts on */
