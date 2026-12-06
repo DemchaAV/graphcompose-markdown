@@ -55,12 +55,22 @@ final class SourceTrees {
      * @param firstLines the 1-based source line each segment's text starts on
      * @param text       the whole text, its line ends made {@code \n}
      * @param parse      parses the whole text; called at most once, when the footnote definitions
-     *                   are first asked for, and not at all when {@code text} has none: a
-     *                   definition starts with {@code [^}
+     *                   are first asked for, and not at all when {@code text} has none (a
+     *                   definition starts with {@code [^}) or when the only segment is the whole
+     *                   text from line 1, a text with no custom block: that tree serves as the
+     *                   whole text's tree
      */
     static SourceTrees of(List<Document> segments, Map<Document, Integer> firstLines, String text,
                           Function<String, Document> parse) {
-        return new SourceTrees(segments, firstLines, text.contains("[^") ? () -> parse.apply(text) : null);
+        if (!text.contains("[^")) {
+            return new SourceTrees(segments, firstLines, null);
+        }
+        if (segments.size() == 1 && Integer.valueOf(1).equals(firstLines.get(segments.get(0)))
+                && text.contentEquals(segments.get(0).getChars())) {
+            Document only = segments.get(0);
+            return new SourceTrees(segments, firstLines, () -> only);
+        }
+        return new SourceTrees(segments, firstLines, () -> parse.apply(text));
     }
 
     /** @return the trees the body was mapped from, in render order */

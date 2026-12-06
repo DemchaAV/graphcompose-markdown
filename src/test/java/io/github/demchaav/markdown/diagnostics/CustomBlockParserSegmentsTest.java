@@ -6,6 +6,8 @@ import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 import io.github.demchaav.markdown.model.MarkdownDocument;
 import io.github.demchaav.markdown.parser.FlexmarkMarkdownParser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,7 +91,40 @@ class CustomBlockParserSegmentsTest {
 
     @Test
     void aDocumentWithoutBlocksIsOneSegmentFromLineOne() {
-        assertThat(segments("Just text\n\nand more\n")).containsExactly(new Segment("Just text\n\nand more\n\n", 1));
+        assertThat(segments("Just text\n\nand more\n")).containsExactly(new Segment("Just text\n\nand more\n", 1));
+    }
+
+    /**
+     * A text with no custom block is handed over as one tree of the whole text, its line ends
+     * read as {@code \n}, from line 1: the composer takes that tree as the whole text's tree, so
+     * the text is parsed once.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"Just text", "Just text\n", "Just text\n\n", "\n\nLeading blank lines\n",
+            "a\r\nb\r\n", "a\rb\r", "```\nunclosed fence\n", "<!-- open comment\n",
+            "x[^1]\n\n[^1]: note\n", "```\n:::note\n```\n"})
+    void aDocumentWithoutBlocksIsHandedOverAsTheWholeTextFromLineOne(String markdown) {
+        String normalized = markdown.replace("\r\n", "\n").replace('\r', '\n');
+
+        assertThat(segments(markdown)).containsExactly(new Segment(normalized, 1));
+    }
+
+    @Test
+    void aDocumentWithoutBlocksMapsAsTheWholeTextParsedAtOnce() {
+        // the ::: pre-pass and customBlocks(false) map one parse of the same text
+        FlexmarkMarkdownParser flexmark = new FlexmarkMarkdownParser();
+        FlexmarkAstMapper mapper = new FlexmarkAstMapper();
+        for (String markdown : List.of("```\ncode\n", "~~~java\nx\n  \n", "<div>\nhtml", "Text\n\n<!-- c\n",
+                "text[^1]\n\n[^1]: note\n    ```\n    code\n")) {
+            assertThat(parser.parse(markdown)).as(markdown).isEqualTo(mapper.map(flexmark.parse(markdown)));
+        }
+    }
+
+    @Test
+    void aDocumentWithBlocksIsStillParsedSegmentBySegment() {
+        // the last segment keeps the line end the split lines give it
+        assertThat(segments("Before\n:::note\nIn\n:::\nAfter\n")).containsExactly(
+                new Segment("Before\n", 1), new Segment("In\n", 3), new Segment("After\n\n", 5));
     }
 
     @Test
