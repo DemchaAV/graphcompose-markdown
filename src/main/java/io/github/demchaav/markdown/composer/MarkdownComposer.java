@@ -155,7 +155,8 @@ public final class MarkdownComposer {
         if (customBlocksEnabled) {
             // The ::: pre-pass maps the body in segments, and each segment's tree gives the lines
             // of its places. Footnote definitions are mapped from one parse of the whole text,
-            // normalised as the pre-pass does, made only when a place needs a line.
+            // normalised as the pre-pass does, made only when a place needs a line. The pre-pass
+            // parses the whole text for footnotes too, but keeps that tree to itself.
             List<com.vladsch.flexmark.util.ast.Document> segments = new ArrayList<>();
             Map<com.vladsch.flexmark.util.ast.Document, Integer> firstLines = new IdentityHashMap<>();
             MarkdownDocument document = customBlockParser.parse(text, (tree, firstLine) -> {

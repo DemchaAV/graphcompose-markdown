@@ -270,11 +270,14 @@ class EmojiImageDiagnosticsTest {
                         List.of(new EmojiRun("brokenpng")), ctx.paragraphInline())))
                 .build();
 
-        MarkdownComposer.Rendered rendered = MarkdownComposer.create(custom).render(":::badge\nx\n:::\n");
+        // Alone, and beside an emoji of the document, which render(...) does check.
+        for (String markdown : List.of(":::badge\nx\n:::\n", ":::badge\nx\n:::\n\nA :goodpng: here\n")) {
+            MarkdownComposer.Rendered rendered = MarkdownComposer.create(custom).render(markdown);
 
-        assertThat(rendered.diagnostics()).isEmpty();
-        assertThatThrownBy(rendered::toPdfBytes).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(rendered::toDocxBytes).isInstanceOf(IllegalArgumentException.class);
+            assertThat(rendered.diagnostics()).isEmpty();
+            assertThatThrownBy(rendered::toPdfBytes).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(rendered::toDocxBytes).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test

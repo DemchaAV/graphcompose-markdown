@@ -6,6 +6,7 @@ import com.vladsch.flexmark.util.ast.Node;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -55,7 +56,7 @@ final class SourceTrees {
     /** @return the tree of the whole text, which the footnote definitions were mapped from */
     Document whole() {
         if (wholeTree == null) {
-            wholeTree = whole.get();
+            wholeTree = Objects.requireNonNull(whole.get(), "whole");
             firstLines.putIfAbsent(wholeTree, 1);
         }
         return wholeTree;
