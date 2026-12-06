@@ -151,7 +151,7 @@ class TableColumnWidthsTest {
     }
 
     @Test
-    void aChipWithAnotherBackgroundIsLaidOutAgain() {
+    void aChipWithOtherPaddingIsLaidOutAgain() {
         DocumentColor grey = DocumentColor.rgb(240, 240, 240);
         RichText chip = RichText.empty().highlight("Total", BODY, grey, 2, DocumentInsets.of(2));
         RichText wider = RichText.empty().highlight("Total", BODY, grey, 2, DocumentInsets.of(6));
