@@ -70,7 +70,7 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
             }
             texts.add(rowTexts);
         }
-        TableColumnWidths.Content content = TableColumnWidths.measure(columnTexts, ctx.fontFamilies());
+        TableColumnWidths.Content content = ctx.measureColumns(columnTexts);
         double[] widths = TableColumnWidths.share(tableWidth, content.natural(), content.word(), style.cellPadding());
         DocumentInsets[] paddings = new DocumentInsets[cols];
         for (int i = 0; i < cols; i++) {

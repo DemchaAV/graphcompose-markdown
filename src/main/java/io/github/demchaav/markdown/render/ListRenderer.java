@@ -101,7 +101,7 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
         // end of a line, measure as nothing.
         columns.add(List.of(RichText.empty().style("a" + MARKER_GAP + "a", markerStyle)));
         columns.add(List.of(RichText.empty().style("aa", markerStyle)));
-        double[] measured = TableColumnWidths.measure(columns, ctx.fontFamilies()).natural();
+        double[] measured = ctx.measureColumns(columns).natural();
         double base = ctx.tokens().typography().bodySize();
         for (int i = 0; i < items.size(); i++) {
             if (items.get(i).isTask()) {

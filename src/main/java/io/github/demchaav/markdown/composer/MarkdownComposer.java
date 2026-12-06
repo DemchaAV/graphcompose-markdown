@@ -831,8 +831,8 @@ public final class MarkdownComposer {
                 session.viewerPreferences(DocumentViewerPreferences.openOutline());
             }
             session.pageFlow(flow -> flow.addSection("Body", body -> {
-                body.spacing(styles.blockSpacing());
                 if (document.blocks().isEmpty()) {
+                    body.spacing(styles.blockSpacing());
                     // the engine's default style in the theme's body font, as every paragraph's own
                     // style (BuiltinRenderers.ownStyle, package-private there; keep the two in step):
                     // unstyled, the space would name Helvetica whatever fonts the theme uses
@@ -842,9 +842,9 @@ public final class MarkdownComposer {
                     body.addParagraph(p -> p.text(" ").textStyle(own));
                     return;
                 }
-                for (MarkdownNode block : document.blocks()) {
-                    ctx.renderBlock(block, body);
-                }
+                // Sets the block spacing and renders each block; the tables and lists of the
+                // document measure their text in one probe session, closed when this returns.
+                ctx.renderBlocks(document.blocks(), body);
             }));
         }
     }

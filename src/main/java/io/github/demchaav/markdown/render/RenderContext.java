@@ -1,5 +1,6 @@
 package io.github.demchaav.markdown.render;
 
+import com.demcha.compose.document.api.DocumentSession;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
 import com.demcha.compose.document.style.DocumentColor;
@@ -24,6 +25,7 @@ import io.github.demchaav.markdown.theme.tokens.MarkdownTokens;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * The context handed to every {@link NodeRenderer}: theme styles, the inline
@@ -39,6 +41,10 @@ import java.util.List;
  * block being rendered. Container renderers derive a narrower context for their
  * children ({@link #withAvailableWidth(double)}), so a table or a rule inside a list
  * item, a quote or a callout is sized to that container, not to the page.</p>
+ *
+ * <p>A context, and every context derived from it, belongs to one render on one thread: they
+ * share that render's bookkeeping and the session its tables measure their text in. The
+ * composer creates a new context for each render.</p>
  */
 public final class RenderContext {
 
@@ -49,6 +55,38 @@ public final class RenderContext {
     private final DocumentColor inheritedTextColor;
     private final double availableWidth;
     private final RenderState state;
+    private final Measuring measuring;
+
+    /**
+     * The probe session the tables and lists of one render measure their text in, shared by
+     * every context derived from the same constructor call. It is open only while
+     * {@link #renderBlocks} runs: the outermost call closes it when it returns or fails, so it
+     * never outlives the render that opened it.
+     */
+    private static final class Measuring {
+        /** How many {@link #renderBlocks} calls are running, nested ones included. */
+        private int depth;
+        private Supplier<DocumentSession> sessions = TableColumnWidths::probeSession;
+        private TableColumnWidths.Probe probe;
+
+        /** Closes the probe; a failure to close is added to {@code failure} when there is one. */
+        private void close(Throwable failure) {
+            TableColumnWidths.Probe open = probe;
+            probe = null;
+            if (open == null) {
+                return;
+            }
+            if (failure == null) {
+                open.close();
+                return;
+            }
+            try {
+                open.close();
+            } catch (Throwable closing) {
+                failure.addSuppressed(closing); // the render's own failure is the one thrown
+            }
+        }
+    }
 
     /**
      * Creates a render context. Each context created through this constructor
@@ -66,12 +104,12 @@ public final class RenderContext {
     public RenderContext(MarkdownTheme theme, MarkdownStyles styles,
                          InlineRenderer inlineRenderer, ImageResolver imageResolver) {
         this(theme, styles, inlineRenderer, imageResolver, null,
-                styles.tokens().page().contentWidth(), new RenderState());
+                styles.tokens().page().contentWidth(), new RenderState(), new Measuring());
     }
 
     private RenderContext(MarkdownTheme theme, MarkdownStyles styles, InlineRenderer inlineRenderer,
                           ImageResolver imageResolver, DocumentColor inheritedTextColor,
-                          double availableWidth, RenderState state) {
+                          double availableWidth, RenderState state, Measuring measuring) {
         this.theme = theme;
         this.styles = styles;
         this.inlineRenderer = inlineRenderer;
@@ -79,6 +117,7 @@ public final class RenderContext {
         this.inheritedTextColor = inheritedTextColor;
         this.availableWidth = availableWidth;
         this.state = state;
+        this.measuring = measuring;
     }
 
     /** @return the style facade */
@@ -137,7 +176,8 @@ public final class RenderContext {
      * @return a derived context
      */
     public RenderContext withTextColor(DocumentColor color) {
-        return new RenderContext(theme, styles, inlineRenderer, imageResolver, color, availableWidth, state);
+        return new RenderContext(theme, styles, inlineRenderer, imageResolver, color, availableWidth, state,
+                measuring);
     }
 
     /**
@@ -181,7 +221,38 @@ public final class RenderContext {
             throw new IllegalArgumentException("available width must be finite: " + width);
         }
         return new RenderContext(theme, styles, inlineRenderer, imageResolver, inheritedTextColor,
-                Math.max(0, width), state);
+                Math.max(0, width), state, measuring);
+    }
+
+    /**
+     * Measures the columns of a table (or a list's markers) as {@link TableColumnWidths#measure}
+     * does. While {@link #renderBlocks} runs, every measurement of the render shares one probe
+     * session; outside it, each measurement opens and closes a session of its own.
+     *
+     * @param columns the cells of each column, header first
+     * @return the natural and the widest-word width of each column, in points
+     */
+    TableColumnWidths.Content measureColumns(List<List<RichText>> columns) {
+        if (measuring.depth == 0) {
+            return TableColumnWidths.measure(columns, fontFamilies(), measuring.sessions);
+        }
+        if (measuring.probe == null) {
+            measuring.probe = new TableColumnWidths.Probe(fontFamilies(), measuring.sessions);
+        }
+        return measuring.probe.measure(columns);
+    }
+
+    /**
+     * Where this render's probe sessions come from; for tests that look at the sessions opened.
+     *
+     * @param sessions opens a new, empty probe session
+     * @throws IllegalStateException while {@link #renderBlocks} runs
+     */
+    void probeSessions(Supplier<DocumentSession> sessions) {
+        if (measuring.depth != 0) {
+            throw new IllegalStateException("the probe sessions are set before a render, not during one");
+        }
+        measuring.sessions = sessions;
     }
 
     /**
@@ -311,13 +382,31 @@ public final class RenderContext {
     /**
      * Renders a sequence of blocks into the host, setting uniform block spacing.
      *
+     * <p>The tables and lists rendered through it, nested ones included, measure their text in
+     * one session, opened once and closed when the outermost call returns or fails; blocks
+     * rendered one by one with {@link #renderBlock}, outside such a call, measure each table
+     * in a session of its own, with the same result, more slowly.</p>
+     *
      * @param nodes the block nodes
      * @param host  the host section
      */
     public void renderBlocks(List<MarkdownNode> nodes, SectionBuilder host) {
         host.spacing(styles.blockSpacing());
-        for (MarkdownNode node : nodes) {
-            renderBlock(node, host);
+        // The tables and lists rendered below share one probe session, closed by the outermost
+        // call when it returns or fails (see Measuring).
+        measuring.depth++;
+        Throwable failure = null;
+        try {
+            for (MarkdownNode node : nodes) {
+                renderBlock(node, host);
+            }
+        } catch (Throwable t) {
+            failure = t;
+            throw t;
+        } finally {
+            if (--measuring.depth == 0) {
+                measuring.close(failure);
+            }
         }
     }
 }
