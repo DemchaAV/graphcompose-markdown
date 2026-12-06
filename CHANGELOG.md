@@ -73,8 +73,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as two. A font the check cannot open, or an unknown family, is skipped; PDF and page-image
   output then fail with the engine's own error (a bundled family without `graph-compose-fonts`
   is refused earlier, when the tokens are built: see Changed). Raw HTML inside image alt text or
-  an undefined `[...]` reference is shown as text but, as before, not reported. With `:::` blocks
-  a formula next to a fence can be missed, or reported where none is shown.
+  an undefined `[...]` reference is shown as text but, as before, not reported. With `:::` custom
+  blocks on (the default), a place's line is the one it stands on in the source, whether it
+  stands inside a block or after one, and a formula is reported only where the output shows it.
+  Nothing on a fence line is reported (an image, emoji, HTML or `$...$` after `:::note`), since
+  the built-in renderers show no text of a fence line; a custom renderer that prints its block's
+  variant shows text the diagnostics do not see.
 - **`MarkdownDiagnosticsException`** (in the same package) extends `UnsupportedMarkdownException`,
   so existing `catch` blocks keep working, and adds `diagnostics()` with every problem found. Its
   message is `strict mode: N problems` (`1 problem` for one) followed by one line per problem
@@ -85,6 +89,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   to its children (see `docs/custom-renderers.md`). The width starts at the theme's content width,
   so top-level blocks and renderers written for 0.5.0 behave as before; `withTextColor` keeps the
   width, a negative width is kept as zero and a non-finite one is rejected.
+- **`CustomBlockParser.parse(String, BiConsumer<Document, Integer>)`** parses exactly as
+  `parse(String)` does and hands over each Flexmark tree (`com.vladsch.flexmark.util.ast.Document`)
+  the document is mapped from, with the 1-based source line its text starts on, in the order the
+  document renders them. The text outside a fence and each block's content are separate segments;
+  the lines that open and close a block belong to none. A node's source line is then
+  `firstLine + tree.getLineNumber(node.getStartOffset())`. Footnote definitions come from one
+  parse of the whole text, which is not handed over. Offsets are in the text with `\r\n` and a
+  lone `\r` read as `\n`, and a segment of blank lines only is not handed over.
 - **`InlineRenderer.withTypedEmojiDrawn(boolean)`** returns a renderer with the same resolvers
   that either draws the Unicode emoji typed in the text as the optional `graph-compose-emoji`
   set's glyphs (`true`, the default of every constructor, so existing callers and custom
@@ -191,6 +203,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Helvetica in every theme (see Fixed). So in a theme whose body or heading family is not
   `FontFamily.SANS` such lines can change height: `AcademicTheme` and `BusinessReportTheme`'s
   headings now size them in Times. The default theme's output is unchanged.
+- **Underlines, strikethroughs and links over several words are drawn in one piece in PDF**, with
+  GraphCompose 2.5.5 (see Build). An underline or strikethrough across words no longer shows a
+  faint seam between them, and a link over several words is one link annotation per line instead
+  of one per word, so PDFs with such text can be slightly smaller. DOCX output does not change.
+- **A theme font family whose bold file is missing breaks only bold text**, with GraphCompose
+  2.5.5 (headings, table header rows and alert titles are bold). Plain and italic text render to
+  PDF and DOCX; with bold text the PDF fails, and the DOCX is written without page layout and
+  reported as `DocxLayoutSkipped`.
 
 ### Fixed
 - **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
@@ -247,7 +267,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
   image, or one in a format the outputs cannot draw (SVG, WebP), no longer makes `toPdfBytes()`
   and `toDocxBytes()` throw: its alt text is shown and it is reported as an `UnavailableImage`.
   Still: Word's picture description is `image` for a block image and empty for an inline one,
-  because GraphCompose 2.5.4 has no public way to set it, and a PDF image has no `/Alt`, because
+  because GraphCompose 2.5.5 has no public way to set it, and a PDF image has no `/Alt`, because
   the PDF is untagged.
 - **A `:shortcode:` emoji whose image cannot be drawn no longer stops the render, and is
   reported.** When the theme's `EmojiResolver` (the CLI's `-e DIR` included) returned bytes that
@@ -312,10 +332,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   layout among the refusals.
 
 ### Build
-- **GraphCompose engine bumped 2.5.3 → 2.5.4.** A newline inside a rich-text run now breaks the
+- **GraphCompose engine bumped 2.5.3 → 2.5.5.** A newline inside a rich-text run now breaks the
   line in PDF, which gives the hard line breaks under Changed, and a table with a repeated header
   whose header row and first data row cannot share a page is split between them (see the
-  header-row bullet under Fixed). No public API change in this library.
+  header-row bullet under Fixed); underlines, strikethroughs and links over several words are
+  drawn in one piece, and a font family missing its bold file breaks only bold text (see
+  Changed). The bump itself needs no public API change in this library.
 
 ### Documentation
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
