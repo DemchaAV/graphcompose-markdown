@@ -3,12 +3,19 @@ package io.github.demchaav.markdown.diagnostics;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -180,6 +187,38 @@ class CustomBlockLinesTest {
 
         assertThat(unsupported(markdown)).extracting(UnsupportedContent::raw, UnsupportedContent::line)
                 .containsExactly(tuple("$y$", OptionalInt.of(2)), tuple("$z$", OptionalInt.of(5)));
+    }
+
+    @Test
+    void aFormulaOnAFenceLineIsNotShownSoItIsNotReportedOrRefused() throws Exception {
+        // The fence line gives the block its type and variant only: the variant picks the accent
+        // colour, the rest of the line is dropped. Nothing of it reaches the page.
+        String markdown = """
+                :::callout $x$ hidden words
+                Body text
+                :::
+                """;
+        MarkdownComposer.Rendered rendered = STRICT.render(markdown);
+
+        assertThat(rendered.diagnostics()).isEmpty();
+        String pdf;
+        try (PDDocument document = Loader.loadPDF(rendered.toPdfBytes())) {
+            pdf = new PDFTextStripper().getText(document);
+        }
+        assertThat(pdf).contains("Body text").doesNotContain("$", "x$", "hidden", "words", "callout");
+        String docx = docxXml(rendered.toDocxBytes());
+        assertThat(docx).contains("Body text").doesNotContain("$x$", "hidden", "words", "callout");
+    }
+
+    private static String docxXml(byte[] docx) throws IOException {
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(docx))) {
+            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                if (entry.getName().equals("word/document.xml")) {
+                    return new String(zip.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        }
+        throw new AssertionError("no word/document.xml");
     }
 
     @Test
