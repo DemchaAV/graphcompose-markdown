@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * pages); that each still crosses a page break is read from the PDF of the same Markdown, so a
  * theme or page change that made one fit on a page would fail the test.</p>
  *
- * <p>Not covered: a single table row taller than a page. With GraphCompose 2.5.4 such a row fails
+ * <p>Not covered: a single table row taller than a page. With GraphCompose 2.5.5 such a row fails
  * the PDF layout, and the DOCX is then written without layout and without any keep property, a
  * limit of the engine that these tests do not pin; {@link DocxLayoutSkippedTest} pins that the
  * library reports it.</p>
