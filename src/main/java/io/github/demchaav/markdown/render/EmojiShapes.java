@@ -48,6 +48,9 @@ final class EmojiShapes {
 
     private static final Map<Integer, Glyph> GLYPHS = build();
 
+    /** The lowest code point of {@link #GLYPHS}. */
+    private static final int LOWEST_GLYPH = GLYPHS.keySet().stream().mapToInt(Integer::intValue).min().orElseThrow();
+
     private EmojiShapes() {
     }
 
@@ -81,6 +84,29 @@ final class EmojiShapes {
      * geometric shape, or an emoji {@code emoji} draws
      */
     static boolean contains(String text, UnicodeEmoji emoji) {
+        return mayContain(text, emoji) && scan(text, emoji);
+    }
+
+    /**
+     * The cheap check before {@link #scan}: whether {@code text} holds a code point that an emoji
+     * this class draws can start with, a geometric shape's or the first of a sequence
+     * {@code emoji} holds. Where it holds none, {@link #scan} finds nothing: both read the same
+     * tables, and a match starts with one of those code points.
+     */
+    static boolean mayContain(String text, UnicodeEmoji emoji) {
+        int lowest = Math.min(LOWEST_GLYPH, emoji.lowestStart());
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (cp >= lowest && (GLYPHS.containsKey(cp) || emoji.startsSequence(cp))) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    /** {@link #contains} without the check before it: a match tried at every code point. */
+    static boolean scan(String text, UnicodeEmoji emoji) {
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
             if (GLYPHS.containsKey(cp)) {
