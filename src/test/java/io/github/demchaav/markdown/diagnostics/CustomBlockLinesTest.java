@@ -1,0 +1,208 @@
+package io.github.demchaav.markdown.diagnostics;
+
+import io.github.demchaav.markdown.composer.MarkdownComposer;
+import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
+import io.github.demchaav.markdown.theme.MarkdownTheme;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+/**
+ * With {@code :::} custom blocks on (the default) the document is mapped block by block, and every
+ * diagnostic still names the line it stands on: inside a block, after one, and after a reference
+ * definition that only one side of a fence can see.
+ */
+class CustomBlockLinesTest {
+
+    private static final byte[] DAMAGED = "not a picture at all".getBytes(StandardCharsets.US_ASCII);
+
+    /** No image resolves; the {@code brokenpng} emoji resolves to bytes that cannot be drawn. */
+    private static final MarkdownTheme THEME = MarkdownTheme.builder(DefaultMarkdownTheme.light())
+            .imageResolver(source -> Optional.empty())
+            .emojiResolver(shortcode -> shortcode.equals("brokenpng") ? Optional.of(DAMAGED) : Optional.empty())
+            .build();
+    private static final MarkdownComposer COMPOSER = MarkdownComposer.create(THEME);
+    private static final MarkdownComposer STRICT = MarkdownComposer.builder().theme(THEME).strictMode(true).build();
+
+    private static List<UnavailableImage> unavailable(String markdown) {
+        return COMPOSER.render(markdown).diagnostics().stream()
+                .filter(UnavailableImage.class::isInstance).map(UnavailableImage.class::cast).toList();
+    }
+
+    private static List<UnsupportedContent> unsupported(String markdown) {
+        return COMPOSER.render(markdown).diagnostics().stream()
+                .filter(UnsupportedContent.class::isInstance).map(UnsupportedContent.class::cast).toList();
+    }
+
+    @Test
+    void aReferenceDefinedInsideABlockIsNotAnImageAfterIt() {
+        // [ref] is defined inside the block only, so the reference after the block is text.
+        String markdown = """
+                :::note
+
+                [ref]: gone.png
+
+                :::
+
+                Used after the block: ![r][ref]
+
+                ![later](gone.png)
+                """;
+
+        assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("gone.png", "later", OptionalInt.of(9)));
+    }
+
+    @Test
+    void aReferenceDefinedBeforeABlockIsNotAnImageInsideIt() {
+        // A block is parsed on its own: the definition above it does not reach its content.
+        String markdown = """
+                [ref]: gone.png
+
+                :::note
+                ![in][ref]
+                :::
+
+                ![after](gone.png)
+                """;
+
+        assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("gone.png", "after", OptionalInt.of(7)));
+    }
+
+    @Test
+    void theSameImageInsideAndAfterABlockNamesTwoLines() {
+        // The fence line's own text is not content, though it reads like an image.
+        String markdown = """
+                :::note ![x](gone.png)
+                ![one](gone.png)
+                :::
+
+                ![two](gone.png)
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(tuple("one", OptionalInt.of(2)), tuple("two", OptionalInt.of(5)));
+        assertThat(unavailable(markdown)).extracting(MarkdownDiagnostic::message).containsExactly(
+                "line 2: image not shown: gone.png (alt text kept)",
+                "line 5: image not shown: gone.png (alt text kept)");
+    }
+
+    @Test
+    void anImageInANestedBlockNamesItsLine() {
+        String markdown = """
+                Intro
+
+                :::note
+                Outer text
+
+                :::tip
+                ![deep](gone.png)
+                :::
+
+                ![outer](gone.png)
+                :::
+
+                ![after](gone.png)
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(
+                        tuple("deep", OptionalInt.of(7)),
+                        tuple("outer", OptionalInt.of(10)),
+                        tuple("after", OptionalInt.of(13)));
+    }
+
+    @Test
+    void anEmojiOnAFenceLineIsNotContent() {
+        String markdown = """
+                :::note :brokenpng:
+                Inside :brokenpng:
+                :::
+
+                After :brokenpng:
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::source, UnavailableImage::line)
+                .containsExactly(tuple("brokenpng", OptionalInt.of(2)), tuple("brokenpng", OptionalInt.of(5)));
+    }
+
+    @Test
+    void anEmojiInAReferenceDefinedOnlyInsideABlockIsTextAfterIt() {
+        String markdown = """
+                :::note
+
+                [ref]: https://example.com
+
+                :::
+
+                See [:brokenpng:][ref]
+
+                And :brokenpng:
+                """;
+
+        assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("brokenpng", ":brokenpng:", OptionalInt.of(9)));
+    }
+
+    @Test
+    void inlineHtmlOnAFenceLineIsNotContent() {
+        String markdown = """
+                :::note <kbd>k</kbd>
+                Inside <kbd>k</kbd>
+                :::
+
+                After <kbd>k</kbd>
+                """;
+
+        assertThat(unsupported(markdown)).extracting(UnsupportedContent::raw, UnsupportedContent::line)
+                .containsExactly(
+                        tuple("<kbd>", OptionalInt.of(2)), tuple("</kbd>", OptionalInt.of(2)),
+                        tuple("<kbd>", OptionalInt.of(5)), tuple("</kbd>", OptionalInt.of(5)));
+    }
+
+    @Test
+    void strictModeRefusesWithTheSameLines() {
+        String markdown = """
+                :::note
+
+                [ref]: gone.png
+
+                :::
+
+                ![r][ref] then :brokenpng:
+
+                ![later](gone.png)
+                """;
+
+        assertThatThrownBy(() -> STRICT.render(markdown))
+                .isInstanceOf(MarkdownDiagnosticsException.class)
+                .satisfies(e -> assertThat(((MarkdownDiagnosticsException) e).diagnostics())
+                        .extracting(MarkdownDiagnostic::message)
+                        .containsExactly(
+                                "line 7: emoji image not shown: brokenpng (shown as the emoji or as :brokenpng: text)",
+                                "line 9: image not shown: gone.png (alt text kept)"));
+    }
+
+    @Test
+    void withoutCustomBlocksTheFenceLinesAreText() {
+        // Off, ::: is ordinary text: the whole document is one parse and the lines are its own.
+        MarkdownComposer off = MarkdownComposer.builder().theme(THEME).customBlocks(false).build();
+        List<UnavailableImage> found = off.render("""
+                :::note ![x](gone.png)
+                ![one](gone.png)
+                :::
+                """).diagnostics().stream()
+                .filter(UnavailableImage.class::isInstance).map(UnavailableImage.class::cast).toList();
+
+        assertThat(found).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(tuple("x", OptionalInt.of(1)), tuple("one", OptionalInt.of(2)));
+    }
+}
