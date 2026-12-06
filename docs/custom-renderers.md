@@ -54,7 +54,10 @@ the built-in renderers draw.
 per shortcode, and `ctx.toRich(...)` draws the bytes found drawable then. An emoji whose bytes
 are empty or not a picture the outputs can draw is shown as one the resolver lacks (the
 `graph-compose-emoji` glyph, else the `:shortcode:` text), reported as an `UnavailableImage`,
-and refused in strict mode.
+and refused in strict mode. An `EmojiRun` a custom renderer builds itself, for a shortcode the
+document does not hold, is not checked by `render(...)`: `ctx.toRich(...)` resolves it through
+the theme's `EmojiResolver` when the output is built, so damaged bytes there are not reported,
+and building the PDF or DOCX fails with an `IllegalArgumentException`.
 
 ## Example: a labelled code block
 

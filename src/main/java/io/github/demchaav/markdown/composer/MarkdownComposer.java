@@ -76,6 +76,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -84,7 +85,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.util.function.Supplier;
 
 /**
  * The library's entry point: parse Markdown, apply a {@link MarkdownTheme}, and
@@ -125,14 +125,12 @@ public final class MarkdownComposer {
      * images it cannot show. Strict mode refuses both, listing every place; the default mode
      * shows the source text or the alt text and reports them through {@link Rendered#diagnostics()}.
      *
-     * @param source gives the Flexmark tree the document was mapped from, or {@code null} for a
-     *               model built by hand
+     * @param source the Flexmark trees the document was mapped from, or {@code null} for a model
+     *               built by hand
      */
-    private Rendered toRendered(MarkdownDocument document, Supplier<com.vladsch.flexmark.util.ast.Document> source,
-                                MarkdownTheme renderTheme) {
-        Supplier<com.vladsch.flexmark.util.ast.Document> once = source == null ? null : new Once<>(source);
-        List<UnsupportedContent> unsupported = UnsupportedScanner.scan(document, once, mapper);
-        ImageCheck images = ImageCheck.of(document, once, mapper, renderTheme.imageResolver(),
+    private Rendered toRendered(MarkdownDocument document, SourceTrees source, MarkdownTheme renderTheme) {
+        List<UnsupportedContent> unsupported = UnsupportedScanner.scan(document, source, mapper);
+        ImageCheck images = ImageCheck.of(document, source, mapper, renderTheme.imageResolver(),
                 renderTheme.emojiResolver());
         if (strict && !(unsupported.isEmpty() && images.unavailable().isEmpty())) {
             List<MarkdownDiagnostic> refused = new ArrayList<>(unsupported);
@@ -151,36 +149,26 @@ public final class MarkdownComposer {
         return message == null || message.isBlank() ? failure.getClass().getName() : message;
     }
 
-    /** A supplier that calls the one it wraps at most once, so the source is parsed at most once. */
-    private static final class Once<T> implements Supplier<T> {
-        private Supplier<T> source;
-        private T value;
-
-        Once(Supplier<T> source) {
-            this.source = source;
-        }
-
-        @Override
-        public T get() {
-            if (source != null) {
-                value = source.get();
-                source = null;
-            }
-            return value;
-        }
-    }
-
     /** Parses and renders Markdown source, honouring the {@code customBlocks} setting. */
     private Rendered renderSource(String markdown, MarkdownTheme renderTheme) {
         String text = markdown == null ? "" : markdown;
         if (customBlocksEnabled) {
-            // The ::: pre-pass maps the document in segments; lines come from one parse of the
-            // whole text, normalised as the pre-pass does, made only when a place may need it.
+            // The ::: pre-pass maps the body in segments, and each segment's tree gives the lines
+            // of its places. Footnote definitions are mapped from one parse of the whole text,
+            // normalised as the pre-pass does, made only when a place needs a line. The pre-pass
+            // parses the whole text for footnotes too, but keeps that tree to itself.
+            List<com.vladsch.flexmark.util.ast.Document> segments = new ArrayList<>();
+            Map<com.vladsch.flexmark.util.ast.Document, Integer> firstLines = new IdentityHashMap<>();
+            MarkdownDocument document = customBlockParser.parse(text, (tree, firstLine) -> {
+                segments.add(tree);
+                firstLines.put(tree, firstLine);
+            });
             String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-            return toRendered(customBlockParser.parse(text), () -> parser.parse(normalized), renderTheme);
+            return toRendered(document, SourceTrees.of(segments, firstLines, () -> parser.parse(normalized)),
+                    renderTheme);
         }
         com.vladsch.flexmark.util.ast.Document source = parser.parse(text);
-        return toRendered(mapper.map(source), () -> source, renderTheme);
+        return toRendered(mapper.map(source), SourceTrees.of(source), renderTheme);
     }
 
     /**
@@ -295,7 +283,7 @@ public final class MarkdownComposer {
      */
     public Rendered render(com.vladsch.flexmark.util.ast.Document flexmarkDocument) {
         Objects.requireNonNull(flexmarkDocument, "flexmarkDocument");
-        return toRendered(mapper.map(flexmarkDocument), () -> flexmarkDocument, theme);
+        return toRendered(mapper.map(flexmarkDocument), SourceTrees.of(flexmarkDocument), theme);
     }
 
     /**
@@ -878,9 +866,11 @@ public final class MarkdownComposer {
      * text. An emoji the resolver gives nothing for is not reported: it is not an image.</p>
      *
      * <p>The model gives each image and the order it is rendered in, but no position. When the
-     * Flexmark tree of the source is at hand, each model image is matched, in that order, to the
-     * next image of the tree with the same address, which gives its line; each emoji likewise to
-     * the next emoji of the tree with the same shortcode.</p>
+     * Flexmark trees of the source are at hand, each model image is matched, in that order, to
+     * the next image of the trees with the same address, which gives its line; each emoji
+     * likewise to the next emoji of the trees with the same shortcode. With {@code :::} custom
+     * blocks the trees are the segments the body was mapped from, so a reference resolves, and a
+     * fence line is left out, as in the model.</p>
      */
     private static final class ImageCheck {
 
@@ -913,7 +903,7 @@ public final class MarkdownComposer {
         private record SourceImage(String address, int line, boolean emoji) {
         }
 
-        static ImageCheck of(MarkdownDocument document, Supplier<com.vladsch.flexmark.util.ast.Document> source,
+        static ImageCheck of(MarkdownDocument document, SourceTrees source,
                              FlexmarkAstMapper mapper, ImageResolver resolver, EmojiResolver emojiResolver) {
             List<Place> places = new ArrayList<>();
             blocks(document.blocks(), places);
@@ -944,7 +934,7 @@ public final class MarkdownComposer {
             if (!checked.containsValue(null) && brokenEmoji.isEmpty()) {
                 return new ImageCheck(List.of(), checked, emoji);
             }
-            List<SourceImage> sourceImages = source == null ? List.of() : sourceImages(source.get(), mapper);
+            List<SourceImage> sourceImages = source == null ? List.of() : sourceImages(source, mapper);
             List<UnavailableImage> found = new ArrayList<>();
             int imageCursor = 0;
             int emojiCursor = 0;
@@ -1090,18 +1080,20 @@ public final class MarkdownComposer {
         }
 
         /**
-         * The images of the source tree, in the order the model renders them: the body (footnote
-         * definitions left out), then each referenced footnote definition by its number. A
-         * reference image ({@code ![alt][ref]}) counts when its reference is defined; an image's
-         * alt text is not searched.
+         * The images of the source trees, in the order the model renders them: the body's
+         * segments (footnote definitions left out), then each referenced footnote definition of
+         * the whole text by its number. A reference image ({@code ![alt][ref]}) counts when its
+         * reference is defined in its own tree; an image's alt text is not searched.
          */
-        private static List<SourceImage> sourceImages(com.vladsch.flexmark.util.ast.Document source,
-                                                      FlexmarkAstMapper mapper) {
+        private static List<SourceImage> sourceImages(SourceTrees source, FlexmarkAstMapper mapper) {
             List<SourceImage> found = new ArrayList<>();
-            collect(source, source, found);
-            Map<String, Integer> numbers = mapper.numberFootnotes(source);
+            for (com.vladsch.flexmark.util.ast.Document segment : source.segments()) {
+                collect(segment, source, found);
+            }
+            com.vladsch.flexmark.util.ast.Document whole = source.whole();
+            Map<String, Integer> numbers = mapper.numberFootnotes(whole);
             List<FootnoteBlock> definitions = new ArrayList<>();
-            for (Node child = source.getFirstChild(); child != null; child = child.getNext()) {
+            for (Node child = whole.getFirstChild(); child != null; child = child.getNext()) {
                 if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
                     definitions.add(block);
                 }
@@ -1115,20 +1107,19 @@ public final class MarkdownComposer {
             return found;
         }
 
-        private static void collect(Node node, com.vladsch.flexmark.util.ast.Document source,
-                                    List<SourceImage> found) {
+        private static void collect(Node node, SourceTrees source, List<SourceImage> found) {
             if (node instanceof Image image) {
-                found.add(new SourceImage(image.getUrl().toString(), line(source, node), false));
+                found.add(new SourceImage(image.getUrl().toString(), source.line(node), false));
                 return;
             }
             if (node instanceof Emoji emoji) {
-                found.add(new SourceImage(emoji.getText().toString(), line(source, node), true));
+                found.add(new SourceImage(emoji.getText().toString(), source.line(node), true));
                 return;
             }
             if (node instanceof ImageRef ref) {
                 Reference definition = ref.getReferenceNode(ref.getDocument());
                 if (definition != null) {
-                    found.add(new SourceImage(definition.getUrl().toString(), line(source, node), false));
+                    found.add(new SourceImage(definition.getUrl().toString(), source.line(node), false));
                 }
                 return;
             }
@@ -1140,10 +1131,6 @@ public final class MarkdownComposer {
                     collect(child, source, found);
                 }
             }
-        }
-
-        private static int line(com.vladsch.flexmark.util.ast.Document source, Node node) {
-            return source.getLineNumber(node.getStartOffset()) + 1;
         }
 
         private static String label(FootnoteBlock block) {

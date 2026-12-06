@@ -262,6 +262,25 @@ class EmojiImageDiagnosticsTest {
     }
 
     @Test
+    void anEmojiACustomRendererBuildsIsResolvedWhenTheOutputIsBuiltAndNotChecked() {
+        // The document holds no :brokenpng:, so render(...) never sees it: the custom renderer's
+        // own EmojiRun is resolved through the theme's resolver as the output is built.
+        MarkdownTheme custom = MarkdownTheme.builder(theme(resolver(SET)))
+                .customBlock("badge", (node, host, ctx) -> host.addRich(ctx.toRich(
+                        List.of(new EmojiRun("brokenpng")), ctx.paragraphInline())))
+                .build();
+
+        // Alone, and beside an emoji of the document, which render(...) does check.
+        for (String markdown : List.of(":::badge\nx\n:::\n", ":::badge\nx\n:::\n\nA :goodpng: here\n")) {
+            MarkdownComposer.Rendered rendered = MarkdownComposer.create(custom).render(markdown);
+
+            assertThat(rendered.diagnostics()).isEmpty();
+            assertThatThrownBy(rendered::toPdfBytes).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(rendered::toDocxBytes).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void aClasspathEmojiSetWithADamagedAndAnEmptyFileIsReportedAndRenders(@TempDir Path folder) throws IOException {
         Path set = Files.createDirectories(folder.resolve("badset"));
         Files.write(set.resolve("brokenpng.png"), CORRUPT);
