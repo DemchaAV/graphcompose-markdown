@@ -73,7 +73,7 @@ final class TableColumnWidths {
                 fonts.forEach(session::registerFontFamily);
                 return layOut(names, session);
             }
-        });
+        }, new HashMap<>());
     }
 
     /** A new, empty probe session: one wide page, no margins. */
@@ -85,14 +85,23 @@ final class TableColumnWidths {
      * One probe session for every measurement of one render, so a document with many tables and
      * lists opens one session, and registers its fonts once, instead of once per table. The
      * session is opened at the first measurement that has text to lay out, and emptied before
-     * each one, so a measurement never sees an earlier one's content. Not thread-safe: it belongs
-     * to one render, which closes it when it ends.
+     * each later one that lays text out, so a measurement never sees an earlier one's content.
+     * Not thread-safe: it belongs to one render, which closes it when it ends.
+     *
+     * <p>The probe keeps the width of every cell and word it has laid out, by its runs, so a cell
+     * or a word that recurs in later tables and lists of the render is laid out once. Runs are
+     * records: two run lists are equal only when their text, text styles, backgrounds, link
+     * targets and inline images are (a colour, icon or image object only when it is the same
+     * object), which is what a laid-out width follows; the probe's fonts are fixed. The widths
+     * go with the probe and are dropped when it closes: none outlives the render.</p>
      */
     static final class Probe implements AutoCloseable {
 
         private final List<FontFamilyDefinition> fonts;
         private final Supplier<DocumentSession> sessions;
         private DocumentSession session;
+        /** The width of each run list laid out in this probe, as {@link #layOut} gave it. */
+        private final Map<List<InlineRun>, Double> widths = new HashMap<>();
 
         /**
          * @param fonts    the font families the document registers
@@ -105,7 +114,7 @@ final class TableColumnWidths {
 
         /** As {@link TableColumnWidths#measure(List, List)}, in this probe's session. */
         Content measure(List<List<RichText>> columns) {
-            return TableColumnWidths.measure(columns, names -> layOut(names, session()));
+            return TableColumnWidths.measure(columns, names -> layOut(names, session()), widths);
         }
 
         private DocumentSession session() {
@@ -128,9 +137,10 @@ final class TableColumnWidths {
             return session;
         }
 
-        /** Closes the probe session, if one was opened. */
+        /** Closes the probe session, if one was opened, and drops the widths kept. */
         @Override
         public void close() {
+            widths.clear();
             DocumentSession opened = session;
             session = null;
             if (opened != null) {
@@ -141,10 +151,15 @@ final class TableColumnWidths {
 
     /**
      * Measures every column of a table, laying the distinct cells and words out with
-     * {@code layOut}: their runs and paragraph names in, each paragraph's text width out.
+     * {@code layOut}: their runs and paragraph names in, each paragraph's text width out. Only the
+     * cells and words that {@code known} has no width for are laid out, all in one call; their
+     * widths are added to it.
+     *
+     * @param known the widths of run lists laid out before; the widths found are put in it
      */
-    private static Content measure(List<List<RichText>> columns,
-                                   Function<Map<List<InlineRun>, String>, Map<String, Double>> layOut) {
+    static Content measure(List<List<RichText>> columns,
+                           Function<Map<List<InlineRun>, String>, Map<String, Double>> layOut,
+                           Map<List<InlineRun>, Double> known) {
         int count = columns.size();
         // The runs to lay out -> their paragraph's name; one entry per distinct cell or word.
         Map<List<InlineRun>, String> names = new LinkedHashMap<>();
@@ -168,7 +183,18 @@ final class TableColumnWidths {
             }
             cells.add(measured);
         }
-        Map<String, Double> widths = names.isEmpty() ? Map.of() : layOut.apply(names);
+        Map<List<InlineRun>, String> missing = new LinkedHashMap<>();
+        names.forEach((runs, name) -> {
+            if (!known.containsKey(runs)) {
+                missing.put(runs, name);
+            }
+        });
+        if (!missing.isEmpty()) {
+            Map<String, Double> laidOut = layOut.apply(missing);
+            missing.forEach((runs, name) -> known.put(runs, laidOut.getOrDefault(name, 0.0)));
+        }
+        Map<String, Double> widths = new HashMap<>();
+        names.forEach((runs, name) -> widths.put(name, known.get(runs)));
         double[] natural = new double[count];
         double[] word = new double[count];
         for (int c = 0; c < count; c++) {

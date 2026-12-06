@@ -3,6 +3,10 @@ package io.github.demchaav.markdown.render;
 import com.demcha.compose.GraphCompose;
 import com.demcha.compose.document.api.DocumentSession;
 import com.demcha.compose.document.dsl.RichText;
+import com.demcha.compose.document.node.DocumentLinkOptions;
+import com.demcha.compose.document.node.InlineRun;
+import com.demcha.compose.document.style.DocumentColor;
+import com.demcha.compose.document.style.DocumentInsets;
 import com.demcha.compose.document.style.DocumentTextStyle;
 import com.demcha.compose.font.FontFamilyDefinition;
 import com.demcha.compose.font.FontName;
@@ -11,8 +15,11 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,6 +86,100 @@ class TableColumnWidthsTest {
                 List.of(List.of(text("enormousword"))), List.of(), new Sessions());
         assertThat(both.word()[0]).isCloseTo(word.natural()[0], Offset.offset(1e-9));
         assertThat(both.natural()[0]).isGreaterThan(both.word()[0]);
+    }
+
+    // ------------------------------------------------------------ widths kept by the probe
+
+    /** A layOut that gives each paragraph a made-up width and records what it was asked. */
+    private static final class CountingLayOut implements Function<Map<List<InlineRun>, String>, Map<String, Double>> {
+        final List<List<List<InlineRun>>> calls = new ArrayList<>();
+        private double next = 10;
+
+        @Override
+        public Map<String, Double> apply(Map<List<InlineRun>, String> names) {
+            calls.add(List.copyOf(names.keySet()));
+            Map<String, Double> widths = new HashMap<>();
+            names.values().forEach(name -> widths.put(name, next++));
+            return widths;
+        }
+    }
+
+    @Test
+    void aCellMeasuredBeforeIsNotLaidOutAgain() {
+        CountingLayOut layOut = new CountingLayOut();
+        Map<List<InlineRun>, Double> known = new HashMap<>();
+        List<List<RichText>> table = List.of(List.of(text("ID"), text("two words")));
+
+        TableColumnWidths.Content first = TableColumnWidths.measure(table, layOut, known);
+        TableColumnWidths.Content again = TableColumnWidths.measure(table, layOut, known);
+
+        assertThat(layOut.calls).hasSize(1);
+        assertThat(again.natural()).containsExactly(first.natural());
+        assertThat(again.word()).containsExactly(first.word());
+    }
+
+    @Test
+    void onlyTheCellsNotMeasuredBeforeAreLaidOutInOneCall() {
+        CountingLayOut layOut = new CountingLayOut();
+        Map<List<InlineRun>, Double> known = new HashMap<>();
+        TableColumnWidths.measure(List.of(List.of(text("ID"))), layOut, known);
+
+        TableColumnWidths.measure(List.of(List.of(text("ID"), text("Name")), List.of(text("ID"))), layOut, known);
+
+        assertThat(layOut.calls).hasSize(2);
+        assertThat(layOut.calls.get(1)).containsExactly(text("Name").runs());
+    }
+
+    @Test
+    void aCellInAnotherStyleIsLaidOutAgain() {
+        DocumentTextStyle bold = DocumentTextStyle.builder().fontName(FontName.HELVETICA_BOLD).size(10).build();
+        List<RichText> others = List.of(
+                RichText.empty().style("Total", bold),
+                RichText.empty().style("Total", BODY.withSize(12)),
+                RichText.empty().highlight("Total", BODY, DocumentColor.rgb(240, 240, 240), 2, DocumentInsets.of(2)),
+                RichText.empty().with("Total", BODY, new DocumentLinkOptions("https://example.com")));
+        for (RichText other : others) {
+            CountingLayOut layOut = new CountingLayOut();
+            Map<List<InlineRun>, Double> known = new HashMap<>();
+            TableColumnWidths.measure(List.of(List.of(text("Total"))), layOut, known);
+
+            TableColumnWidths.measure(List.of(List.of(other)), layOut, known);
+
+            assertThat(layOut.calls).as(other.runs().toString()).hasSize(2);
+            assertThat(layOut.calls.get(1)).as(other.runs().toString()).containsExactly(other.runs());
+        }
+    }
+
+    @Test
+    void aChipWithAnotherBackgroundIsLaidOutAgain() {
+        DocumentColor grey = DocumentColor.rgb(240, 240, 240);
+        RichText chip = RichText.empty().highlight("Total", BODY, grey, 2, DocumentInsets.of(2));
+        RichText wider = RichText.empty().highlight("Total", BODY, grey, 2, DocumentInsets.of(6));
+        CountingLayOut layOut = new CountingLayOut();
+        Map<List<InlineRun>, Double> known = new HashMap<>();
+        TableColumnWidths.measure(List.of(List.of(chip)), layOut, known);
+
+        TableColumnWidths.measure(List.of(List.of(wider)), layOut, known);
+
+        assertThat(layOut.calls).hasSize(2);
+        assertThat(layOut.calls.get(1)).containsExactly(wider.runs());
+    }
+
+    @Test
+    void theProbeGivesTheWidthsANewMeasurementGives() {
+        // the second table repeats cells of the first, some in another style, and adds new ones
+        List<List<RichText>> first = List.of(List.of(text("ID"), text("001"), text("Total")),
+                List.of(text("Description"), text("two words"), RichText.empty().code("chip")));
+        List<List<RichText>> second = List.of(List.of(text("ID"), RichText.empty().bold("Total"), text("002")),
+                List.of(text("two words"), RichText.empty().code("chip"), text("three more words")));
+        try (TableColumnWidths.Probe probe = new TableColumnWidths.Probe(List.of(), new Sessions())) {
+            probe.measure(first);
+            TableColumnWidths.Content kept = probe.measure(second);
+            TableColumnWidths.Content fresh = TableColumnWidths.measure(second, List.of(), new Sessions());
+
+            assertThat(kept.natural()).containsExactly(fresh.natural());
+            assertThat(kept.word()).containsExactly(fresh.word());
+        }
     }
 
     @Test
