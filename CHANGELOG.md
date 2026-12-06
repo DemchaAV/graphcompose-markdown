@@ -174,8 +174,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   for every column's widest word, no column is narrower than that word; the table keeps its
   width, and PDF and DOCX, and a second render, get the same widths. The cells are measured as the
   engine lays them out, in the theme's registered fonts, so inline code, links and emoji count at
-  the size they are drawn. That measuring lays each table out once more whenever the document is
-  built, for `toPdfBytes()`, `toDocxBytes()` and `diagnostics()` alike. A cell broken with `<br>`
+  the size they are drawn. That measuring lays out once more, whenever the document is built (for
+  `toPdfBytes()`, `toDocxBytes()` and `diagnostics()` alike), each cell not already measured in
+  that build. A cell broken with `<br>`
   is measured by its widest line.
 - **CLI `--strict`** prints `error: strict mode: N problems` and the list on stderr (at most 20,
   then `… and K more`), writes no output file and nothing to stdout, and exits 1. Unsupported
@@ -329,8 +330,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   empty line.** With custom blocks on (the default), such a document ending in a line end was read
   with one more, blank, line at its end, which the open code block took in, so in PDF and DOCX its
   code ended in an empty line that `customBlocks(false)` did not show. Still: a document with `:::`
-  blocks is read as before, so a code block left open after its last `:::` block still ends in that
-  empty line.
+  blocks is read as before, so a code block left open inside or after its last `:::` block still
+  ends in that empty line.
 - **CLI: `--strict` and a failed render leave no new directory behind.** The output's missing
   directories were created before the document was rendered, so a strict-mode refusal or a
   failed render left them on disk. They are now created only after the document renders and
