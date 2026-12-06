@@ -74,11 +74,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   output then fail with the engine's own error (a bundled family without `graph-compose-fonts`
   is refused earlier, when the tokens are built: see Changed). Raw HTML inside image alt text or
   an undefined `[...]` reference is shown as text but, as before, not reported. With `:::` custom
-  blocks on, a place's line is the one it stands on in the source, whether it stands inside a
-  block or after one, and a formula is reported only where the output shows it. Nothing on a fence
-  line is reported (an image, emoji, HTML or `$...$` after `:::note`), since the built-in renderers
-  show no text of a fence line; a custom renderer that prints its block's variant shows text the
-  diagnostics do not see.
+  blocks on (the default), a place's line is the one it stands on in the source, whether it
+  stands inside a block or after one, and a formula is reported only where the output shows it.
+  Nothing on a fence line is reported (an image, emoji, HTML or `$...$` after `:::note`), since
+  the built-in renderers show no text of a fence line; a custom renderer that prints its block's
+  variant shows text the diagnostics do not see.
 - **`MarkdownDiagnosticsException`** (in the same package) extends `UnsupportedMarkdownException`,
   so existing `catch` blocks keep working, and adds `diagnostics()` with every problem found. Its
   message is `strict mode: N problems` (`1 problem` for one) followed by one line per problem
@@ -95,7 +95,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   document renders them. The text outside a fence and each block's content are separate segments;
   the lines that open and close a block belong to none. A node's source line is then
   `firstLine + tree.getLineNumber(node.getStartOffset())`. Footnote definitions come from one
-  parse of the whole text, which is not handed over.
+  parse of the whole text, which is not handed over. Offsets are in the text with `\r\n` and a
+  lone `\r` read as `\n`, and a segment of blank lines only is not handed over.
 - **`InlineRenderer.withTypedEmojiDrawn(boolean)`** returns a renderer with the same resolvers
   that either draws the Unicode emoji typed in the text as the optional `graph-compose-emoji`
   set's glyphs (`true`, the default of every constructor, so existing callers and custom
@@ -205,11 +206,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Underlines, strikethroughs and links over several words are drawn in one piece in PDF**, with
   GraphCompose 2.5.5 (see Build). An underline or strikethrough across words no longer shows a
   faint seam between them, and a link over several words is one link annotation per line instead
-  of one per word, so PDFs with such text are slightly smaller. DOCX output does not change.
-- **A theme font family whose bold file is missing fails only when bold text is used**, with
-  GraphCompose 2.5.5 (headings, table header rows and alert titles are bold). Plain and italic
-  text now render to PDF and DOCX; every document used to fail in PDF and be written without page
-  layout in DOCX.
+  of one per word, so PDFs with such text can be slightly smaller. DOCX output does not change.
+- **A theme font family whose bold file is missing breaks only bold text**, with GraphCompose
+  2.5.5 (headings, table header rows and alert titles are bold). Plain and italic text render to
+  PDF and DOCX; with bold text the PDF fails, and the DOCX is written without page layout and
+  reported as `DocxLayoutSkipped`.
 
 ### Fixed
 - **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
@@ -335,7 +336,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   line in PDF, which gives the hard line breaks under Changed, and a table with a repeated header
   whose header row and first data row cannot share a page is split between them (see the
   header-row bullet under Fixed); underlines, strikethroughs and links over several words are
-  drawn in one piece (see Changed). The bump itself needs no public API change in this library.
+  drawn in one piece, and a font family missing its bold file breaks only bold text (see
+  Changed). The bump itself needs no public API change in this library.
 
 ### Documentation
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
