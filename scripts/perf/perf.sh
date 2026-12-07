@@ -80,12 +80,21 @@ windows=0
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sep=';'; windows=1 ;; esac
 
 physical() {   # physical <path>: its absolute path with links resolved; the path need not exist yet
-    local p="$1" rest="" base part parts
+    local p="$1" rest="" base part parts up
     while [ ! -d "$p" ]; do
+        up="$(dirname "$p")"
+        # dirname stops changing at a drive: "C:" tests as no folder while "C:/" does, and
+        # a drive that does not exist (Q:) would otherwise be walked up forever.
+        if [ "$up" = "$p" ]; then
+            if [ -d "$p/" ]; then p="$p/"; break; fi
+            echo "no folder of $1 exists, not even $p; use a path on an existing drive" >&2
+            exit 2
+        fi
         rest="$(basename "$p")/$rest"
-        p="$(dirname "$p")"
+        p="$up"
     done
-    base="$(cd "$p" && pwd -P)"
+    # -P resolves "link/.." physically; an empty CDPATH keeps cd from searching elsewhere.
+    base="$(CDPATH='' cd -P -- "$p" && pwd -P)"
     # The part that does not exist yet holds no links: fold its "." and ".." by name.
     IFS=/ read -ra parts <<< "$rest"
     for part in "${parts[@]}"; do
