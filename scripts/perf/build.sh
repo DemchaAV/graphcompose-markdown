@@ -17,6 +17,12 @@
 #   build.log            the Maven output
 #   classpath.txt        the library jar and its runtime dependencies, one path per line
 #   build.properties     commit, engine version, library and CLI jar paths and sizes
+#
+# The engine version recorded is the one on the resolved classpath: the pom's, or the one
+# MAVEN_ARGS overrides it with (-Dgraphcompose.version=...). The pom's is recorded beside it.
+case "${BASH_VERSION:-}" in
+    ''|[0-4].*) echo "$0 needs bash 5 or later" >&2; exit 2 ;;
+esac
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
@@ -65,7 +71,8 @@ POM
 cd "$out/src"
 {
     sh ./mvnw -B -ntp -f perf-reactor/pom.xml package -DskipTests &&
-    sh ./mvnw -B -ntp dependency:build-classpath -Dmdep.includeScope=runtime \
+    sh ./mvnw -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.11.0:build-classpath \
+        -Dmdep.includeScope=runtime \
         -Dmdep.outputFile=../classpath.raw
 } > ../build.log 2>&1 || { echo "build failed, see $out/build.log" >&2; exit 1; }
 
@@ -88,11 +95,19 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sep=';'; lib_jar="$(cygpath -m "$lib
 } > ../classpath.txt
 rm ../classpath.raw
 
-engine="$(sed -n 's:.*<graphcompose.version>\(.*\)</graphcompose.version>.*:\1:p' pom.xml | head -1)"
+engine_pom="$(sed -n 's:.*<graphcompose.version>\(.*\)</graphcompose.version>.*:\1:p' pom.xml | head -1)"
+# .../io/github/demchaav/graph-compose/<version>/graph-compose-<version>.jar, either separator.
+engine="$(sed -n 's:.*[\\/]io[\\/]github[\\/]demchaav[\\/]graph-compose[\\/]\([^\\/]*\)[\\/]graph-compose-\1\.jar$:\1:p' \
+    ../classpath.txt | sort -u)"
+if [ -z "$engine" ] || [ "$(printf '%s\n' "$engine" | wc -l)" -ne 1 ]; then
+    echo "expected one graph-compose version on the classpath, found: ${engine:-none} (see $out/classpath.txt)" >&2
+    exit 1
+fi
 {
     echo "commit=$sha"
     echo "library.version=$lib_version"
     echo "engine.version=$engine"
+    echo "engine.pom.version=$engine_pom"
     echo "library.jar=$lib_jar"
     echo "library.jar.bytes=$(wc -c < "$lib_jar" | tr -d ' ')"
     echo "cli.jar=$cli_jar"

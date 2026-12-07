@@ -19,11 +19,23 @@ number depends on what else the CPU is doing.
 ```bash
 # MAVEN_ARGS may point Maven at a private repository, e.g. -Dmaven.repo.local=/path/to/m2
 # (the Maven wrapper keeps its own Maven download under MAVEN_USER_HOME, ~/.m2 by default)
+git fetch origin develop
 scripts/perf/build.sh v0.5.0 /tmp/perf/builds/v0.5.0
-scripts/perf/build.sh develop /tmp/perf/builds/develop
+scripts/perf/build.sh origin/develop /tmp/perf/builds/develop
 scripts/perf/perf.sh /tmp/perf/results src/test/resources/markdown/benchmark \
     /tmp/perf/builds/v0.5.0 /tmp/perf/builds/develop
 ```
+
+The scripts need bash 5 or later. `perf.sh` reads the clock through bash 5's `EPOCHREALTIME`;
+`build.sh` uses nothing from bash 5 and asks for it only so that one bash runs both. `build.sh`
+takes any commit `git rev-parse` resolves in the checkout: a plain `develop` is the local branch,
+which may be behind the remote, so pass `origin/develop` after a fetch, or a commit SHA. The
+results root must be outside the repository; `perf.sh` refuses one inside it, and one on a drive
+that does not exist.
+
+`build.sh` records in `build.properties` the engine version on the resolved classpath
+(`engine.version`) and the one the pom names (`engine.pom.version`). They differ when MAVEN_ARGS
+overrides it, e.g. `-Dgraphcompose.version=2.5.4`; the results are labelled with the first.
 
 A dry run that only proves the pipeline works (its numbers are not measurements):
 
