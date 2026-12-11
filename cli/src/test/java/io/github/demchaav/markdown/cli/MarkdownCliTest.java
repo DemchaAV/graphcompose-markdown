@@ -675,10 +675,39 @@ class MarkdownCliTest {
         assertThat(piped.outBytes()).isEmpty();
     }
 
-    /** A table whose one row is taller than a page: the engine cannot lay it out. */
-    private static String tallRowMarkdown() {
+    /**
+     * A table whose header row, which repeats on every page the table continues on, is taller
+     * than a page: the engine cannot lay it out.
+     */
+    private static String tallHeaderMarkdown() {
+        return "# Rows\n\n| ID | " + "layout ".repeat(3000).strip() + " |\n|---|---|\n| row | short |\n";
+    }
+
+    /** A table whose one body row is taller than a page: the engine gives it a page of its own. */
+    private static String tallBodyRowMarkdown() {
         return "# Rows\n\n| ID | Description |\n|---|---|\n| row | " + "layout ".repeat(3000).strip()
                 + " |\n";
+    }
+
+    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
+    // for clipped content; this test pins that no warning is printed, so adding one changes it.
+    @Test
+    void aBodyRowTallerThanAPageIsWrittenWithoutAWarning() throws IOException {
+        Path input = writeMarkdown("tall-row.md", tallBodyRowMarkdown());
+        Path docx = tmp.resolve("tall-row.docx");
+        Path pdf = tmp.resolve("tall-row.pdf");
+
+        CliResult strictDocx = run(input.toString(), "--strict", "-o", docx.toString());
+        CliResult strictPdf = run(input.toString(), "--strict", "-o", pdf.toString());
+
+        assertThat(strictDocx.exitCode()).isZero();
+        assertThat(strictDocx.outBytes()).isEmpty();
+        assertValidDocxZip(Files.readAllBytes(docx));
+        assertThat(strictDocx.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
+        assertThat(strictPdf.exitCode()).as("the PDF cuts the end of the row and says nothing").isZero();
+        assertThat(strictPdf.outBytes()).isEmpty();
+        assertThat(pdf).isNotEmptyFile();
+        assertThat(strictPdf.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
     }
 
     private static final String NO_LAYOUT_TAIL =
@@ -686,7 +715,7 @@ class MarkdownCliTest {
 
     @Test
     void aDocxWrittenWithoutPageLayoutIsWarnedAndStillWritten() throws IOException {
-        Path input = writeMarkdown("tall.md", tallRowMarkdown());
+        Path input = writeMarkdown("tall.md", tallHeaderMarkdown());
         Path out = tmp.resolve("tall.docx");
 
         CliResult result = run(input.toString(), "-o", out.toString());
@@ -708,7 +737,7 @@ class MarkdownCliTest {
 
     @Test
     void strictModeRefusesADocxWithoutPageLayoutAndLeavesNothingBehind() throws IOException {
-        Path input = writeMarkdown("tall-strict.md", tallRowMarkdown());
+        Path input = writeMarkdown("tall-strict.md", tallHeaderMarkdown());
         Path top = tmp.resolve("strict-tall");
         Path out = top.resolve("deep").resolve("out.docx");
 
@@ -730,7 +759,7 @@ class MarkdownCliTest {
 
     @Test
     void aPdfOfADocumentThatCannotBeLaidOutFailsWithoutTheDocxWarning() throws IOException {
-        Path input = writeMarkdown("tall-pdf.md", tallRowMarkdown());
+        Path input = writeMarkdown("tall-pdf.md", tallHeaderMarkdown());
         Path out = tmp.resolve("tall.pdf");
 
         CliResult result = run(input.toString(), "-o", out.toString());

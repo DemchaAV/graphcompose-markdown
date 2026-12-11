@@ -70,7 +70,9 @@ blockquotes, footnotes, `:::` custom blocks and an embedded image — all on tho
 - **No mandatory font artifact.** The default themes use the PDF base-14 fonts;
   embedded fonts (Fira Sans, Lato, JetBrains Mono) are opt-in.
 - **Nothing lost silently.** `Rendered.diagnostics()` lists what a document cannot keep
-  as written; strict mode refuses such a document instead.
+  as written; strict mode refuses such a document instead. One known exception: a table
+  body row taller than a page is cut at the bottom edge of its PDF page without a
+  diagnostic (see Tables below).
 - **Multiple entry points.** Render a Markdown string, a pre-parsed Flexmark
   `Document`, or a hand-built semantic model.
 
@@ -93,7 +95,7 @@ comes in transitively. To enable **DOCX (beta)** export, also add the optional b
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-render-docx</artifactId>
-    <version>2.5.5</version>
+    <version>2.6.0</version>
 </dependency>
 ```
 
@@ -261,7 +263,11 @@ A few rules worth knowing:
 - **Tables.** Columns share the width by their content: short columns stay narrow, long text
   gets the room. A table's header row repeats on every page the table continues on, in PDF
   and DOCX; in DOCX a Markdown table is a native Word table (a long table inside a quote is
-  written as one table per page piece, each starting with the header row).
+  written as one table per page piece, each starting with the header row). A body row taller
+  than a page gets a page of its own: the PDF cuts what runs past the page's bottom edge and
+  reports nothing, strict mode included, while the DOCX lets the row break across pages and
+  keeps all of it. A header row taller than a page cannot be laid out (see
+  `DocxLayoutSkipped` below).
 - **Images.** A block image is drawn at its own size (one pixel to one point) and only made
   smaller, to fit the width it stands in and the page. An image no output can show (a
   missing file, a remote address the resolver does not fetch, SVG, WebP, a damaged file)
@@ -334,7 +340,8 @@ The five kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedCo
 hierarchy is sealed but may grow, so keep a `default` branch in a `switch` over it.
 
 `DocxLayoutSkipped` comes from DOCX output alone. When a document cannot be laid out on
-pages (a table row taller than a page, say), PDF output fails, but the DOCX is still
+pages (say, a table header row taller than a page: the header repeats on every page the
+table continues on), PDF output fails, but the DOCX is still
 written, without page layout: Word then breaks the pages itself, so a heading can end a
 page and a table row can split, and what only the layout carries is left out (the page
 background, so a dark theme's light text stands on a white page, and the measured line
