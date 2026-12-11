@@ -236,8 +236,11 @@ class DocxLayoutSkippedTest {
         assertThat(lenient.toPdfBytes()).as("the PDF lays it out too").isNotEmpty();
 
         MarkdownComposer.Rendered strict = composer(true).render(TALL_BODY_ROW);
-        assertThat(strict.toDocxBytes()).as("strict mode writes it").isNotEmpty();
-        assertThat(strict.diagnostics()).isEmpty();
+        assertThat(strict.toDocxBytes()).as("strict mode writes the DOCX").isNotEmpty();
+        assertThat(strict.toPdfBytes())
+                .as("strict mode writes the PDF too, although the page cuts the end of the row")
+                .isNotEmpty();
+        assertThat(strict.diagnostics()).as("no diagnostic names the cut row").isEmpty();
     }
 
     @Test

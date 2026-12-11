@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * same Markdown, so a theme or page change that made one fit on a page would fail the test.</p>
  *
  * <p>A single body row taller than a page is laid out on a page of its own: the PDF cuts what runs
- * past the page edge, and the DOCX leaves that row free to break so that Word shows all of it. A
+ * past the page edge, and the DOCX leaves that row free to break across pages. A
  * header row taller than a page still cannot be laid out; {@link DocxLayoutSkippedTest} pins that
  * the library reports the DOCX it writes without layout.</p>
  */
@@ -171,7 +171,8 @@ class TableRowPaginationDocxTest {
      * A body row taller than a page is placed whole on a page of its own. In the PDF the rest of
      * the document starts on the next page and the end of the row, past the bottom edge, is cut
      * off. The DOCX is written from the layout: the heading stays kept with the table and the
-     * header row stays whole, while the tall row is left free to break, so Word shows all of it.
+     * header row stays whole, while the tall row is left free to break, so Word may continue it on
+     * the next page.
      */
     @Test
     void aBodyRowTallerThanAPageGetsAPageOfItsOwn() {
@@ -222,6 +223,7 @@ class TableRowPaginationDocxTest {
             PDFTextStripper stripper = new PDFTextStripper() {
                 @Override
                 protected void writeString(String text, List<TextPosition> positions) throws IOException {
+                    // One position per character: the word is plain ASCII, without ligatures.
                     int at = text.indexOf(word);
                     if (at >= 0) {
                         TextPosition first = positions.get(at);

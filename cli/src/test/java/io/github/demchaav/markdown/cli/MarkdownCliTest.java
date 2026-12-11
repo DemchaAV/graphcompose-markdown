@@ -696,14 +696,16 @@ class MarkdownCliTest {
         Path pdf = tmp.resolve("tall-row.pdf");
 
         CliResult strictDocx = run(input.toString(), "--strict", "-o", docx.toString());
-        CliResult toPdf = run(input.toString(), "-o", pdf.toString());
+        CliResult strictPdf = run(input.toString(), "--strict", "-o", pdf.toString());
 
         assertThat(strictDocx.exitCode()).isZero();
+        assertThat(strictDocx.outBytes()).isEmpty();
         assertValidDocxZip(Files.readAllBytes(docx));
         assertThat(strictDocx.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
-        assertThat(toPdf.exitCode()).isZero();
+        assertThat(strictPdf.exitCode()).as("the PDF cuts the end of the row and says nothing").isZero();
+        assertThat(strictPdf.outBytes()).isEmpty();
         assertThat(pdf).isNotEmptyFile();
-        assertThat(toPdf.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
+        assertThat(strictPdf.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
     }
 
     private static final String NO_LAYOUT_TAIL =
