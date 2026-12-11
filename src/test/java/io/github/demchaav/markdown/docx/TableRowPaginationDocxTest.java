@@ -174,6 +174,8 @@ class TableRowPaginationDocxTest {
      * header row stays whole, while the tall row is left free to break, so Word may continue it on
      * the next page.
      */
+    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
+    // for clipped content; this test pins that no diagnostic is listed, so adding one changes it.
     @Test
     void aBodyRowTallerThanAPageGetsAPageOfItsOwn() {
         String md = "# Rows\n\n### Before the table\n\n| ID | Description |\n|---|---|\n| tallRowStart | "

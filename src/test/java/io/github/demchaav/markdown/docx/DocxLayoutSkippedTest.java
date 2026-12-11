@@ -224,6 +224,8 @@ class DocxLayoutSkippedTest {
         assertThat(rendered.diagnostics()).isEmpty();
     }
 
+    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
+    // for clipped content; this test pins that no diagnostic is listed, so adding one changes it.
     @Test
     void aBodyRowTallerThanAPageIsLaidOutAndNotReported() {
         MarkdownComposer.Rendered lenient = composer(false).render(TALL_BODY_ROW);

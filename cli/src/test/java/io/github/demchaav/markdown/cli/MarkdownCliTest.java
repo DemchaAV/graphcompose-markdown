@@ -689,6 +689,8 @@ class MarkdownCliTest {
                 + " |\n";
     }
 
+    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
+    // for clipped content; this test pins that no warning is printed, so adding one changes it.
     @Test
     void aBodyRowTallerThanAPageIsWrittenWithoutAWarning() throws IOException {
         Path input = writeMarkdown("tall-row.md", tallBodyRowMarkdown());
