@@ -4,6 +4,7 @@ import io.github.demchaav.markdown.composer.MarkdownComposer;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
@@ -22,16 +23,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * than a page is not marked, so Word may continue it on the next page.
  *
  * <p>Word paginates the DOCX itself, so these properties are what keeps rows whole there; the
- * engine sets them from its own layout. The last test pins that a block taller than a page is
- * left free to split, so the checks above cannot pass on a document marked keep-together
- * everywhere. The long blocks are sized well beyond a page (the 60-row table runs over three PDF
- * pages); that each still crosses a page break is read from the PDF of the same Markdown, so a
- * theme or page change that made one fit on a page would fail the test.</p>
+ * engine sets them from its own layout. {@code aBlockTallerThanAPageIsFreeToContinue} pins that a
+ * block taller than a page is left free to split, so the checks above cannot pass on a document
+ * marked keep-together everywhere. The long blocks are sized well beyond a page (the 60-row table
+ * runs over three PDF pages); that each still crosses a page break is read from the PDF of the
+ * same Markdown, so a theme or page change that made one fit on a page would fail the test.</p>
  *
- * <p>Not covered: a single table row taller than a page. With GraphCompose 2.5.5 such a row fails
- * the PDF layout, and the DOCX is then written without layout and without any keep property, a
- * limit of the engine that these tests do not pin; {@link DocxLayoutSkippedTest} pins that the
- * library reports it.</p>
+ * <p>A single body row taller than a page is laid out on a page of its own: the PDF cuts what runs
+ * past the page edge, and the DOCX leaves that row free to break so that Word shows all of it. A
+ * header row taller than a page still cannot be laid out; {@link DocxLayoutSkippedTest} pins that
+ * the library reports the DOCX it writes without layout.</p>
  */
 class TableRowPaginationDocxTest {
 
@@ -90,12 +91,7 @@ class TableRowPaginationDocxTest {
 
     /** The 1-based PDF page that holds {@code text}; fails when none does. */
     private static int pdfPage(String text) {
-        for (int page = 0; page < pdfPages.size(); page++) {
-            if (pdfPages.get(page).contains(text)) {
-                return page + 1;
-            }
-        }
-        throw new AssertionError("on no PDF page: " + text);
+        return pageOf(pdfPages, text);
     }
 
     /** Checks the fixture's premise on the PDF of the same Markdown: the block crosses a page break. */
@@ -169,5 +165,78 @@ class TableRowPaginationDocxTest {
                 .isGreaterThanOrEqualTo(TALL_CODE_LINES);
         assertThat(DocxBody.text(quote)).as("the tall quote keeps its last paragraph in the same row")
                 .contains(String.format("tallQuote%02d", TALL_QUOTE_PARAGRAPHS));
+    }
+
+    /**
+     * A body row taller than a page is placed whole on a page of its own. In the PDF the rest of
+     * the document starts on the next page and the end of the row, past the bottom edge, is cut
+     * off. The DOCX is written from the layout: the heading stays kept with the table and the
+     * header row stays whole, while the tall row is left free to break, so Word shows all of it.
+     */
+    @Test
+    void aBodyRowTallerThanAPageGetsAPageOfItsOwn() {
+        String md = "# Rows\n\n### Before the table\n\n| ID | Description |\n|---|---|\n| tallRowStart | "
+                + "layout ".repeat(3000) + "tallRowEnd |\n\nAfter the table.\n";
+        MarkdownComposer.Rendered rendered = MarkdownComposer.builder().build().render(md);
+
+        byte[] pdf = rendered.toPdfBytes();
+        List<String> pages = pdfPageTexts(pdf);
+        int rowPage = pageOf(pages, "tallRowStart");
+        assertThat(pageOf(pages, "Before the table")).as("the heading is before the row's page").isLessThan(rowPage);
+        assertThat(pageOf(pages, "After the table.")).as("the next block starts on the next page")
+                .isEqualTo(rowPage + 1);
+        RowEnd end = rowEnd(pdf, rowPage, "tallRowEnd");
+        assertThat(end.top()).as("the end of the row lies past the bottom edge of its page, which cuts it")
+                .isGreaterThan(end.pageHeight());
+
+        DocxBody tall = DocxBody.read(rendered.toDocxBytes());
+        assertThat(rendered.diagnostics()).as("written from the layout").isEmpty();
+        assertThat(DocxBody.keepNext(tall.paragraph("Before the table")))
+                .as("the heading is kept with the table").isTrue();
+        List<Element> rows = DocxBody.rows(tall.blocks().stream()
+                .filter(b -> DocxBody.isTable(b) && DocxBody.text(b).contains("tallRowStart"))
+                .findFirst().orElseThrow());
+        assertThat(rows).as("the header row and the tall row").hasSize(2);
+        assertThat(DocxBody.cantSplit(rows.get(0))).as("the header row is kept whole").isTrue();
+        assertThat(DocxBody.cantSplit(rows.get(1))).as("the tall row may split").isFalse();
+        assertThat(DocxBody.text(rows.get(1))).as("the DOCX keeps all of the row").contains("tallRowEnd");
+    }
+
+    /** The 1-based page among {@code pages} that holds {@code text}; fails when none does. */
+    private static int pageOf(List<String> pages, String text) {
+        for (int page = 0; page < pages.size(); page++) {
+            if (pages.get(page).contains(text)) {
+                return page + 1;
+            }
+        }
+        throw new AssertionError("on no PDF page: " + text);
+    }
+
+    /** Where the top of {@code word} lies on a page, measured down from its top edge, and the page's height. */
+    private record RowEnd(float top, float pageHeight) {
+    }
+
+    private static RowEnd rowEnd(byte[] pdf, int page, String word) {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            float[] top = {Float.NaN};
+            PDFTextStripper stripper = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> positions) throws IOException {
+                    int at = text.indexOf(word);
+                    if (at >= 0) {
+                        TextPosition first = positions.get(at);
+                        top[0] = first.getYDirAdj() - first.getHeightDir();
+                    }
+                    super.writeString(text, positions);
+                }
+            };
+            stripper.setStartPage(page);
+            stripper.setEndPage(page);
+            stripper.getText(document);
+            assertThat(top[0]).as("%s is drawn on page %d", word, page).isNotNaN();
+            return new RowEnd(top[0], document.getPage(page - 1).getMediaBox().getHeight());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

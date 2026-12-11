@@ -93,7 +93,7 @@ comes in transitively. To enable **DOCX (beta)** export, also add the optional b
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-render-docx</artifactId>
-    <version>2.5.5</version>
+    <version>2.6.0</version>
 </dependency>
 ```
 
@@ -334,7 +334,8 @@ The five kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedCo
 hierarchy is sealed but may grow, so keep a `default` branch in a `switch` over it.
 
 `DocxLayoutSkipped` comes from DOCX output alone. When a document cannot be laid out on
-pages (a table row taller than a page, say), PDF output fails, but the DOCX is still
+pages (a table header row taller than a page, say, since the header repeats on every page
+the table continues on), PDF output fails, but the DOCX is still
 written, without page layout: Word then breaks the pages itself, so a heading can end a
 page and a table row can split, and what only the layout carries is left out (the page
 background, so a dark theme's light text stands on a white page, and the measured line

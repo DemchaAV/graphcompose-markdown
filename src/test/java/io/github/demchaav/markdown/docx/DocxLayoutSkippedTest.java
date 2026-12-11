@@ -30,31 +30,41 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
  * {@code diagnostics()} once a DOCX output is written, refused by strict mode before anything is
  * written, and never reported for a document that lays out or for a document only written to PDF.
  *
- * <p>The case is a table row taller than a page: it cannot be laid out, so PDF output fails and
- * the DOCX is exported without the layout, without the keep-with-next and keep-together marks the
- * layout sets. The same document with a short row lays out and keeps both marks, which pins that
- * the diagnostic fires exactly when the export loses the layout.</p>
+ * <p>The case is a table whose header row is taller than a page: the header repeats on every page
+ * the table continues on, so it cannot be laid out, PDF output fails and the DOCX is exported
+ * without the layout, without the keep-with-next and keep-together marks the layout sets. The same
+ * document with a short header lays out and keeps both marks, which pins that the diagnostic fires
+ * exactly when the export loses the layout. A body row taller than a page is laid out on a page of
+ * its own, so it is not reported.</p>
  */
 class DocxLayoutSkippedTest {
 
     private static final String TAIL =
             "; Word breaks the pages itself, so a heading can end a page and a table row can split";
 
-    /** A heading, then a one-row table whose cell holds {@code words} words, then a paragraph. */
-    private static String document(int words) {
-        StringBuilder cell = new StringBuilder();
-        for (int i = 0; i < words; i++) {
-            cell.append(i == 0 ? "" : " ").append("layout");
-        }
-        return "# Rows\n\n### Before the table\n\n| ID | Description |\n|---|---|\n| row | " + cell
-                + " |\n\nAfter the table.\n";
+    /**
+     * A heading, then a one-row table, then a paragraph. The header's second cell holds
+     * {@code headerWords} words, or {@code Description} when that is 0; the body row's second
+     * cell holds {@code bodyWords} words.
+     */
+    private static String document(int headerWords, int bodyWords) {
+        String header = headerWords == 0 ? "Description" : words(headerWords);
+        return "# Rows\n\n### Before the table\n\n| ID | " + header + " |\n|---|---|\n| row | "
+                + words(bodyWords) + " |\n\nAfter the table.\n";
+    }
+
+    private static String words(int count) {
+        return "layout ".repeat(count).strip();
     }
 
     /** A private-use character, which every output removes ({@code RemovedCharacter}). */
     private static final String PRIVATE_USE = Character.toString(0xE000);
 
-    private static final String TALL_ROW = document(3000);
-    private static final String SHORT_ROW = document(50);
+    /** A header row taller than a page, which the engine still refuses to lay out. */
+    private static final String TALL_HEADER = document(3000, 50);
+    private static final String SHORT_ROW = document(0, 50);
+    /** A body row taller than a page, which the engine lays out on a page of its own. */
+    private static final String TALL_BODY_ROW = document(0, 3000);
 
     private static MarkdownComposer composer(boolean strict) {
         return MarkdownComposer.builder().strictMode(strict).build();
@@ -67,18 +77,18 @@ class DocxLayoutSkippedTest {
                 .toList();
     }
 
-    /** The reason the engine gives for the tall row, read from the PDF output's own failure. */
-    private static String tallRowReason() {
+    /** The reason the engine gives for the tall header, read from the PDF output's own failure. */
+    private static String tallHeaderReason() {
         AtomicNodeTooLargeException failure = catchThrowableOfType(AtomicNodeTooLargeException.class,
-                () -> composer(false).render(TALL_ROW).toPdfBytes());
-        assertThat(failure).as("the tall row cannot be laid out").isNotNull();
+                () -> composer(false).render(TALL_HEADER).toPdfBytes());
+        assertThat(failure).as("the tall header cannot be laid out").isNotNull();
         return failure.getMessage();
     }
 
     @Test
-    void aTallRowDocxIsWrittenAndThenListedWithTheEnginesReason() {
-        String reason = tallRowReason();
-        MarkdownComposer.Rendered rendered = composer(false).render(TALL_ROW);
+    void aTallHeaderDocxIsWrittenAndThenListedWithTheEnginesReason() {
+        String reason = tallHeaderReason();
+        MarkdownComposer.Rendered rendered = composer(false).render(TALL_HEADER);
         assertThat(rendered.diagnostics()).as("nothing before a DOCX is written").isEmpty();
 
         byte[] docx = rendered.toDocxBytes();
@@ -97,7 +107,7 @@ class DocxLayoutSkippedTest {
 
     @Test
     void theDiagnosticFiresExactlyWhenTheExportLosesTheLayout() {
-        DocxBody tall = DocxBody.read(composer(false).render(TALL_ROW).toDocxBytes());
+        DocxBody tall = DocxBody.read(composer(false).render(TALL_HEADER).toDocxBytes());
         DocxBody laidOut = DocxBody.read(composer(false).render(SHORT_ROW).toDocxBytes());
 
         assertThat(DocxBody.keepNext(laidOut.paragraph("Before the table")))
@@ -120,7 +130,7 @@ class DocxLayoutSkippedTest {
 
         assertThat(allParts(dark.render(SHORT_ROW).toDocxBytes()))
                 .as("laid out: the page background is written").contains(surface);
-        MarkdownComposer.Rendered tall = dark.render(TALL_ROW);
+        MarkdownComposer.Rendered tall = dark.render(TALL_HEADER);
         assertThat(allParts(tall.toDocxBytes()))
                 .as("without layout: no page background").doesNotContain(surface);
         assertThat(tall.diagnostics()).singleElement().isInstanceOf(DocxLayoutSkipped.class);
@@ -140,7 +150,7 @@ class DocxLayoutSkippedTest {
     @Test
     void inTheDefaultModeItIsListedAfterEveryOtherDiagnostic() {
         MarkdownComposer.Rendered rendered = composer(false)
-                .render(TALL_ROW.replace("After the table.", "After <u>it</u>" + PRIVATE_USE + "."));
+                .render(TALL_HEADER.replace("After the table.", "After <u>it</u>" + PRIVATE_USE + "."));
 
         rendered.toDocxBytes();
 
@@ -159,13 +169,13 @@ class DocxLayoutSkippedTest {
 
     @Test
     void writingTheDocxToAFileOrAStreamListsItToo(@TempDir Path dir) throws Exception {
-        MarkdownComposer.Rendered toFile = composer(false).render(TALL_ROW);
+        MarkdownComposer.Rendered toFile = composer(false).render(TALL_HEADER);
         Path file = dir.resolve("tall.docx");
         toFile.writeDocx(file);
         assertThat(file).isNotEmptyFile();
         assertThat(toFile.diagnostics()).singleElement().isInstanceOf(DocxLayoutSkipped.class);
 
-        MarkdownComposer.Rendered toStream = composer(false).render(TALL_ROW);
+        MarkdownComposer.Rendered toStream = composer(false).render(TALL_HEADER);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         toStream.writeDocx(out);
         assertThat(out.size()).isPositive();
@@ -174,8 +184,8 @@ class DocxLayoutSkippedTest {
 
     @Test
     void strictModeRefusesEveryDocxOutputBeforeWriting(@TempDir Path dir) {
-        String reason = tallRowReason();
-        MarkdownComposer.Rendered rendered = composer(true).render(TALL_ROW);
+        String reason = tallHeaderReason();
+        MarkdownComposer.Rendered rendered = composer(true).render(TALL_HEADER);
 
         MarkdownDiagnosticsException bytes = catchThrowableOfType(MarkdownDiagnosticsException.class,
                 rendered::toDocxBytes);
@@ -195,7 +205,7 @@ class DocxLayoutSkippedTest {
 
     @Test
     void strictModeListsRemovedCharactersFirstThenTheMissingLayout() {
-        MarkdownComposer.Rendered rendered = composer(true).render(TALL_ROW.replace("After the table.", "After" + PRIVATE_USE + "."));
+        MarkdownComposer.Rendered rendered = composer(true).render(TALL_HEADER.replace("After the table.", "After" + PRIVATE_USE + "."));
 
         MarkdownDiagnosticsException refused = catchThrowableOfType(MarkdownDiagnosticsException.class,
                 rendered::toDocxBytes);
@@ -208,10 +218,26 @@ class DocxLayoutSkippedTest {
 
     @Test
     void aDocumentOnlyWrittenToPdfNeverReportsIt() {
-        MarkdownComposer.Rendered rendered = composer(false).render(TALL_ROW);
+        MarkdownComposer.Rendered rendered = composer(false).render(TALL_HEADER);
 
         assertThatThrownBy(rendered::toPdfBytes).isInstanceOf(AtomicNodeTooLargeException.class);
         assertThat(rendered.diagnostics()).isEmpty();
+    }
+
+    @Test
+    void aBodyRowTallerThanAPageIsLaidOutAndNotReported() {
+        MarkdownComposer.Rendered lenient = composer(false).render(TALL_BODY_ROW);
+        DocxBody docx = DocxBody.read(lenient.toDocxBytes());
+
+        assertThat(lenient.diagnostics()).isEmpty();
+        assertThat(DocxBody.keepNext(docx.paragraph("Before the table")))
+                .as("laid out: the heading is kept with the table").isTrue();
+        assertThat(DocxBody.cantSplit(rows(docx).get(0))).as("laid out: the header row is kept whole").isTrue();
+        assertThat(lenient.toPdfBytes()).as("the PDF lays it out too").isNotEmpty();
+
+        MarkdownComposer.Rendered strict = composer(true).render(TALL_BODY_ROW);
+        assertThat(strict.toDocxBytes()).as("strict mode writes it").isNotEmpty();
+        assertThat(strict.diagnostics()).isEmpty();
     }
 
     @Test
