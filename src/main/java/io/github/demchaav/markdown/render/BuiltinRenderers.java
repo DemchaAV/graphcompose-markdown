@@ -105,6 +105,9 @@ public final class BuiltinRenderers {
      * section because it is a node-level pagination property and a paragraph cannot
      * carry it; the bookmark and the anchor stay on the paragraph, so outline and
      * link destinations resolve to the heading's own position exactly as before.</p>
+     *
+     * <p>Like a body paragraph, a heading runs the way its first strong letter does, so one
+     * that opens with Arabic runs right to left and sits at the right edge.</p>
      */
     public static final class HeadingRenderer implements NodeRenderer<HeadingNode> {
         @Override
