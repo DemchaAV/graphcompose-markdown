@@ -260,9 +260,12 @@ class BenchmarkHarnessTest {
         assertThat(failed).doesNotContain("pdf.list-numbers", "pdf.list-numbers-of-nested-blocks", "pdf.list-nesting",
                 "pdf.list-markers", "pdf.list-item-spacing", "docx.list-numbers", "docx.list-nesting",
                 "docx.task-boxes", "docx.list-item-spacing", "list-hanging-indent");
+        // No item is a Word list item, so every document fails, and the numbered items that are Word
+        // list items in the library's own rendering are named as well.
         assertThat(DocxChecks.run(renders)).filteredOn(c -> c.id().equals("docx.native-lists"))
                 .flatExtracting(BenchmarkCheck::results).hasSize(4)
-                .allMatch(r -> r instanceof Failed f && f.observation().equals("no list item is a Word list item"));
+                .allMatch(r -> r instanceof Failed f && f.observation().contains("not Word list items"))
+                .anyMatch(r -> ((Failed) r).observation().contains("| Seventh item |"));
     }
 
     private static void renderInColumns(ListNode list, SectionBuilder host, RenderContext ctx, double left) {

@@ -1,2 +1,2 @@
 check: docx.native-lists
-observed: no list item is a Word list item
+observed: the items not Word list items are exactly this document's share of the bulleted items and the items of a loose list with more than a paragraph: Currency: | Mathematics: | Symbols: | Punctuation: | HTML entities: | Escaped Markdown: | PDF export | Embedded fonts | Presentation generation | Image rendering | Important: | Optional: | Execute  | Read the documentation. | Document preparation | Initialize the rendering engine. | Register the required fonts. | Process document elements.

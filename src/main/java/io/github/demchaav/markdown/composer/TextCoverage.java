@@ -5,6 +5,7 @@ import com.demcha.compose.document.node.InlineHighlightRun;
 import com.demcha.compose.document.node.InlineRun;
 import com.demcha.compose.document.node.InlineTextRun;
 import com.demcha.compose.document.node.ListItem;
+import com.demcha.compose.document.node.ListMarker;
 import com.demcha.compose.document.node.ListNode;
 import com.demcha.compose.document.node.PageFieldNode;
 import com.demcha.compose.document.node.PageReferenceNode;
@@ -61,12 +62,12 @@ import java.util.Map;
  * composed paragraphs, so this only concerns a custom renderer.</p>
  *
  * <p>A list node's items are checked in their runs' styles, or the list's where a run or a
- * plain-text item has none; its marker is not seen. Every list item the library renders is a
- * list node whose marker it sets itself: a drawn bullet or checkbox, which has no characters, or
- * the item's number and a full stop in the body font. A custom renderer that gives a list node a
- * text marker, or leaves the engine to choose one, gets no diagnostics for that marker. Also not
- * seen: text drawn inside a chart or a barcode node, and, never set by the library, a
- * paragraph's first-line bullet prefix and a page reference's placeholder text.</p>
+ * plain-text item has none, and so are the blocks an item holds and its sub-items, at any
+ * depth. A marker's characters (a number, a text bullet, the default the engine picks for an
+ * item without one, or the text runs of a marker made of runs) are checked in the list's style;
+ * a drawn bullet shape or checkbox has no characters. Not seen: text drawn inside a chart or a
+ * barcode node, and, never set by the library, a paragraph's first-line bullet prefix and a page
+ * reference's placeholder text.</p>
  *
  * <p>A paragraph given as plain text (no inline runs) is checked in its own style. The engine
  * reads {@code *}, {@code _} and backticks in such text as emphasis and may draw parts of it in
@@ -137,11 +138,19 @@ final class TextCoverage {
             }
         } else if (node instanceof ListNode list) {
             DocumentTextStyle style = list.textStyle();
-            for (String item : list.items()) {
-                text(item, style, null, false);
+            if (list.nestedItems().isEmpty()) {
+                // A flat list draws its own marker before each item that has a row, as the engine
+                // does: an item with no text under an invisible marker has none.
+                for (String item : list.items()) {
+                    if (!ListMarker.normalizeItemText(item, list.normalizeMarkers()).isBlank()
+                            || list.marker().isVisible()) {
+                        marker(list.marker(), style);
+                    }
+                    text(item, style, null, false);
+                }
             }
             for (ListItem item : list.nestedItems()) {
-                listItem(item, style);
+                listItem(item, style, 0, list.normalizeMarkers());
             }
         } else if (node instanceof TableNode table) {
             for (List<DocumentTableCell> row : table.rows()) {
@@ -177,14 +186,45 @@ final class TextCoverage {
         return style == null ? null : style.textStyle();
     }
 
-    private void listItem(ListItem item, DocumentTextStyle style) {
+    /**
+     * Checks an item of a list with item records: its marker (the one the engine draws: the
+     * item's own, or its depth's default), its text, its blocks and its sub-items. As the engine
+     * lays the list out, an item that draws nothing (no runs, no blocks, no text and no visible
+     * marker) has no row, and its sub-items take its depth.
+     */
+    private void listItem(ListItem item, DocumentTextStyle style, int depth, boolean normalizeMarkers) {
+        ListMarker marker = item.marker() != null ? item.marker() : ListMarker.defaultForDepth(depth);
+        String label = ListMarker.normalizeItemText(item.label(), normalizeMarkers);
+        boolean row = item.isRich() || item.hasBlocks() || !label.isBlank() || marker.isVisible();
+        if (row) {
+            marker(marker, style);
+        }
         if (item.isRich()) {
             runs(item.runs(), style);
         } else {
             text(item.label(), style, null, false);
         }
+        for (DocumentNode block : item.blocks()) {
+            walk(block);
+        }
         for (ListItem child : item.children()) {
-            listItem(child, style);
+            listItem(child, style, row ? depth + 1 : depth, normalizeMarkers);
+        }
+    }
+
+    /**
+     * Checks the characters of a marker, in the list's style: a text marker's value, or the text
+     * runs of a marker made of runs (its shape and image runs, a drawn bullet or checkbox, have no
+     * characters).
+     */
+    private void marker(ListMarker marker, DocumentTextStyle style) {
+        if (marker == null) {
+            return;
+        }
+        if (marker.isRich()) {
+            runs(marker.runs(), style);
+        } else {
+            text(marker.value(), style, null, false);
         }
     }
 

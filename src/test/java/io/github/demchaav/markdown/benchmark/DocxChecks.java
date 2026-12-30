@@ -11,7 +11,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Predicate;
 
 import static io.github.demchaav.markdown.benchmark.BenchmarkRenders.WHOLE;
@@ -25,6 +27,15 @@ final class DocxChecks {
     private static final List<String> TABLE_8_HEADER =
             List.of("ID", "Component", "Module", "Status", "Description");
     private static final List<String> NESTED_TABLE_HEADER = List.of("Parameter", "Value");
+    /**
+     * The list items of the benchmark that are not Word list items yet, in document order: every
+     * bulleted item, and the items of section 9's loose numbered list with more than a paragraph.
+     */
+    private static final List<String> NOT_WORD_LIST_ITEMS_YET = List.of("Currency:", "Mathematics:", "Symbols:",
+            "Punctuation:", "HTML entities:", "Escaped Markdown:", "PDF export", "Embedded fonts",
+            "Presentation generation", "Image rendering", "Important:", "Optional:", "Execute ",
+            "Read the documentation.", "Document preparation", "Initialize the rendering engine.",
+            "Register the required fonts.", "Process document elements.");
     private static final int[] EVERYTHING = {WHOLE, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
 
     private final BenchmarkRenders renders;
@@ -267,12 +278,15 @@ final class DocxChecks {
 
     private void lists() {
         on("docx.list-numbers", "each item has its number, as text or as a Word list number", docx -> {
+            Map<Element, String> wordNumbers = wordNumbers(docx);
             for (String item : PdfChecks.NUMBERED) {
                 String wanted = item.substring(item.indexOf(' ') + 1);
                 Element p = item(docx, wanted);
-                if (p == null || !isListItem(docx, p) && !BenchmarkSource.compact(DocxXml.text(markerAndText(p)))
-                        .startsWith(BenchmarkSource.compact(item))) {
-                    return "the number is missing: " + item;
+                String number = p == null ? null : wordNumbers.get(p);
+                String shown = p == null ? "" : number != null ? number + " " + DocxXml.text(p)
+                        : DocxXml.text(markerAndText(p));
+                if (!BenchmarkSource.compact(shown).startsWith(BenchmarkSource.compact(item))) {
+                    return "the number is missing or wrong: " + item;
                 }
             }
             return null;
@@ -389,6 +403,11 @@ final class DocxChecks {
         return blip != null ? Arrays.toString(docx.media(blip)) : text.substring(0, text.indexOf(task));
     }
 
+    /**
+     * The items that are not Word list items: {@link #NOT_WORD_LIST_ITEMS_YET} when exactly the
+     * items of that list in this document are not, so the observation is the same in every
+     * document that holds some of them; otherwise every such item by name.
+     */
     private static String nativeLists(DocxXml docx, List<String> items) {
         List<String> missing = new ArrayList<>();
         for (String item : items) {
@@ -403,8 +422,78 @@ final class DocxChecks {
         if (missing.isEmpty()) {
             return null;
         }
-        return missing.size() == items.size() ? "no list item is a Word list item"
+        return missing.equals(items.stream().filter(NOT_WORD_LIST_ITEMS_YET::contains).toList())
+                ? "the items not Word list items are exactly this document's share of the bulleted items and "
+                + "the items of a loose list with more than a paragraph: " + String.join(" | ", NOT_WORD_LIST_ITEMS_YET)
                 : "not Word list items: " + String.join(" | ", missing);
+    }
+
+    /**
+     * The number Word shows before each Word list item, read from {@code numbering.xml}: its
+     * level's start (or its list's start override), counted on through the items of its list at
+     * that level, and started again after an item at a higher level. The level text's
+     * placeholders are the numbers of their levels, for example "%2." for the second level, written
+     * as decimals (the benchmark's lists are decimal). The numbering is the paragraph's own or its
+     * style's, as {@link #isListItem} reads it.
+     */
+    private static Map<Element, String> wordNumbers(DocxXml docx) throws Exception {
+        Map<Element, String> numbers = new HashMap<>();
+        if (!docx.hasEntry("word/numbering.xml")) {
+            return numbers;
+        }
+        Element numbering = docx.root("word/numbering.xml");
+        Map<String, Element> abstracts = new HashMap<>();
+        for (Element abstractNum : DocxXml.children(numbering, "abstractNum")) {
+            abstracts.put(DocxXml.attribute(abstractNum, "abstractNumId"), abstractNum);
+        }
+        Map<String, Element> nums = new HashMap<>();
+        for (Element num : DocxXml.children(numbering, "num")) {
+            nums.put(DocxXml.attribute(num, "numId"), num);
+        }
+        Map<String, Integer[]> counters = new HashMap<>();
+        for (Element paragraph : docx.paragraphs()) {
+            Element numPr = DocxXml.first(DocxXml.first(paragraph, "pPr"), "numPr");
+            if (numPr == null) {
+                numPr = DocxXml.first(docx.style(paragraph), "numPr");
+            }
+            String numId = DocxXml.value(numPr, "numId");
+            Element num = nums.get(numId);
+            int ilvl = DocxXml.number(numPr, "ilvl", "val");
+            if (num == null || ilvl < 0 || ilvl > 8) {
+                continue;
+            }
+            Element abstractNum = abstracts.get(DocxXml.value(num, "abstractNumId"));
+            Integer[] counter = counters.computeIfAbsent(numId, id -> new Integer[9]);
+            counter[ilvl] = counter[ilvl] == null ? start(abstractNum, num, ilvl) : counter[ilvl] + 1;
+            Arrays.fill(counter, ilvl + 1, counter.length, null);
+            String text = DocxXml.value(wordLevel(abstractNum, ilvl), "lvlText");
+            for (int level = 0; text != null && level <= ilvl; level++) {
+                text = text.replace("%" + (level + 1), String.valueOf(counter[level] == null
+                        ? start(abstractNum, num, level) : counter[level]));
+            }
+            numbers.put(paragraph, text);
+        }
+        return numbers;
+    }
+
+    private static int start(Element abstractNum, Element num, int ilvl) {
+        for (Element override : DocxXml.children(num, "lvlOverride")) {
+            if (String.valueOf(ilvl).equals(DocxXml.attribute(override, "ilvl"))
+                    && DocxXml.first(override, "startOverride") != null) {
+                return Integer.parseInt(DocxXml.value(override, "startOverride"));
+            }
+        }
+        String start = DocxXml.value(wordLevel(abstractNum, ilvl), "start");
+        return start == null ? 0 : Integer.parseInt(start);
+    }
+
+    private static Element wordLevel(Element abstractNum, int ilvl) {
+        for (Element level : DocxXml.children(abstractNum, "lvl")) {
+            if (String.valueOf(ilvl).equals(DocxXml.attribute(level, "ilvl"))) {
+                return level;
+            }
+        }
+        return null;
     }
 
     /**
