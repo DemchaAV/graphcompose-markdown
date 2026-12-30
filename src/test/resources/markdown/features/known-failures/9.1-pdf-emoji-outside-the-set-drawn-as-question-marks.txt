@@ -1,0 +1,2 @@
+check: pdf.emoji-outside-set
+observed: 6 characters are drawn as '?' instead of emoji

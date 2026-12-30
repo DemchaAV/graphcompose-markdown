@@ -4,11 +4,11 @@ import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
 
 /** One output of the library, or the failure that happened instead. */
-record Rendering<T>(String target, T output, String failure) {
+public record Rendering<T>(String target, T output, String failure) {
 
     private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?");
 
-    static <T> Rendering<T> of(String target, Callable<T> render) {
+    public static <T> Rendering<T> of(String target, Callable<T> render) {
         try {
             return new Rendering<>(target, render.call(), null);
         } catch (Exception e) {

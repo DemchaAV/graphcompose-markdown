@@ -17,12 +17,12 @@ import java.util.Set;
  * Compares what the checks found with the known failures. Only exactly the listed failures are
  * accepted. A new or different failure is a problem, and so is a listing whose failure is gone.
  */
-final class BenchmarkVerdict {
+public final class BenchmarkVerdict {
 
     private BenchmarkVerdict() {
     }
 
-    static List<String> problems(List<BenchmarkCheck> checks, List<KnownFailure> known) {
+    public static List<String> problems(List<BenchmarkCheck> checks, List<KnownFailure> known) {
         List<String> problems = new ArrayList<>();
         Set<String> ids = new HashSet<>();
         for (BenchmarkCheck check : checks) {

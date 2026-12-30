@@ -1,0 +1,2 @@
+check: pdf.footnotes
+observed: note [3] does not jump back to its marker

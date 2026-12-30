@@ -1,0 +1,184 @@
+;; What feature-benchmark.md must keep, in order. One phrase a line; whitespace inside a phrase
+;; matches any run of whitespace. "pdf:" or "docx:" limits a phrase to one format: a PDF's
+;; extracted text does not keep the order of right-to-left words, nor the characters its fonts
+;; cannot draw, so the PDF checks those letters as drawn glyphs instead (pdf.script.*), and a
+;; right-to-left paragraph's words in the DOCX only.
+;; Lines starting with ";;" are comments.
+;; front matter
+Feature Benchmark
+What the rendering benchmark leaves out
+GraphCompose Markdown
+2026-12-30
+;; the body
+This document holds the features that the rendering benchmark leaves out. Each section says what the Markdown asks for, and the tests check that the PDF and the DOCX give it.
+1. Links and Anchors
+A bare address becomes a link: https://example.com/docs, and so does an email address, support@example.com. A www address links too: www.example.org.
+Install & Run
+Text under the first heading called Install & Run.
+Install & Run
+Text under the second heading with the same text.
+Heading with a link
+Jump to Install & Run, to the second Install & Run, to the custom blocks and to the heading with a link.
+2. Lists and Tasks
+Item seven has bold, italic, code and a link.
+Item eight holds blocks:
+A quote inside an item.
+code inside an item
+a nested bullet with strike
+a deeper bullet
+Item nine ends the list.
+A done task with bold
+An open task
+A nested done task
+A nested open task with code
+A third-level task
+3. Code Fences
+def greet(name):
+# a comment
+return f"Hello, {name}"
+fun main() = println("Kotlin says hello")
+key: value
+items: [1, 2]
+Priority:
+blocker important nice to have
+4. Custom Blocks
+A note callout.
+An info callout.
+A tip callout.
+A success callout.
+A warning callout.
+A caution callout.
+An error callout.
+A danger callout.
+A callout with no variant.
+A callout with an unknown variant.
+An unknown block type falls back to the callout style.
+The outer callout holds a rule, a table, a list, code and a nested callout.
+Key
+Value
+inside
+a callout
+a list item in a callout
+a second item
+int answer = 42;
+The middle callout has a note.[1]
+The innermost callout.
+5. Alerts
+Note
+A note alert.
+Tip
+A tip alert.
+Important
+An important alert with a list and a table:
+the first point
+the second point
+Alert
+Table
+row
+one
+Warning
+A warning alert.
+Caution
+A caution alert.
+6. Quotes, Rules and Tables in Blocks
+A quote above a rule.
+A quote below the rule.
+A nested quote.
+Quoted
+Table
+left
+right
+A list item holding a table:
+In
+List
+x
+y
+A list item with an inline image.
+A list item with a block image:
+Picture
+Text
+an image in a table cell
+7. Footnotes in Blocks
+A paragraph with a note.[2] A note of two paragraphs.[3]
+A quote with a note.[4]
+A list item with a note.[5]
+Cell
+Note
+a cell
+with a note[6]
+A callout with a note.[7]
+An undefined reference [^missing] stays as text.
+8. Images and Alt Text
+An inline image in a sentence.
+A vector drawing
+A damaged picture
+A missing picture
+images/no-such-either.png
+9. Emoji
+Shortcodes:
+and an unknown :definitelynotanemoji:.
+A link with an emoji:
+starred.
+Typed emoji:
+Not in the set:
+Geometric shapes:
+Status
+Shape
+blocker
+done
+10. Hard Breaks
+A backslash break
+and its second line.
+An HTML break
+and its second line.
+Two trailing spaces
+and their second line.
+An item's first line
+and its second line.
+A quote's first line
+and its second line.
+A heading's first line
+and its second line
+Cell
+a cell's first line
+and its second line
+A footnote with a break.[8]
+11. HTML and Characters
+<div class="box">
+A raw HTML block.
+</div>
+<!-- a comment -->
+A private-use character
+here and a tab
+12. Mixed Scripts
+docx:Latin, Кириллица, Ελληνικά, العربية and 日本語 in one line.
+pdf:Latin,
+pdf:in one line.
+docx:Привет: a line that starts in Cyrillic and ends in العربية.
+pdf:a line that starts in Cyrillic and ends in
+Script
+Sample
+Greek
+docx:αβγ δέλτα
+Arabic
+docx:in a cell: مرحبا
+pdf:in a cell:
+13. Punctuation
+"Straight quotes" -- a dash --- and an ellipsis... don't change by default; --flag "x" is code.
+14. A Long Table in a Quote
+Long quoted table
+Row 1 of the long table in a quote
+Row 60 of the long table in a quote
+15. Right to Left
+docx:This paragraph starts with Arabic, so it reads from right to left.
+;; the notes, in the order of their first reference
+The nested callout's note.
+The paragraph's note.
+The first paragraph of the long note.
+The second paragraph of the long note.
+The quote's note.
+The list item's note.
+The table cell's note.
+The callout's note.
+The note's first line
+and its second line.
