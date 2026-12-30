@@ -8,8 +8,24 @@
 > dependency added. A theme that names a bundled family fails when it is built, with an
 > `IllegalStateException` that names `io.github.demchaav:graph-compose-fonts`, if that artifact
 > is not on the runtime classpath. The CLI still pins 1.0.0 and does not offer
-> `EmbeddedFontsTheme`. Arabic and Japanese remain undecided. The research below is kept as it
-> was written; for the current use, see [theming.md](theming.md#rich-fonts-optional).
+> `EmbeddedFontsTheme`. The research below is kept as it was written; for the current use, see
+> [theming.md](theming.md#rich-fonts-optional).
+>
+> **Arabic, 2026-12.** GraphCompose 2.6 added a font fallback chain on the family:
+> `FontFamilyDefinition.withFallbacks(List<FontName>)` and `fallbacks()`, both marked `@Beta` in
+> the engine (see [Font fallback](#font-fallback)). `EmbeddedFontsTheme` registers Fira Sans and
+> JetBrains Mono again with `withFallbacks(List.of(FontName.AMIRI))`, so it draws Arabic in Amiri
+> (option E below), in the same face as the text around it. The engine joins the letters, runs
+> the words of a line right to left and keeps the PDF's text in logical order, except in inline
+> code that mixes Latin and Arabic, which reads back reversed (an engine limit). The direction
+> of a whole paragraph is not set yet, so an all-Arabic paragraph is aligned to the left. Lines
+> that hold Arabic are 23.7 pt apart instead of 17.6 pt at 11 pt, and a table row one of whose
+> cells holds it grows by about 6 pt. On the benchmark, the PDF grows by 3.7 KB (102,638 →
+> 106,333 bytes, 11 pages either way) and the DOCX by 0.2 MB, for the one Amiri face it uses;
+> a document that draws nothing in Amiri is unchanged, PDF and DOCX. The missing-character
+> diagnostic follows the chain: a character Amiri draws is not reported, one no font of the
+> chain draws still is. The default themes are unchanged. Japanese remains undecided: no bundled
+> font has it.
 
 This page compares fonts for the characters the default themes cannot draw today, measured
 against GraphCompose 2.5.3 as released on Maven Central. It recommends options and prices
@@ -234,6 +250,13 @@ line built from inline runs, each in the family that carries it, drew 16 of 16 J
   and name a family per run. This repeats work the engine would be the right owner of. It also
   needs a public way to say which family covers which script, because a theme's text families
   are today a closed `FontFamily` enum (`SANS`, `SERIF`, `MONO`, `MONO_JETBRAINS`).
+
+**Since GraphCompose 2.6** the engine has the first of these: a family names its fallbacks
+(`FontFamilyDefinition.withFallbacks(...)`, `FontFamilyDefinition.Builder.fallback(...)`,
+`FontLibrary.registerFallbacks(...)`, all `@Beta`), and a character the family cannot draw is drawn
+in the first family of the chain that can, in the same face. The chain is per family, is not
+followed transitively, and a later registration of a family replaces its chain. The PDF and DOCX
+backends follow it. `EmbeddedFontsTheme` uses it for Arabic (see the note at the top).
 
 `LayoutTypographySnapshot.fontSubstituted()` is not a glyph check: it describes face
 substitution and stayed `false` in every probe, including those where glyphs were replaced by

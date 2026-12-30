@@ -48,6 +48,13 @@ import java.util.Map;
  * and the text decoration) and asked whether it can encode each character: the WinAnsi encoding
  * for the standard 14 fonts, the font's own character map for a registered font.</p>
  *
+ * <p>A family with a fallback chain ({@link FontFamilyDefinition#fallbacks()}) is checked the
+ * way the engine draws it: a character its own face cannot encode is looked up in each family of
+ * the chain in order, in the same face, and is reported only when none of them can encode it.
+ * The chain is not followed further than one step, as the engine does not follow it. The
+ * diagnostic then names the text's own face, which is the one that draws the {@code '?'}. The
+ * footer is checked in its own face alone: the engine does not apply the chain to it.</p>
+ *
  * <p>A plain-text table cell (not a composed one) is checked in its own style or the table's
  * default cell style; row and column styles are not applied. The library's own cells are
  * composed paragraphs, so this only concerns a custom renderer.</p>
@@ -73,6 +80,7 @@ final class TextCoverage {
 
     private final Map<FontName, FontFamilyDefinition> families = new HashMap<>();
     private final Map<String, Face> faces = new HashMap<>();
+    private final Map<String, Chain> chains = new HashMap<>();
     private final Map<Object, Finding> findings = new LinkedHashMap<>();
     private final PDDocument scratch = new PDDocument();
 
@@ -246,7 +254,8 @@ final class TextCoverage {
         if (text == null || text.isEmpty()) {
             return;
         }
-        Face face = face(style, parent);
+        Chain chain = chain(style, parent);
+        Face face = chain == null ? null : chain.own;
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
             int at = i;
@@ -268,7 +277,8 @@ final class TextCoverage {
                     continue;
                 }
             }
-            if (face != null && !face.canEncode(cp)) {
+            // the engine draws footer text in its own family alone, without the chain
+            if (face != null && !(footer ? face.canEncode(cp) : chain.canEncode(cp))) {
                 record(List.of(cp, face.name), cp, face.name, context, offset + at);
             }
         }
@@ -303,8 +313,11 @@ final class TextCoverage {
 
     // ---------------------------------------------------------------- fonts
 
-    /** The face the engine draws a style in, or {@code null} when it cannot be known or opened. */
-    private Face face(DocumentTextStyle style, DocumentTextStyle parent) {
+    /**
+     * The faces the engine may draw a style in: its family's own face, then the same face of each
+     * family in that family's fallback chain; {@code null} when the family cannot be known.
+     */
+    private Chain chain(DocumentTextStyle style, DocumentTextStyle parent) {
         // a styled run is drawn in its own style as a whole, not merged with its paragraph's
         DocumentTextStyle effective = style != null ? style : parent;
         FontName requested = effective == null ? null : effective.fontName();
@@ -314,6 +327,24 @@ final class TextCoverage {
         if (family == null) {
             return null; // an unknown family fails the render itself, with the engine's error
         }
+        String key = family.name().name() + '/' + variant(decoration);
+        Chain chain = chains.get(key);
+        if (chain == null) {
+            List<FontFamilyDefinition> fallbacks = new ArrayList<>();
+            for (FontName name : family.fallbacks()) {
+                FontFamilyDefinition fallback = families.get(FontLibrary.resolveFamily(name));
+                if (fallback != null) {
+                    fallbacks.add(fallback);
+                }
+            }
+            chain = new Chain(face(family, decoration), fallbacks, decoration);
+            chains.put(key, chain);
+        }
+        return chain;
+    }
+
+    /** One face of a family, opened once; {@code null} when it cannot be opened. */
+    private Face face(FontFamilyDefinition family, DocumentTextDecoration decoration) {
         String key = family.name().name() + '/' + variant(decoration);
         if (faces.containsKey(key)) {
             return faces.get(key);
@@ -371,6 +402,38 @@ final class TextCoverage {
             case BOLD, ITALIC, BOLD_ITALIC -> decoration;
             default -> DocumentTextDecoration.DEFAULT;
         };
+    }
+
+    /**
+     * A family's own face and the families of its fallback chain, in order. A fallback's face is
+     * opened only when the own face first misses a character, so a text its own font draws opens
+     * no other font; a face that cannot be opened draws nothing. When the own face cannot be
+     * opened, nothing is checked.
+     */
+    private final class Chain {
+        private final Face own;
+        private final List<FontFamilyDefinition> fallbacks;
+        private final DocumentTextDecoration decoration;
+
+        Chain(Face own, List<FontFamilyDefinition> fallbacks, DocumentTextDecoration decoration) {
+            this.own = own;
+            this.fallbacks = fallbacks;
+            this.decoration = decoration;
+        }
+
+        /** Whether the own face, or else the same face of a family in the chain, can encode it. */
+        boolean canEncode(int cp) {
+            if (own.canEncode(cp)) {
+                return true;
+            }
+            for (FontFamilyDefinition fallback : fallbacks) {
+                Face face = face(fallback, decoration);
+                if (face != null && face.canEncode(cp)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     /** One opened font face and the answers it has given so far. */

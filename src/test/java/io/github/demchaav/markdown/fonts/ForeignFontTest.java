@@ -72,9 +72,12 @@ class ForeignFontTest {
     private static final String SQUARE_URL =
             "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png";
 
-    /** The PDF base-font prefixes and DOCX family names the embedded-fonts theme draws with. */
-    private static final List<String> PDF_FACES = List.of("FiraSans-", "JetBrainsMono-");
-    private static final Set<String> DOCX_FAMILIES = Set.of("Fira Sans", "JetBrains Mono");
+    /**
+     * The PDF base-font prefixes and DOCX family names the embedded-fonts theme draws with: Amiri
+     * is the fallback of its text and code fonts, used where the text holds Arabic.
+     */
+    private static final List<String> PDF_FACES = List.of("FiraSans-", "JetBrainsMono-", "Amiri-");
+    private static final Set<String> DOCX_FAMILIES = Set.of("Fira Sans", "JetBrains Mono", "Amiri");
     /** How the scan lists a Type 3 font, which has no base name. */
     private static final String TYPE3 = "Type3:";
 
