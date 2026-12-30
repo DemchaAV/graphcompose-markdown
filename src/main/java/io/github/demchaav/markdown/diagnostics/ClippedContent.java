@@ -13,15 +13,19 @@ import java.util.OptionalInt;
  * the bottom edge is reported the same way, one diagnostic per element and page.</p>
  *
  * <p>It concerns the PDF and page images only. A DOCX keeps the whole row and leaves Word free to
- * continue it on the next page, so DOCX output neither reports it nor is refused for it. In the
- * default mode {@code Rendered.diagnostics()} lists it; in strict mode PDF and page-image output
- * throw a {@link MarkdownDiagnosticsException} instead, before anything is written.</p>
+ * continue it on the next page, so DOCX output is not refused for it. {@code Rendered.diagnostics()}
+ * lists it whatever the output, as it lists a {@link MissingGlyph}: a caller that writes only DOCX
+ * can pass it over. In strict mode PDF and page-image output throw a
+ * {@link MarkdownDiagnosticsException} instead, before anything is written.</p>
  *
  * <p>The line is that of the cut row in the Markdown source, in a quote, a list, a footnote or a
  * {@code :::} block as at the top level. When the layout holds the row's table but not its rows as
- * the source counts them, it is the line the table starts on. It is empty when neither is known
- * for certain: for a document built as a model, which has no source, for content that is not in
- * a table, and when a custom renderer lays out more or fewer tables than the document holds.</p>
+ * the source counts them, it is the line the table starts on. It is empty when the layout's tables
+ * cannot be matched to the source's: for a document built as a model, which has no source, for
+ * content that is not in a table, and when a custom renderer lays out more or fewer tables than
+ * the document holds, or tables of other widths. Tables are matched by their order, number,
+ * columns and rows; a custom renderer that keeps those but reorders the rows of a table, or two
+ * tables of the same shape, can make the line name another row of the same table.</p>
  *
  * @param page    the 1-based page whose bottom edge cuts the content
  * @param line    the 1-based source line of the cut row, else of its table, or empty when neither

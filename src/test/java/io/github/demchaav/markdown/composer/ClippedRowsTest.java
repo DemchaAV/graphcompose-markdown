@@ -185,6 +185,21 @@ class ClippedRowsTest {
                 .satisfies(cut -> assertThat(cut.line()).as("no source").isEmpty());
     }
 
+    /** The source's tables, which may take a parse of the whole text, are read only for a cut. */
+    @Test
+    void theDocumentsTablesAreAskedForOnlyWhenSomethingIsCut() {
+        int[] asked = {0};
+        java.util.function.Supplier<ClippedRows.Tables> counting = () -> {
+            asked[0]++;
+            return tables(FAR_PAST);
+        };
+
+        assertThat(ClippedRows.find(layout(NOTHING_PAST), counting)).isEmpty();
+        assertThat(asked[0]).as("nothing cut").isZero();
+        assertThat(ClippedRows.find(layout(FAR_PAST), counting)).hasSize(1);
+        assertThat(asked[0]).as("a cut row").isEqualTo(1);
+    }
+
     @Test
     void theExcerptIsTheFirstWholeWordsWithinFortyCharacters() {
         assertThat(ClippedRows.firstWords("  one\u00A0two\n three  ")).isEqualTo("one two three");

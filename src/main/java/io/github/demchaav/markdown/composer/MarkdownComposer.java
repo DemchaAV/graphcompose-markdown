@@ -86,6 +86,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * The library's entry point: parse Markdown, apply a {@link MarkdownTheme}, and
@@ -139,7 +140,7 @@ public final class MarkdownComposer {
             throw new MarkdownDiagnosticsException(refused);
         }
         return new Rendered(document, renderTheme, openOutline, strict, unsupported, images,
-                ClippedRows.Tables.of(document, source, mapper));
+                ClippedRows.Tables.later(document, source, mapper));
     }
 
     /**
@@ -424,8 +425,11 @@ public final class MarkdownComposer {
         private final List<UnsupportedContent> unsupported;
         /** The images the outputs cannot show; found at render time, before anything is built. */
         private final ImageCheck images;
-        /** The document's tables and their source lines, which name the line of a cut row. */
-        private final ClippedRows.Tables tables;
+        /**
+         * Gives the document's tables and their source lines, which name the line of a cut row;
+         * asked for only when a page cuts something.
+         */
+        private final Supplier<ClippedRows.Tables> tables;
 
         /**
          * The characters the PDF loses, then the content its pages cut; computed once, at the
@@ -443,7 +447,7 @@ public final class MarkdownComposer {
         private volatile DocxLayoutSkipped layoutSkipped;
 
         private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict,
-                         List<UnsupportedContent> unsupported, ImageCheck images, ClippedRows.Tables tables) {
+                         List<UnsupportedContent> unsupported, ImageCheck images, Supplier<ClippedRows.Tables> tables) {
             this.document = document;
             this.theme = theme;
             this.openOutline = openOutline;
@@ -483,8 +487,9 @@ public final class MarkdownComposer {
          *   <li>{@link ClippedContent}: content that runs past the bottom edge of a page, which
          *       PDF and page-image output cut off: a table row taller than a page is laid out
          *       whole on a page of its own, and what does not fit is not drawn. One per cut row,
-         *       with its page, its source line where it is known, and its first words. DOCX
-         *       output keeps the whole row, so it does not report it.</li>
+         *       with its page, its source line where it is known, and its first words. A DOCX
+         *       keeps the whole row: listed whatever the output, it concerns only the PDF and
+         *       page images, as a {@link MissingGlyph} does.</li>
          *   <li>{@link DocxLayoutSkipped}: a DOCX output was written without page layout, because
          *       the document cannot be laid out on pages (a table header row taller than a page,
          *       which would repeat on every page the table continues on, for instance), so Word

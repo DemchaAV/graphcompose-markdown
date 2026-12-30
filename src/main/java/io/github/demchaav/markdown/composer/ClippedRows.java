@@ -36,6 +36,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.function.Supplier;
 
 /**
  * Finds the content a page cuts off, from the layout the engine made: what the PDF and page
@@ -121,6 +122,21 @@ final class ClippedRows {
             }
             int[][] lines = source == null ? null : sourceLines(source, mapper, rows);
             return new Tables(rows, columns, lines);
+        }
+
+        /**
+         * The tables of {@code document} as {@link #of} gives them, found only when asked for: a
+         * document none of whose pages cuts anything never reads its source's tables (which may
+         * take a parse of the whole text, for the footnote definitions). It keeps the source only
+         * when the document has a table.
+         */
+        static Supplier<Tables> later(MarkdownDocument document, SourceTrees source, FlexmarkAstMapper mapper) {
+            List<TableNode> model = new ArrayList<>();
+            modelTables(document.blocks(), model);
+            if (model.isEmpty()) {
+                return () -> NONE;
+            }
+            return () -> of(document, source, mapper);
         }
 
         private int count() {
@@ -241,6 +257,18 @@ final class ClippedRows {
      * @return the findings; empty when nothing is cut
      */
     static List<ClippedContent> find(LayoutGraph graph, Tables tables) {
+        return find(graph, () -> tables);
+    }
+
+    /**
+     * As {@link #find(LayoutGraph, Tables)}, asking for the document's tables only when something
+     * is cut.
+     *
+     * @param graph  the engine's layout of the document
+     * @param tablesLater gives the document's tables, which name the lines
+     * @return the findings; empty when nothing is cut
+     */
+    static List<ClippedContent> find(LayoutGraph graph, Supplier<Tables> tablesLater) {
         Map<String, List<PlacedFragment>> cut = new LinkedHashMap<>();
         for (PlacedFragment fragment : graph.fragments()) {
             if (fragment.y() < -EDGE_TOLERANCE) {
@@ -251,6 +279,7 @@ final class ClippedRows {
         if (cut.isEmpty()) {
             return List.of();
         }
+        Tables tables = tablesLater.get();
         Map<String, List<PlacedFragment>> rows = laidOutRows(graph);
         List<String> order = tableOrder(graph, rows);
         boolean tablesMatch = tables.lines != null && matches(order, rows, tables);
@@ -298,6 +327,9 @@ final class ClippedRows {
             List<PlacedFragment> inPageOrder = new ArrayList<>(table.getValue());
             inPageOrder.sort(Comparator.comparingInt(PlacedFragment::pageIndex)
                     .thenComparing(Comparator.comparingDouble(PlacedFragment::y).reversed()));
+            // Rows compare by their payload: the engine names each cell after its row's index in
+            // the table, so two rows' payloads differ and a repeated header's equals the first.
+            // Should that change, the count stops matching and the line falls back to the table's.
             Map<Object, PlacedFragment> distinct = new LinkedHashMap<>();
             for (PlacedFragment fragment : inPageOrder) {
                 distinct.putIfAbsent(fragment.payload(), fragment);

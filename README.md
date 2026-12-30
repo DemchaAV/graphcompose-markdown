@@ -342,9 +342,10 @@ The six kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedCon
 `ClippedContent` is content a PDF page cuts off at its bottom edge: a table body row taller
 than a page gets a page of its own, and what does not fit there is not drawn, in the PDF and
 the page images. It names the page, the row's source line where it is known, and the first
-words of the text that is cut. The DOCX keeps the whole row, so DOCX output does not report
-it. `diagnostics()` reads the page layout for it, so its first call lays the document out
-once; a PDF written afterwards lays it out again for itself, once.
+words of the text that is cut. The DOCX keeps the whole row, so, like `MissingGlyph`, it
+concerns only the PDF and page images: `diagnostics()` lists it whatever you write, and DOCX
+output is not refused for it. `diagnostics()` reads the page layout for it, so its first call
+lays the document out once; a PDF written afterwards lays it out again for itself, once.
 
 `DocxLayoutSkipped` comes from DOCX output alone. When a document cannot be laid out on
 pages (say, a table header row taller than a page: the header repeats on every page the
