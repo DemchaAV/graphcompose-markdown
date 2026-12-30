@@ -1,6 +1,7 @@
 package io.github.demchaav.markdown.cli;
 
 import io.github.demchaav.markdown.composer.MarkdownComposer;
+import io.github.demchaav.markdown.diagnostics.ClippedContent;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
 import io.github.demchaav.markdown.diagnostics.MissingGlyph;
@@ -90,8 +91,9 @@ public final class MarkdownCli implements Callable<Integer> {
 
     @Option(names = {"--strict"},
             description = "Fail on unsupported Markdown, unavailable images, characters the output "
-                    + "would lose, or a DOCX that would be written without page layout, instead of "
-                    + "degrading gracefully; no output is written.")
+                    + "would lose, content a PDF page would cut off at its bottom edge, or a DOCX that "
+                    + "would be written without page layout, instead of degrading gracefully; no output "
+                    + "is written.")
     private boolean strict;
 
     @Override
@@ -210,9 +212,9 @@ public final class MarkdownCli implements Callable<Integer> {
 
     /**
      * Warns on stderr about what the written output does not keep as written: Markdown shown as
-     * its source (raw HTML, formulas, Mermaid), then the characters it lost, then a DOCX written
-     * without page layout. DOCX keeps the characters the PDF font lacks, so a DOCX gets no
-     * missing-glyph warnings.
+     * its source (raw HTML, formulas, Mermaid), then the characters it lost, then the content a PDF
+     * page cut off, then a DOCX written without page layout. DOCX keeps the characters the PDF font
+     * lacks and the whole of a row taller than a page, so a DOCX gets neither warning.
      */
     private static void printWarnings(MarkdownComposer.Rendered rendered, OutputFormat outputFormat) {
         List<MarkdownDiagnostic> found;
@@ -224,7 +226,8 @@ public final class MarkdownCli implements Callable<Integer> {
             return;
         }
         List<MarkdownDiagnostic> lost = found.stream()
-                .filter(d -> outputFormat != OutputFormat.DOCX || !(d instanceof MissingGlyph))
+                .filter(d -> outputFormat != OutputFormat.DOCX
+                        || !(d instanceof MissingGlyph || d instanceof ClippedContent))
                 .toList();
         printList("warning: ", lost);
     }

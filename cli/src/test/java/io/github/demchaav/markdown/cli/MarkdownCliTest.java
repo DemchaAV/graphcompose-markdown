@@ -513,8 +513,9 @@ class MarkdownCliTest {
         String help = cmd.getUsageMessage(CommandLine.Help.Ansi.OFF).replaceAll("\\s+", " ");
 
         assertThat(help).contains("--strict Fail on unsupported Markdown, unavailable images, characters "
-                + "the output would lose, or a DOCX that would be written without page layout, instead of "
-                + "degrading gracefully; no output is written.");
+                + "the output would lose, content a PDF page would cut off at its bottom edge, or a DOCX "
+                + "that would be written without page layout, instead of degrading gracefully; no output "
+                + "is written.");
     }
 
     @Test
@@ -689,25 +690,45 @@ class MarkdownCliTest {
                 + " |\n";
     }
 
-    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
-    // for clipped content; this test pins that no warning is printed, so adding one changes it.
+    /** How the CLI names the cut of {@link #tallBodyRowMarkdown()}: its first cell, centred, is cut first. */
+    private static final String TALL_ROW_CUT = "line 5: content cut at the bottom edge of page 2 in the PDF and"
+            + " page images, from the paragraph starting \"row\"";
+
+    /**
+     * The PDF cuts the end of a body row taller than a page: a warning, or a refusal in strict
+     * mode. The DOCX keeps the whole row, so it is written without either.
+     */
     @Test
-    void aBodyRowTallerThanAPageIsWrittenWithoutAWarning() throws IOException {
+    void aBodyRowTallerThanAPageIsWarnedForThePdfAndRefusedInStrictMode() throws IOException {
         Path input = writeMarkdown("tall-row.md", tallBodyRowMarkdown());
         Path docx = tmp.resolve("tall-row.docx");
         Path pdf = tmp.resolve("tall-row.pdf");
+        Path strictPdf = tmp.resolve("tall-row-strict.pdf");
+
+        CliResult lenientPdf = run(input.toString(), "-o", pdf.toString());
+        assertThat(lenientPdf.exitCode()).isZero();
+        assertThat(pdf).isNotEmptyFile();
+        assertThat(lenientPdf.err().lines().toList()).hasSize(2).last(as(STRING))
+                .isEqualTo("warning: " + TALL_ROW_CUT);
+
+        CliResult strict = run(input.toString(), "--strict", "-o", strictPdf.toString());
+        assertThat(strict.exitCode()).isEqualTo(1);
+        assertThat(strict.outBytes()).isEmpty();
+        assertThat(strictPdf).doesNotExist();
+        assertThat(strict.err().lines().toList())
+                .containsExactly("error: strict mode: 1 problem", "  " + TALL_ROW_CUT);
 
         CliResult strictDocx = run(input.toString(), "--strict", "-o", docx.toString());
-        CliResult strictPdf = run(input.toString(), "--strict", "-o", pdf.toString());
-
         assertThat(strictDocx.exitCode()).isZero();
         assertThat(strictDocx.outBytes()).isEmpty();
         assertValidDocxZip(Files.readAllBytes(docx));
-        assertThat(strictDocx.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
-        assertThat(strictPdf.exitCode()).as("the PDF cuts the end of the row and says nothing").isZero();
-        assertThat(strictPdf.outBytes()).isEmpty();
-        assertThat(pdf).isNotEmptyFile();
-        assertThat(strictPdf.err().lines().toList()).singleElement(as(STRING)).startsWith("Rendered ");
+        assertThat(strictDocx.err().lines().toList()).as("no warning: the DOCX keeps the row")
+                .singleElement(as(STRING)).startsWith("Rendered ");
+
+        CliResult piped = run(input.toString(), "-o", "-");
+        assertThat(piped.exitCode()).isZero();
+        assertValidPdf(piped.outBytes());
+        assertThat(piped.err().lines().toList()).hasSize(2).last(as(STRING)).isEqualTo("warning: " + TALL_ROW_CUT);
     }
 
     private static final String NO_LAYOUT_TAIL =

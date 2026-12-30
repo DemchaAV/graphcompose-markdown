@@ -11,8 +11,10 @@ import java.util.OptionalInt;
  * out too: the theme's page background (so a dark theme's light text stands on a white page),
  * drawn shapes, and the line heights and column widths the layout measured.
  *
- * <p>This happens, for instance, when a block cannot fit on one page, such as a table row taller
- * than a page. PDF and page-image output fail on such a document; the DOCX is still written.</p>
+ * <p>This happens, for instance, when a table header row is taller than a page: the header repeats
+ * on every page the table continues on, so it cannot fit. PDF and page-image output fail on such a
+ * document; the DOCX is still written. A body row taller than a page is laid out, on a page of its
+ * own, so it does not cause this; the PDF cuts its end instead ({@link ClippedContent}).</p>
  *
  * <p>Only DOCX output finds it, just before it writes, through the same layout the export uses.
  * In the default mode the DOCX is written and the diagnostic is listed by

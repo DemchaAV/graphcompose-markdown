@@ -70,9 +70,8 @@ blockquotes, footnotes, `:::` custom blocks and an embedded image — all on tho
 - **No mandatory font artifact.** The default themes use the PDF base-14 fonts;
   embedded fonts (Fira Sans, Lato, JetBrains Mono) are opt-in.
 - **Nothing lost silently.** `Rendered.diagnostics()` lists what a document cannot keep
-  as written; strict mode refuses such a document instead. One known exception: a table
-  body row taller than a page is cut at the bottom edge of its PDF page without a
-  diagnostic (see Tables below).
+  as written, including a table body row taller than a page whose end the PDF cuts off;
+  strict mode refuses such a document instead.
 - **Multiple entry points.** Render a Markdown string, a pre-parsed Flexmark
   `Document`, or a hand-built semantic model.
 
@@ -264,10 +263,10 @@ A few rules worth knowing:
   gets the room. A table's header row repeats on every page the table continues on, in PDF
   and DOCX; in DOCX a Markdown table is a native Word table (a long table inside a quote is
   written as one table per page piece, each starting with the header row). A body row taller
-  than a page gets a page of its own: the PDF cuts what runs past the page's bottom edge and
-  reports nothing, strict mode included, while the DOCX lets the row break across pages and
-  keeps all of it. A header row taller than a page cannot be laid out (see
-  `DocxLayoutSkipped` below).
+  than a page gets a page of its own: the PDF and page images cut what runs past the page's
+  bottom edge, which `diagnostics()` reports as `ClippedContent` and strict mode refuses,
+  while the DOCX lets the row break across pages and keeps all of it. A header row taller
+  than a page cannot be laid out (see `DocxLayoutSkipped` below).
 - **Images.** A block image is drawn at its own size (one pixel to one point) and only made
   smaller, to fit the width it stands in and the page. An image no output can show (a
   missing file, a remote address the resolver does not fetch, SVG, WebP, a damaged file)
@@ -335,9 +334,17 @@ for (MarkdownDiagnostic problem : rendered.diagnostics()) {
 rendered.writePdf(Path.of("doc.pdf"));
 ```
 
-The five kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedContent`,
-`UnavailableImage`, `MissingGlyph`, `RemovedCharacter` and `DocxLayoutSkipped`. The
-hierarchy is sealed but may grow, so keep a `default` branch in a `switch` over it.
+The six kinds, in `io.github.demchaav.markdown.diagnostics`, are `UnsupportedContent`,
+`UnavailableImage`, `MissingGlyph`, `RemovedCharacter`, `ClippedContent` and
+`DocxLayoutSkipped`. The hierarchy is sealed but may grow, so keep a `default` branch in a
+`switch` over it.
+
+`ClippedContent` is content a PDF page cuts off at its bottom edge: a table body row taller
+than a page gets a page of its own, and what does not fit there is not drawn, in the PDF and
+the page images. It names the page, the row's source line where it is known, and the first
+words of the text that is cut. The DOCX keeps the whole row, so DOCX output does not report
+it. `diagnostics()` reads the page layout for it, so its first call lays the document out
+once; a PDF written afterwards lays it out again for itself, once.
 
 `DocxLayoutSkipped` comes from DOCX output alone. When a document cannot be laid out on
 pages (say, a table header row taller than a page: the header repeats on every page the
@@ -351,11 +358,12 @@ reason is GraphCompose's own text and may change between versions.
 For pipelines that must fail loudly, `MarkdownComposer.builder().strictMode(true)` refuses
 the document instead: `render(...)` throws `MarkdownDiagnosticsException` listing every
 unsupported place and unavailable image, and each output refuses, before writing anything,
-the characters it would lose; DOCX output also refuses a document it would write without
-page layout. The exception extends `UnsupportedMarkdownException`, so
-existing `catch` blocks keep working. The default `DefaultImageResolver` does not fetch
-remote addresses, so an `https://` image (a README badge, say) is reported, and refused in
-strict mode, unless you plug in a resolver that fetches it.
+the characters it would lose; PDF and page-image output also refuse content a page would
+cut off, and DOCX output a document it would write without page layout. The exception
+extends `UnsupportedMarkdownException`, so existing `catch` blocks keep working. The default
+`DefaultImageResolver` does not fetch remote addresses, so an `https://` image (a README
+badge, say) is reported, and refused in strict mode, unless you plug in a resolver that
+fetches it.
 
 ## Architecture
 

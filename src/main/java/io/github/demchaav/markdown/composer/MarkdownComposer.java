@@ -5,12 +5,14 @@ import com.demcha.compose.document.api.Beta;
 import com.demcha.compose.document.api.DocumentSession;
 import com.demcha.compose.document.exceptions.DocumentRenderingException;
 import com.demcha.compose.document.exceptions.MissingBackendException;
+import com.demcha.compose.document.layout.LayoutGraph;
 import com.demcha.compose.document.output.DocumentHeaderFooter;
 import com.demcha.compose.document.output.DocumentHeaderFooterZone;
 import com.demcha.compose.document.output.DocumentPageNumbering;
 import com.demcha.compose.document.output.DocumentViewerPreferences;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentTextStyle;
+import io.github.demchaav.markdown.diagnostics.ClippedContent;
 import io.github.demchaav.markdown.diagnostics.DocxLayoutSkipped;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
@@ -136,7 +138,8 @@ public final class MarkdownComposer {
             refused.addAll(images.unavailable());
             throw new MarkdownDiagnosticsException(refused);
         }
-        return new Rendered(document, renderTheme, openOutline, strict, unsupported, images);
+        return new Rendered(document, renderTheme, openOutline, strict, unsupported, images,
+                ClippedRows.Tables.of(document, source, mapper));
     }
 
     /**
@@ -345,12 +348,15 @@ public final class MarkdownComposer {
          * source line where it is known. In the default lenient mode that content is kept as text,
          * an image as its alt text, never dropped, and {@link Rendered#diagnostics()} reports it.
          *
-         * <p>Strict mode also refuses output that would lose characters: PDF and page-image
+         * <p>Strict mode also refuses output that would lose content: PDF and page-image
          * output throw a {@link MarkdownDiagnosticsException} when the font has no glyph for a
-         * character or a character would be removed, and DOCX output throws it when a character
-         * would be removed (DOCX keeps characters the PDF font lacks) or when the DOCX would be
-         * written without page layout ({@link DocxLayoutSkipped}).
-         * The exception is thrown before anything is written. See {@link Rendered#diagnostics()}.</p>
+         * character, a character would be removed, or a page would cut content off at its bottom
+         * edge ({@link ClippedContent}, a table row taller than a page), and DOCX output throws
+         * it when a character would be removed (DOCX keeps characters the PDF font lacks, and the
+         * whole of a tall row) or when the DOCX would be written without page layout
+         * ({@link DocxLayoutSkipped}).
+         * The exception is thrown before anything is written, so an existing output file is left
+         * as it was. See {@link Rendered#diagnostics()}.</p>
          *
          * @param enabled whether to reject unsupported content
          * @return this builder
@@ -418,10 +424,12 @@ public final class MarkdownComposer {
         private final List<UnsupportedContent> unsupported;
         /** The images the outputs cannot show; found at render time, before anything is built. */
         private final ImageCheck images;
+        /** The document's tables and their source lines, which name the line of a cut row. */
+        private final ClippedRows.Tables tables;
 
         /**
-         * The characters the output loses; computed once, at the first {@link #diagnostics()}
-         * call or PDF/image/strict output.
+         * The characters the PDF loses, then the content its pages cut; computed once, at the
+         * first {@link #diagnostics()} call or PDF/image/strict output.
          */
         private volatile List<MarkdownDiagnostic> diagnostics;
 
@@ -435,13 +443,14 @@ public final class MarkdownComposer {
         private volatile DocxLayoutSkipped layoutSkipped;
 
         private Rendered(MarkdownDocument document, MarkdownTheme theme, boolean openOutline, boolean strict,
-                         List<UnsupportedContent> unsupported, ImageCheck images) {
+                         List<UnsupportedContent> unsupported, ImageCheck images, ClippedRows.Tables tables) {
             this.document = document;
             this.theme = theme;
             this.openOutline = openOutline;
             this.strict = strict;
             this.unsupported = unsupported;
             this.images = images;
+            this.tables = tables;
         }
 
         /** @return the underlying semantic document tree */
@@ -452,7 +461,8 @@ public final class MarkdownComposer {
         /**
          * What this document cannot keep as written: first the content it shows as source, then
          * the images it cannot show, each in document order, then the characters its output
-         * loses, in the order they first appear, and last a DOCX written without page layout.
+         * loses, in the order they first appear, then the content its pages cut, in page order,
+         * and last a DOCX written without page layout.
          *
          * <ul>
          *   <li>{@link UnsupportedContent}: a raw HTML block, inline HTML, a formula
@@ -470,6 +480,11 @@ public final class MarkdownComposer {
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
          *       character such as a tab outside a code block, which PDF and DOCX output both
          *       drop without a trace.</li>
+         *   <li>{@link ClippedContent}: content that runs past the bottom edge of a page, which
+         *       PDF and page-image output cut off: a table row taller than a page is laid out
+         *       whole on a page of its own, and what does not fit is not drawn. One per cut row,
+         *       with its page, its source line where it is known, and its first words. DOCX
+         *       output keeps the whole row, so it does not report it.</li>
          *   <li>{@link DocxLayoutSkipped}: a DOCX output was written without page layout, because
          *       the document cannot be laid out on pages (a table header row taller than a page,
          *       which would repeat on every page the table continues on, for instance), so Word
@@ -479,14 +494,19 @@ public final class MarkdownComposer {
          *       written that way. PDF and page-image output never report it.</li>
          * </ul>
          *
-         * <p>The character check reads the built document and needs no layout; it logs nothing,
-         * so it finds the same problems on every call whatever the logging set-up (a DOCX
-         * written without page layout is added to the list once it is written). It runs once,
-         * at the first call of this method or the first PDF or page-image output, and the result
-         * is kept; in strict mode a DOCX output written before then checks its own document for
-         * removed characters and keeps nothing. In the default mode the outputs
-         * are written as before; in {@linkplain Builder#strictMode(boolean) strict mode} they
-         * throw a {@link MarkdownDiagnosticsException} instead.</p>
+         * <p>The character check reads the built document; the check for cut content reads its
+         * page layout, the one a PDF output makes, so the first call lays the document out. A
+         * document that cannot be laid out (a table header row taller than a page, for
+         * instance) is not reported here for that: its PDF output fails, and the list holds what
+         * it would hold without the layout. Neither check reads a log (the engine may log while it
+         * lays the document out), so each finds the same problems on every call whatever the
+         * logging set-up (a DOCX written without page layout is added to the list once it is
+         * written). They run once, at the first call of this
+         * method or the first PDF or page-image output (which draws the layout the check made),
+         * and the result is kept; in strict mode a DOCX output written before then checks
+         * its own document for removed characters and keeps nothing. In the default mode the
+         * outputs are written as before; in {@linkplain Builder#strictMode(boolean) strict mode}
+         * they throw a {@link MarkdownDiagnosticsException} instead.</p>
          *
          * <p>Not checked: text a custom renderer draws inside a chart or barcode node, and the
          * markers of an engine list node a custom renderer adds (the library's own lists are
@@ -516,14 +536,25 @@ public final class MarkdownComposer {
             return List.copyOf(all);
         }
 
-        /** Computes the character diagnostics from a populated session once, and keeps them. */
+        /**
+         * Computes the diagnostics of the PDF from a populated session once, and keeps them: the
+         * characters it loses, then the content its pages cut.
+         */
         private List<MarkdownDiagnostic> diagnosticsOf(DocumentSession session) {
             List<MarkdownDiagnostic> known = diagnostics;
             if (known == null) {
                 synchronized (diagnosticsLock) {
                     known = diagnostics;
                     if (known == null) {
-                        known = TextCoverage.check(session.roots(), theme);
+                        List<MarkdownDiagnostic> characters = TextCoverage.check(session.roots(), theme);
+                        List<ClippedContent> clipped = clippedIn(session);
+                        if (clipped.isEmpty()) {
+                            known = characters;
+                        } else {
+                            List<MarkdownDiagnostic> all = new ArrayList<>(characters);
+                            all.addAll(clipped);
+                            known = List.copyOf(all);
+                        }
                         diagnostics = known;
                     }
                 }
@@ -532,13 +563,47 @@ public final class MarkdownComposer {
         }
 
         /**
+         * The content the pages of the session's layout cut. The session keeps its layout, so an
+         * output of the same session draws this layout without laying the document out again.
+         * A document that cannot be laid out cuts nothing here: its PDF output meets the same
+         * failure and throws it, and a session keeps no failed layout, so that output tries once
+         * more.
+         */
+        private List<ClippedContent> clippedIn(DocumentSession session) {
+            LayoutGraph layout;
+            try {
+                layout = session.layoutGraph();
+            } catch (RuntimeException cannotBeLaidOut) {
+                return List.of();
+            }
+            return ClippedRows.find(layout, tables);
+        }
+
+        /**
          * Before PDF or page-image output: computes the diagnostics and, in strict mode, refuses
-         * a document that loses any character.
+         * a document that loses any character or whose pages cut content.
          */
         private void checkPdf(DocumentSession session) {
             List<MarkdownDiagnostic> found = diagnosticsOf(session);
             if (strict && !found.isEmpty()) {
                 throw new MarkdownDiagnosticsException(found);
+            }
+        }
+
+        /**
+         * A session for PDF or page-image output: built, populated and checked. When the check
+         * lays it out, the session keeps that layout and the output draws it, so the document is
+         * laid out once. The caller closes it.
+         */
+        DocumentSession pdfSession() {
+            DocumentSession session = newSession();
+            try {
+                populate(session, Output.PDF);
+                checkPdf(session);
+                return session;
+            } catch (RuntimeException | Error failure) {
+                session.close();
+                throw failure;
             }
         }
 
@@ -606,13 +671,11 @@ public final class MarkdownComposer {
          *
          * @return the PDF bytes
          * @throws MarkdownDiagnosticsException in strict mode, if the PDF would lose characters
-         *                                      (see {@link #diagnostics()})
+         *                                      or cut content (see {@link #diagnostics()})
          * @throws DocumentRenderingException   if rendering fails
          */
         public byte[] toPdfBytes() throws DocumentRenderingException {
-            try (DocumentSession session = newSession()) {
-                populate(session, Output.PDF);
-                checkPdf(session);
+            try (DocumentSession session = pdfSession()) {
                 return session.toPdfBytes();
             }
         }
@@ -622,13 +685,11 @@ public final class MarkdownComposer {
          *
          * @param path the output file
          * @throws MarkdownDiagnosticsException in strict mode, if the PDF would lose characters
-         *                                      (see {@link #diagnostics()}); no file is written
+         *                                      or cut content (see {@link #diagnostics()}); no file is written
          * @throws DocumentRenderingException   if rendering fails
          */
         public void writePdf(Path path) throws DocumentRenderingException {
-            try (DocumentSession session = newSession()) {
-                populate(session, Output.PDF);
-                checkPdf(session);
+            try (DocumentSession session = pdfSession()) {
                 session.buildPdf(path);
             }
         }
@@ -638,13 +699,11 @@ public final class MarkdownComposer {
          *
          * @param output the output stream
          * @throws MarkdownDiagnosticsException in strict mode, if the PDF would lose characters
-         *                                      (see {@link #diagnostics()}); nothing is written
+         *                                      or cut content (see {@link #diagnostics()}); nothing is written
          * @throws DocumentRenderingException   if rendering fails
          */
         public void writePdf(OutputStream output) throws DocumentRenderingException {
-            try (DocumentSession session = newSession()) {
-                populate(session, Output.PDF);
-                checkPdf(session);
+            try (DocumentSession session = pdfSession()) {
                 session.writePdf(output);
             }
         }
@@ -740,13 +799,12 @@ public final class MarkdownComposer {
          * @return one {@link BufferedImage} per page, in page order
          * @throws IllegalArgumentException   if {@code dpi <= 0}
          * @throws MarkdownDiagnosticsException in strict mode, if the page images would lose
-         *                                      characters (see {@link #diagnostics()})
+         *                                      characters or cut content (see
+         *                                      {@link #diagnostics()})
          * @throws DocumentRenderingException if rendering fails
          */
         public List<BufferedImage> toImages(int dpi) throws DocumentRenderingException {
-            try (DocumentSession session = newSession()) {
-                populate(session, Output.PDF);
-                checkPdf(session);
+            try (DocumentSession session = pdfSession()) {
                 return session.toImages(dpi);
             }
         }
@@ -760,13 +818,12 @@ public final class MarkdownComposer {
          * @throws IllegalArgumentException   if {@code dpi <= 0}
          * @throws IndexOutOfBoundsException  if {@code pageIndex} is out of range
          * @throws MarkdownDiagnosticsException in strict mode, if the page images would lose
-         *                                      characters (see {@link #diagnostics()})
+         *                                      characters or cut content (see
+         *                                      {@link #diagnostics()})
          * @throws DocumentRenderingException if rendering fails
          */
         public BufferedImage toImage(int pageIndex, int dpi) throws DocumentRenderingException {
-            try (DocumentSession session = newSession()) {
-                populate(session, Output.PDF);
-                checkPdf(session);
+            try (DocumentSession session = pdfSession()) {
                 return session.toImage(pageIndex, dpi);
             }
         }

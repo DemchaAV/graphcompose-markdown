@@ -126,7 +126,29 @@ class MarkdownDiagnosticTypesTest {
     }
 
     @Test
+    void clippedContentNamesThePageItsLineAndTheTextItStartsWith() {
+        assertThat(new ClippedContent(3, OptionalInt.of(12), "tallRowStart word0 word1").message())
+                .isEqualTo("line 12: content cut at the bottom edge of page 3 in the PDF and page images,"
+                        + " from the paragraph starting \"tallRowStart word0 word1\"");
+        assertThat(new ClippedContent(2, OptionalInt.empty(), "").message())
+                .as("no line and no text: neither is named")
+                .isEqualTo("content cut at the bottom edge of page 2 in the PDF and page images");
+        assertThat(new ClippedContent(1, OptionalInt.empty(), "code\u00A0chip\nnext").message())
+                .endsWith("from the paragraph starting \"code chip next\"");
+        assertThat(new ClippedContent(1, OptionalInt.empty(), "z".repeat(61)).message())
+                .endsWith("\"" + "z".repeat(57) + "...\"");
+        assertThat(new ClippedContent(4, OptionalInt.of(9), "x").line()).hasValue(9);
+        assertThat(new ClippedContent(4, OptionalInt.of(9), "x").message())
+                .as("a cut that is not a table row reads the same").doesNotContain("table row");
+    }
+
+    @Test
     void recordsRejectInvalidComponents() {
+        assertThatThrownBy(() -> new ClippedContent(0, OptionalInt.empty(), ""))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ClippedContent(1, null, "")).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new ClippedContent(1, OptionalInt.empty(), null))
+                .isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new DocxLayoutSkipped(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new MissingGlyph(-1, "Helvetica", 1, "")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new MissingGlyph('a', null, 1, "")).isInstanceOf(NullPointerException.class);

@@ -21,14 +21,17 @@ import java.util.OptionalInt;
  *       outputs show as they show an emoji the emoji resolver lacks;</li>
  *   <li>{@link DocxLayoutSkipped}: a DOCX written without page layout, because the document
  *       cannot be laid out on pages, so Word breaks the pages without the layout's page-break
- *       hints and the page background is left out; only DOCX output reports it.</li>
+ *       hints and the page background is left out; only DOCX output reports it;</li>
+ *   <li>{@link ClippedContent}: content that runs past the bottom edge of a page, such as a table
+ *       row taller than a page, which the PDF and page images cut off; DOCX keeps it.</li>
  * </ul>
  *
  * <p>The hierarchy is sealed and may grow in a later release: a {@code switch} over it should
  * keep a {@code default} branch.</p>
  */
 public sealed interface MarkdownDiagnostic
-        permits MissingGlyph, RemovedCharacter, UnsupportedContent, UnavailableImage, DocxLayoutSkipped {
+        permits MissingGlyph, RemovedCharacter, UnsupportedContent, UnavailableImage, DocxLayoutSkipped,
+        ClippedContent {
 
     /**
      * A one-line, human-readable description of the problem.

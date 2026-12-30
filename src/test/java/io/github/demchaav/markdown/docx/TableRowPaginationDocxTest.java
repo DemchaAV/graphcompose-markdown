@@ -1,6 +1,7 @@
 package io.github.demchaav.markdown.docx;
 
 import io.github.demchaav.markdown.composer.MarkdownComposer;
+import io.github.demchaav.markdown.diagnostics.ClippedContent;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -172,10 +173,9 @@ class TableRowPaginationDocxTest {
      * the document starts on the next page and the end of the row, past the bottom edge, is cut
      * off. The DOCX is written from the layout: the heading stays kept with the table and the
      * header row stays whole, while the tall row is left free to break, so Word may continue it on
-     * the next page.
+     * the next page. The cut is reported as {@link ClippedContent}, for the PDF and page images;
+     * the DOCX keeps every word of the row.
      */
-    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
-    // for clipped content; this test pins that no diagnostic is listed, so adding one changes it.
     @Test
     void aBodyRowTallerThanAPageGetsAPageOfItsOwn() {
         String md = "# Rows\n\n### Before the table\n\n| ID | Description |\n|---|---|\n| tallRowStart | "
@@ -193,7 +193,12 @@ class TableRowPaginationDocxTest {
                 .isGreaterThan(end.pageHeight());
 
         DocxBody tall = DocxBody.read(rendered.toDocxBytes());
-        assertThat(rendered.diagnostics()).as("written from the layout").isEmpty();
+        assertThat(rendered.diagnostics()).as("written from the layout: only the PDF's cut is listed")
+                .singleElement().isInstanceOfSatisfying(ClippedContent.class, cut -> {
+                    assertThat(cut.page()).isEqualTo(rowPage);
+                    assertThat(cut.line()).hasValue(7);
+                    assertThat(cut.excerpt()).as("the centred first cell is cut first").isEqualTo("tallRowStart");
+                });
         assertThat(DocxBody.keepNext(tall.paragraph("Before the table")))
                 .as("the heading is kept with the table").isTrue();
         List<Element> rows = DocxBody.rows(tall.blocks().stream()
@@ -203,6 +208,8 @@ class TableRowPaginationDocxTest {
         assertThat(DocxBody.cantSplit(rows.get(0))).as("the header row is kept whole").isTrue();
         assertThat(DocxBody.cantSplit(rows.get(1))).as("the tall row may split").isFalse();
         assertThat(DocxBody.text(rows.get(1))).as("the DOCX keeps all of the row").contains("tallRowEnd");
+        assertThat(DocxBody.text(rows.get(1)).split("layout", -1)).as("every word of the row")
+                .hasSize(3000 + 1);
     }
 
     /** The 1-based page among {@code pages} that holds {@code text}; fails when none does. */

@@ -13,6 +13,8 @@ import java.util.List;
  *   <li>by an output that would lose characters: PDF and page-image output when a character has
  *       no glyph or is removed, DOCX output when a character is removed. It is thrown before the
  *       first byte is written, so no output file is created;</li>
+ *   <li>by PDF and page-image output, when content runs past the bottom edge of a page and would
+ *       be cut off ({@link ClippedContent}); it is thrown before anything is written too;</li>
  *   <li>by DOCX output, when the document cannot be laid out on pages and the DOCX would be
  *       written without page layout ({@link DocxLayoutSkipped}); it is thrown before anything is
  *       written too.</li>
