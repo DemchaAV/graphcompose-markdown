@@ -4,6 +4,7 @@ import com.demcha.compose.document.dsl.ParagraphBuilder;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
 import com.demcha.compose.document.node.DocumentBookmarkOptions;
+import com.demcha.compose.document.node.TextDirection;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentCornerRadius;
 import com.demcha.compose.document.style.DocumentInsets;
@@ -118,7 +119,7 @@ public final class BuiltinRenderers {
             String anchor = planned != null ? planned : ctx.headingAnchor(title);
             Consumer<ParagraphBuilder> paragraph = p -> {
                 p.rich(rich).textStyle(ownStyle(base.family())).margin(new DocumentInsets(above, 0, 0, 0))
-                        .anchor(anchor);
+                        .anchor(anchor).direction(TextDirection.AUTO);
                 if (!title.isEmpty()) {
                     // The outline level is zero-based (0 is a root entry): H1 is 0, H6 is 5. DOCX
                     // export takes it as Word's heading level, so passing the Markdown level would
@@ -134,7 +135,11 @@ public final class BuiltinRenderers {
         }
     }
 
-    /** Renders a paragraph of inline content. */
+    /**
+     * Renders a paragraph of inline content. It runs the way its first strong letter does
+     * (the engine's automatic direction), so a paragraph that opens with Arabic runs right to
+     * left and sits at the right edge; a heading does the same.
+     */
     public static final class ParagraphRenderer implements NodeRenderer<ParagraphNode> {
         @Override
         public void render(ParagraphNode node, SectionBuilder host, RenderContext ctx) {
@@ -147,7 +152,8 @@ public final class BuiltinRenderers {
             // If this paragraph is the first to cite a footnote, anchor it so the note can link back.
             String backAnchor = ctx.footnoteBackAnchor(node.content());
             host.addParagraph(p -> {
-                p.rich(rich).textStyle(ownStyle(base.family())).lineSpacing(lineSpacing);
+                p.rich(rich).textStyle(ownStyle(base.family())).lineSpacing(lineSpacing)
+                        .direction(TextDirection.AUTO);
                 if (backAnchor != null) {
                     p.anchor(backAnchor);
                 }
