@@ -1,0 +1,2 @@
+check: pdf.tall-row-drawn
+observed: the tall row's text runs past the bottom edge of its page and is cut off

@@ -1,0 +1,36 @@
+;; The page each numbered section of feature-benchmark.md starts on, per theme, and the page count.
+;; A section that moves changes the pagination: review the new pages (the visual baselines too) and
+;; update this file with the change.
+;; theme | heading | page
+default | 1. Links and Anchors | 1
+default | 2. Lists and Tasks | 2
+default | 3. Code Fences | 2
+default | 4. Custom Blocks | 2
+default | 5. Alerts | 3
+default | 6. Quotes, Rules and Tables in Blocks | 4
+default | 7. Footnotes in Blocks | 5
+default | 8. Images and Alt Text | 6
+default | 9. Emoji | 6
+default | 10. Hard Breaks | 7
+default | 11. HTML and Characters | 7
+default | 12. Mixed Scripts | 7
+default | 13. Punctuation | 7
+default | 14. A Long Table in a Quote | 8
+default | 15. Right to Left | 10
+default | pages | 10
+embedded-fonts | 1. Links and Anchors | 1
+embedded-fonts | 2. Lists and Tasks | 2
+embedded-fonts | 3. Code Fences | 2
+embedded-fonts | 4. Custom Blocks | 3
+embedded-fonts | 5. Alerts | 4
+embedded-fonts | 6. Quotes, Rules and Tables in Blocks | 5
+embedded-fonts | 7. Footnotes in Blocks | 6
+embedded-fonts | 8. Images and Alt Text | 7
+embedded-fonts | 9. Emoji | 7
+embedded-fonts | 10. Hard Breaks | 8
+embedded-fonts | 11. HTML and Characters | 8
+embedded-fonts | 12. Mixed Scripts | 9
+embedded-fonts | 13. Punctuation | 9
+embedded-fonts | 14. A Long Table in a Quote | 9
+embedded-fonts | 15. Right to Left | 11
+embedded-fonts | pages | 12

@@ -1,0 +1,2 @@
+check: pdf.script.japanese.default
+observed: Japanese letters are drawn as '?' in the default theme instead of their glyphs: U+65E5 U+672C U+8A9E

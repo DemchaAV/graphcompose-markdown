@@ -18,7 +18,7 @@ import java.util.stream.Stream;
  * observed: what the check reports
  * </pre>
  */
-record KnownFailure(String file, String check, String observed) {
+public record KnownFailure(String file, String check, String observed) {
 
     private static final Pattern FILE_NAME = Pattern.compile("\\d+\\.\\d+-[a-z0-9]+(-[a-z0-9]+)*\\.txt");
     private static final String CHECK = "check: ";
@@ -36,7 +36,7 @@ record KnownFailure(String file, String check, String observed) {
         return load(benchmark.resolve("known-failures"));
     }
 
-    static List<KnownFailure> load(Path folder) throws IOException {
+    public static List<KnownFailure> load(Path folder) throws IOException {
         if (Files.notExists(folder)) {
             return List.of();
         }

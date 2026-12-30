@@ -1,0 +1,2 @@
+check: docx.external-links
+observed: not a link, though the Markdown makes it one: www.example.org
