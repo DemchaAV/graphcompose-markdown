@@ -23,9 +23,9 @@ import java.util.OptionalInt;
  * the source counts them, it is the line the table starts on. It is empty when the layout's tables
  * cannot be matched to the source's: for a document built as a model, which has no source, for
  * content that is not in a table, and when a custom renderer lays out more or fewer tables than
- * the document holds, or tables of other widths. Tables are matched by their order, number,
- * columns and rows; a custom renderer that keeps those but reorders the rows of a table, or two
- * tables of the same shape, can make the line name another row of the same table.</p>
+ * the document holds, or tables with other numbers of columns. Tables are matched by their order,
+ * number, columns and rows: a custom renderer that keeps those but reorders the rows of a table,
+ * or swaps two tables of the same shape, can make the line name the wrong row.</p>
  *
  * @param page    the 1-based page whose bottom edge cuts the content
  * @param line    the 1-based source line of the cut row, else of its table, or empty when neither

@@ -204,7 +204,9 @@ class ClippedRowsTest {
     void theExcerptIsTheFirstWholeWordsWithinFortyCharacters() {
         assertThat(ClippedRows.firstWords("  one\u00A0two\n three  ")).isEqualTo("one two three");
         assertThat(ClippedRows.firstWords(words(10))).isEqualTo("word0000 word0001 word0002 word0003");
-        assertThat(ClippedRows.firstWords("x".repeat(50))).isEqualTo("x".repeat(40));
+        assertThat(ClippedRows.firstWords("x".repeat(50))).as("one long word").isEqualTo("x".repeat(40));
+        assertThat(ClippedRows.firstWords("a".repeat(19) + " " + "b".repeat(20) + " ccc"))
+                .as("the limit between two words").isEqualTo("a".repeat(19) + " " + "b".repeat(20));
         assertThat(ClippedRows.firstWords("")).isEmpty();
     }
 }

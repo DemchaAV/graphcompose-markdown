@@ -863,7 +863,10 @@ public final class MarkdownComposer {
         private enum Output {
             /** PDF or page images: viewer preferences applied, typed emoji drawn. */
             PDF,
-            /** The character check: drawn as for PDF, without viewer preferences. */
+            /**
+             * The character check and the cut check: drawn and laid out as for PDF, without
+             * viewer preferences.
+             */
             CHECK,
             /** DOCX: typed emoji kept as text, no viewer preferences. */
             DOCX

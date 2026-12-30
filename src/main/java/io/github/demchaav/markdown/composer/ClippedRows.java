@@ -406,7 +406,11 @@ final class ClippedRows {
         if (flat.codePointCount(0, flat.length()) <= EXCERPT_LIMIT) {
             return flat;
         }
-        String cut = flat.substring(0, flat.offsetByCodePoints(0, EXCERPT_LIMIT));
+        int end = flat.offsetByCodePoints(0, EXCERPT_LIMIT);
+        String cut = flat.substring(0, end);
+        if (flat.charAt(end) == ' ') {
+            return cut; // the limit falls between two words
+        }
         int space = cut.lastIndexOf(' ');
         return space > 0 ? cut.substring(0, space) : cut;
     }
