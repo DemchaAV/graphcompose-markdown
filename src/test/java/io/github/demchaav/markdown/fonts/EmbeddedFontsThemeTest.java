@@ -1,6 +1,8 @@
 package io.github.demchaav.markdown.fonts;
 
 import com.demcha.compose.document.style.DocumentColor;
+import com.demcha.compose.font.FontFamilyDefinition;
+import com.demcha.compose.font.FontName;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MissingGlyph;
@@ -74,6 +76,8 @@ class EmbeddedFontsThemeTest {
     private static final String CYRILLIC = "Українська: Генерація документів та форматування тексту."
             + "Русский: Создание и редактирование документов.";
     private static final String SYMBOLS = "₴≤≥≠→←";
+    /** The benchmark's Arabic line, without its full stop. */
+    private static final String ARABIC = "إنشاء المستندات وتنسيق النصوص";
 
     /** A4 with the default theme's 56 pt margins; the content box's right edge. */
     private static final double LEFT_EDGE = 56.0;
@@ -95,17 +99,17 @@ class EmbeddedFontsThemeTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"light", "dark"})
-    void reportsOnlyArabicAndJapaneseAsMissing(String variant) throws Exception {
+    void reportsOnlyJapaneseAsMissing(String variant) throws Exception {
         Set<Integer> missing = new TreeSet<>();
         for (MarkdownDiagnostic diagnostic : render(variant).diagnostics) {
             if (diagnostic instanceof MissingGlyph glyph) {
                 missing.add(glyph.codePoint());
             }
         }
-        assertThat(missing).as("Arabic and Japanese are still reported, not lost silently")
-                .anyMatch(EmbeddedFontsThemeTest::arabicOrJapanese);
-        assertThat(missing).as("only Arabic and Japanese are missing")
-                .allMatch(EmbeddedFontsThemeTest::arabicOrJapanese);
+        assertThat(missing).as("Japanese is still reported, not lost silently")
+                .anyMatch(EmbeddedFontsThemeTest::japanese);
+        assertThat(missing).as("only Japanese is missing; Arabic is drawn in Amiri")
+                .allMatch(EmbeddedFontsThemeTest::japanese);
         assertThat(missing).as("no Cyrillic letter or symbol is missing")
                 .doesNotContainAnyElementsOf(expected());
     }
@@ -115,12 +119,18 @@ class EmbeddedFontsThemeTest {
     void drawsCyrillicAndSymbolsInFiraSans(String variant) throws Exception {
         List<Glyph> glyphs = render(variant).glyphs;
         Set<Integer> drawn = new TreeSet<>();
+        Set<Integer> amiri = new TreeSet<>();
         for (Glyph glyph : glyphs) {
             if (glyph.drawn() && glyph.font().contains("FiraSans")) {
                 glyph.text().codePoints().forEach(drawn::add);
             }
+            if (glyph.drawn() && glyph.font().contains("Amiri-")) {
+                glyph.text().codePoints().forEach(amiri::add);
+            }
         }
         assertThat(drawn).as("Cyrillic and symbols drawn in Fira Sans").containsAll(expected());
+        assertThat(amiri).as("the benchmark's Arabic letters drawn in Amiri")
+                .containsAll(ARABIC.codePoints().filter(c -> c != ' ').boxed().toList());
     }
 
     @ParameterizedTest
@@ -132,9 +142,10 @@ class EmbeddedFontsThemeTest {
                 .map(glyph -> glyph.font().substring(glyph.font().indexOf('+') + 1))
                 .collect(Collectors.toCollection(TreeSet::new));
         assertThat(faces).contains("FiraSans-Regular", "FiraSans-Bold", "FiraSans-Italic", "FiraSans-BoldItalic",
-                "JetBrainsMono-Regular");
+                "JetBrainsMono-Regular", "Amiri-Regular");
         assertThat(faces).as("no text, not even a space, falls back to a base-14 font")
-                .allMatch(face -> face.startsWith("FiraSans-") || face.startsWith("JetBrainsMono-"));
+                .allMatch(face -> face.startsWith("FiraSans-") || face.startsWith("JetBrainsMono-")
+                        || face.startsWith("Amiri-"));
     }
 
     @ParameterizedTest
@@ -192,8 +203,9 @@ class EmbeddedFontsThemeTest {
                 named.add(named1.group(1));
             }
         }
-        assertThat(named).containsExactly("JetBrains Mono");
-        for (String family : List.of("Fira Sans", "JetBrains Mono")) {
+        // the Arabic line's words are runs in Amiri, the fallback of the text font
+        assertThat(named).containsExactly("Amiri", "JetBrains Mono");
+        for (String family : List.of("Fira Sans", "JetBrains Mono", "Amiri")) {
             assertThat(fontTable).as(family + " embedded")
                     .containsPattern("<w:font w:name=\"" + family + "\"><w:embedRegular ");
         }
@@ -327,15 +339,21 @@ class EmbeddedFontsThemeTest {
                 .withEqualsForType((a, b) -> a == null ? b == null : b != null && a.color().equals(b.color()),
                         DocumentColor.class)
                 .isEqualTo(base.tokens().withTypography(fonts));
-        assertThat(ready.fontFamilies()).as("the engine registers its bundled fonts itself").isEmpty();
+        // the engine registers its bundled fonts itself; the theme registers its text and code fonts
+        // again only to give them Amiri as their fallback
+        assertThat(ready.fontFamilies()).hasSize(2).allSatisfy(family -> {
+            assertThat(family.name()).isIn(FontName.FIRA_SANS, FontName.JETBRAINS_MONO);
+            assertThat(family.fallbacks()).containsExactly(FontName.AMIRI);
+        });
+        assertThat(ready.fontFamilies()).extracting(FontFamilyDefinition::name)
+                .containsExactly(FontName.FIRA_SANS, FontName.JETBRAINS_MONO);
     }
 
     // ------------------------------------------------------------------ helpers
 
-    private static boolean arabicOrJapanese(int codePoint) {
+    private static boolean japanese(int codePoint) {
         Character.UnicodeBlock block = Character.UnicodeBlock.of(codePoint);
-        return block == Character.UnicodeBlock.ARABIC
-                || block == Character.UnicodeBlock.HIRAGANA
+        return block == Character.UnicodeBlock.HIRAGANA
                 || block == Character.UnicodeBlock.KATAKANA
                 || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
                 || block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION;
