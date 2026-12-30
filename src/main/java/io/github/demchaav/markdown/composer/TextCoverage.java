@@ -53,7 +53,8 @@ import java.util.Map;
  * the chain in order, in the same face, and is reported only when none of them can encode it.
  * The chain is not followed further than one step, as the engine does not follow it. The
  * diagnostic then names the text's own face, which is the one that draws the {@code '?'}. The
- * footer is checked in its own face alone: the engine does not apply the chain to it.</p>
+ * footer is checked in its own face alone: the PDF backend draws it without the chain (the DOCX
+ * export cuts it, but a missing glyph only concerns the PDF).</p>
  *
  * <p>A plain-text table cell (not a composed one) is checked in its own style or the table's
  * default cell style; row and column styles are not applied. The library's own cells are
@@ -277,7 +278,7 @@ final class TextCoverage {
                     continue;
                 }
             }
-            // the engine draws footer text in its own family alone, without the chain
+            // the PDF backend draws footer text in its own family alone, without the chain
             if (face != null && !(footer ? face.canEncode(cp) : chain.canEncode(cp))) {
                 record(List.of(cp, face.name), cp, face.name, context, offset + at);
             }

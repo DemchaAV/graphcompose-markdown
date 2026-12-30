@@ -32,8 +32,14 @@ import java.util.List;
  * taller), and so is a table row one of whose cells holds it. Text whose characters Fira Sans
  * and JetBrains Mono draw is drawn as without the chain; the few other characters Amiri has,
  * such as the primes {@code ′ ″} in text, the thin and other fixed-width spaces and a few
- * accented Latin letters, are drawn in Amiri too instead of {@code ?}. Japanese is in none of
+ * accented Latin letters, are drawn in Amiri too instead of {@code ?}. Footer text is drawn
+ * without the chain, so Arabic there is still {@code ?} and reported. Japanese is in none of
  * these fonts: it is still drawn as {@code ?} and reported as a missing glyph.</p>
+ *
+ * <p>The chain lives in the theme's {@linkplain MarkdownTheme#fontFamilies() font families}: a
+ * theme built on this one that registers its own Fira Sans or JetBrains Mono definition replaces
+ * it, and keeps Arabic only if that definition has {@code withFallbacks(List.of(FontName.AMIRI))}
+ * as well.</p>
  *
  * <p>The cost against the default theme: the fonts' line height is larger, so a body line
  * is about a fifth taller and a code line about three fifths taller, and a document takes
