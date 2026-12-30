@@ -1,2 +1,2 @@
-check: pdf.script.cyrillic
-observed: Cyrillic letters are drawn as '?' instead of their glyphs: U+041A U+041F U+0430 U+0432 U+0435 U+0438 U+043B U+0440 U+0442 U+0446
+check: pdf.script.cyrillic.default
+observed: Cyrillic letters are drawn as '?' in the default theme instead of their glyphs: U+041A U+041F U+0430 U+0432 U+0435 U+0438 U+043B U+0440 U+0442 U+0446

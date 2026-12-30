@@ -81,7 +81,10 @@ class FeatureDiagnosticsTest {
         assertThat(describe(pdf.diagnostics())).containsExactlyElementsOf(expected);
         assertThat(images).as("strict page images refuse the tall row").isNotNull();
         assertThat(describe(images.diagnostics())).containsExactlyElementsOf(expected);
-        assertThat(FeatureDocx.read(strict.toDocxBytes()).text()).contains("Sentence 300 keeps the tall cell going.");
+        String docx = FeatureDocx.read(strict.toDocxBytes()).text();
+        assertThat(java.util.stream.IntStream.rangeClosed(1, 300)
+                .mapToObj(i -> String.format(java.util.Locale.ROOT, "Sentence %03d keeps the tall cell going.", i)))
+                .as("strict DOCX keeps every sentence of the tall row").allMatch(docx::contains);
     }
 
     /** Page images are the PDF's pages: one image for each page. */

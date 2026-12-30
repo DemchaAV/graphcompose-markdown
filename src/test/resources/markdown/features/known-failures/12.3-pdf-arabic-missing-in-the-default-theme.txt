@@ -1,2 +1,2 @@
-check: pdf.script.arabic
-observed: Arabic letters are drawn as '?' instead of their glyphs: U+0627 U+0628 U+0629 U+062D U+0631 U+0639 U+0644 U+0645 U+064A
+check: pdf.script.arabic.default
+observed: Arabic letters are drawn as '?' in the default theme instead of their glyphs: U+0627 U+0628 U+0629 U+062D U+0631 U+0639 U+0644 U+0645 U+064A

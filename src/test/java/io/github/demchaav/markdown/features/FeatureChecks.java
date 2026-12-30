@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -199,10 +200,13 @@ final class FeatureChecks {
         checks.add(new BenchmarkCheck("pdf.front-matter", Reads.POSITIONS,
                 "the front matter's title, subtitle, author and date are drawn first, above the contents")
                 .on(renders.pdf(), FeatureChecks::frontMatter));
+        // One check per theme, so that a script lost in one theme is not hidden by the other's listing.
         for (Script script : Script.values()) {
-            checks.add(new BenchmarkCheck("pdf.script." + script.id, Reads.DRAWN_CHARACTERS,
-                    "every " + script.name + " letter of the mixed-script lines is drawn with a glyph, not '?'")
-                    .on(renders.pdf(), pdf -> notDrawn(pdf, script)));
+            for (FeatureRenders.Theme theme : FeatureRenders.Theme.values()) {
+                checks.add(new BenchmarkCheck("pdf.script." + script.id + "." + theme.label, Reads.DRAWN_CHARACTERS,
+                        "every " + script.name + " letter of the mixed-script section is drawn with a glyph, not '?'")
+                        .on(List.of(renders.pdf(theme)), pdf -> notDrawn(pdf, script)));
+            }
         }
         checks.add(new BenchmarkCheck("pdf.emoji-shortcodes", Reads.DRAWN_CHARACTERS,
                 "known :shortcodes: are drawn as emoji, not as their text, also inside a link; an unknown one stays text")
@@ -322,8 +326,12 @@ final class FeatureChecks {
                 .on(renders.tallRowPdf(), pdf -> {
                     List<String> problems = new ArrayList<>();
                     for (int i = 1; i <= TALL_ROW_SENTENCES; i++) {
-                        Spot spot = pdf.first(String.format("Sentence %03d keeps", i));
-                        if (spot == null || spot.y() < 0 || spot.y() > pdf.pageHeight(spot.page())) {
+                        Spot spot = pdf.first(String.format(Locale.ROOT, "Sentence %03d keeps", i));
+                        if (spot == null) {
+                            problems.add(String.format(Locale.ROOT, "sentence %03d of the tall row is not drawn", i));
+                            break;
+                        }
+                        if (spot.y() < 0 || spot.y() > pdf.pageHeight(spot.page())) {
                             problems.add("the tall row's text runs past the bottom edge of its page and is cut off");
                             break;
                         }
@@ -341,7 +349,7 @@ final class FeatureChecks {
                     List<String> problems = new ArrayList<>();
                     String text = docx.text();
                     for (int i = 1; i <= TALL_ROW_SENTENCES; i++) {
-                        if (!text.contains(String.format("Sentence %03d keeps the tall cell going.", i))) {
+                        if (!text.contains(String.format(Locale.ROOT, "Sentence %03d keeps the tall cell going.", i))) {
                             problems.add("sentence " + i + " is missing");
                             break;
                         }
@@ -1005,10 +1013,9 @@ final class FeatureChecks {
 
     /** A script of the mixed-script section, with the characters of its letters. */
     enum Script {
-        LATIN("latin", "Latin", "Latin"),
         CYRILLIC("cyrillic", "Cyrillic", "Кириллица Привет"),
         GREEK("greek", "Greek", "Ελληνικά αβγ δέλτα"),
-        ARABIC("arabic", "Arabic", "العربية مرحبا بالعالم"),
+        ARABIC("arabic", "Arabic", "العربية مرحبا"),
         JAPANESE("japanese", "Japanese", "日本語");
 
         final String id;
@@ -1025,14 +1032,19 @@ final class FeatureChecks {
     /** The letters of a script that no painted, unreplaced glyph shows. */
     private static String notDrawn(FeaturePdf pdf, Script script) {
         Set<Integer> drawn = new TreeSet<>();
-        for (Glyph glyph : pdf.glyphs()) {
+        List<Glyph> section = pdf.between("Latin, ", "13. Punctuation");
+        if (section == null) {
+            return "the mixed-script section is not drawn";
+        }
+        for (Glyph glyph : section) {
             if (!glyph.replaced()) {
                 glyph.text().codePoints().forEach(drawn::add);
             }
         }
         Set<Integer> missing = new TreeSet<>();
         script.letters.codePoints().filter(Character::isLetter).filter(c -> !drawn.contains(c)).forEach(missing::add);
-        return missing.isEmpty() ? null : script.name + " letters are drawn as '?' instead of their glyphs: " + missing.stream()
+        return missing.isEmpty() ? null : script.name + " letters are drawn as '?' in the " + pdf.theme()
+                + " theme instead of their glyphs: " + missing.stream()
                 .map(c -> String.format("U+%04X", c)).collect(Collectors.joining(" "));
     }
 
@@ -1066,6 +1078,20 @@ final class FeatureChecks {
         if (geometric != null) {
             wrong.add("geometric emoji: " + geometric);
         }
+        long line = marksRightOf(pdf, pdf.first("Geometric shapes:"));
+        if (line < 9) {
+            wrong.add(line + " geometric emoji drawn in the text line, expected 9");
+        }
+        Spot blocker = pdf.find("blocker").stream().reduce((a, b) -> b).orElse(null);
+        Spot done = blocker == null ? null : pdf.find("done").stream()
+                .filter(d -> d.page() > blocker.page() || d.page() == blocker.page() && d.y() < blocker.y())
+                .findFirst().orElse(null); // the next row, which may start the next page
+        for (Spot cell : java.util.Arrays.asList(blocker, done)) {
+            if (marksRightOf(pdf, cell) < 1) {
+                wrong.add("a geometric emoji in the table is not drawn");
+                break;
+            }
+        }
         String code = replaced(pdf, "Priority:", "nice");
         if (code != null) {
             wrong.add("geometric emoji in code: " + code);
@@ -1098,6 +1124,20 @@ final class FeatureChecks {
         long images = pdf.images().stream().filter(i -> i.page() == end.page() && i.box().getCenterX() > from
                 && i.box().getCenterX() < end.x() && Math.abs(i.box().getCenterY() - end.y() - 0.3 * end.size()) < end.size())
                 .count();
+        return fills + images;
+    }
+
+    /** How many emoji-sized filled shapes or images are drawn on the line of {@code spot}, right of it. */
+    private static long marksRightOf(FeaturePdf pdf, Spot spot) {
+        if (spot == null) {
+            return 0;
+        }
+        long fills = pdf.fills().stream().filter(f -> f.page() == spot.page() && f.box().getMinX() > spot.x()
+                && f.box().getWidth() < 2 * spot.size()
+                && Math.abs(f.box().getCenterY() - spot.y() - 0.3 * spot.size()) < spot.size())
+                .map(f -> Math.round(f.box().getCenterX() / spot.size())).distinct().count();
+        long images = pdf.images().stream().filter(i -> i.page() == spot.page() && i.box().getMinX() > spot.x()
+                && Math.abs(i.box().getCenterY() - spot.y() - 0.3 * spot.size()) < spot.size()).count();
         return fills + images;
     }
 

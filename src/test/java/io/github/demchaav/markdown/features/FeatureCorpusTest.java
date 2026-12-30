@@ -53,11 +53,11 @@ class FeatureCorpusTest {
 
     /**
      * A paragraph that starts with Arabic should read from right to left: its lines end at the
-     * right margin. Not checked yet: the direction of right-to-left paragraphs is being changed, and
-     * this check is turned on with that change.
+     * right margin. Not checked yet: the direction of right-to-left paragraphs is not settled, and
+     * this check is turned on once it is.
      */
     @Test
-    @Disabled("the direction of right-to-left paragraphs is being changed; turn this on with that change")
+    @Disabled("the direction of right-to-left paragraphs is not settled yet; turn this on once it is")
     void aParagraphThatStartsWithArabicReadsRightToLeft() throws Exception {
         MarkdownTheme theme = Theme.EMBEDDED_FONTS.theme;
         FeaturePdf pdf = FeaturePdf.read(MarkdownComposer.create(theme)

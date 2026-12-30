@@ -1,2 +1,0 @@
-check: pdf.script.japanese
-observed: Japanese letters are drawn as '?' instead of their glyphs: U+65E5 U+672C U+8A9E
