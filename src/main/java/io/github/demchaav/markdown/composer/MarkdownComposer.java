@@ -471,8 +471,9 @@ public final class MarkdownComposer {
          *       character such as a tab outside a code block, which PDF and DOCX output both
          *       drop without a trace.</li>
          *   <li>{@link DocxLayoutSkipped}: a DOCX output was written without page layout, because
-         *       the document cannot be laid out on pages (a table row taller than a page, for
-         *       instance), so Word breaks its pages without the layout's page-break hints, and
+         *       the document cannot be laid out on pages (a table header row taller than a page,
+         *       which would repeat on every page the table continues on, for instance), so Word
+         *       breaks its pages without the layout's page-break hints, and
          *       the page background and what the layout measures are left out. Found by DOCX
          *       output alone, just before it writes; listed last, once a DOCX output has been
          *       written that way. PDF and page-image output never report it.</li>
