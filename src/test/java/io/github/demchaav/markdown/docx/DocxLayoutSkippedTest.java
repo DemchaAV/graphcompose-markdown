@@ -2,6 +2,7 @@ package io.github.demchaav.markdown.docx;
 
 import com.demcha.compose.document.exceptions.AtomicNodeTooLargeException;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
+import io.github.demchaav.markdown.diagnostics.ClippedContent;
 import io.github.demchaav.markdown.diagnostics.DocxLayoutSkipped;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
  * without the layout, without the keep-with-next and keep-together marks the layout sets. The same
  * document with a short header lays out and keeps both marks, which pins that the diagnostic fires
  * exactly when the export loses the layout. A body row taller than a page is laid out on a page of
- * its own, so it is not reported.</p>
+ * its own, so it is not reported as this; the PDF cuts its end, which is {@link ClippedContent}.</p>
  */
 class DocxLayoutSkippedTest {
 
@@ -224,25 +225,29 @@ class DocxLayoutSkippedTest {
         assertThat(rendered.diagnostics()).isEmpty();
     }
 
-    // Known limit: the PDF cuts the row without a report until the engine gives a public signal
-    // for clipped content; this test pins that no diagnostic is listed, so adding one changes it.
+    /**
+     * A body row taller than a page is laid out, so the DOCX is written with its layout and is
+     * not reported; the PDF cuts the row's end, which is reported as {@link ClippedContent}.
+     */
     @Test
-    void aBodyRowTallerThanAPageIsLaidOutAndNotReported() {
+    void aBodyRowTallerThanAPageIsLaidOutAndReportedAsCutForThePdf() {
         MarkdownComposer.Rendered lenient = composer(false).render(TALL_BODY_ROW);
         DocxBody docx = DocxBody.read(lenient.toDocxBytes());
 
-        assertThat(lenient.diagnostics()).isEmpty();
+        assertThat(lenient.diagnostics()).as("the PDF's cut, and no DOCX without layout")
+                .singleElement().isInstanceOf(ClippedContent.class);
         assertThat(DocxBody.keepNext(docx.paragraph("Before the table")))
                 .as("laid out: the heading is kept with the table").isTrue();
         assertThat(DocxBody.cantSplit(rows(docx).get(0))).as("laid out: the header row is kept whole").isTrue();
         assertThat(lenient.toPdfBytes()).as("the PDF lays it out too").isNotEmpty();
 
         MarkdownComposer.Rendered strict = composer(true).render(TALL_BODY_ROW);
-        assertThat(strict.toDocxBytes()).as("strict mode writes the DOCX").isNotEmpty();
-        assertThat(strict.toPdfBytes())
-                .as("strict mode writes the PDF too, although the page cuts the end of the row")
-                .isNotEmpty();
-        assertThat(strict.diagnostics()).as("no diagnostic names the cut row").isEmpty();
+        assertThat(strict.toDocxBytes()).as("strict mode writes the DOCX, which keeps the row").isNotEmpty();
+        MarkdownDiagnosticsException refused = catchThrowableOfType(MarkdownDiagnosticsException.class,
+                strict::toPdfBytes);
+        assertThat(refused).as("strict mode refuses the PDF, whose page cuts the end of the row").isNotNull();
+        assertThat(refused.diagnostics()).singleElement().isInstanceOf(ClippedContent.class);
+        assertThat(strict.diagnostics()).singleElement().isInstanceOf(ClippedContent.class);
     }
 
     @Test
