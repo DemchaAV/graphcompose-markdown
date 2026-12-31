@@ -17,14 +17,24 @@
 > JetBrains Mono again with `withFallbacks(List.of(FontName.AMIRI))`, so it draws Arabic in Amiri
 > (option E below), in the same face as the text around it. The engine joins the letters, runs
 > the words of a line right to left and keeps the PDF's text in logical order, except in inline
-> code that mixes Latin and Arabic, which reads back reversed (an engine limit). The direction
-> of a whole paragraph is not set yet, so an all-Arabic paragraph is aligned to the left. Lines
-> that hold Arabic are 23.7 pt apart instead of 17.6 pt at 11 pt, and a table row one of whose
-> cells holds it grows by about 6 pt. On the benchmark, the PDF grows by 3.7 KB (102,638 →
-> 106,333 bytes, 11 pages either way) and the DOCX by 0.2 MB, for the one Amiri face it uses;
-> a document that draws nothing in Amiri is unchanged, PDF and DOCX. The missing-character
-> diagnostic follows the chain: a character Amiri draws is not reported, one no font of the
-> chain draws still is. The default themes are unchanged.
+> code that mixes Latin and Arabic, which reads back reversed (an engine limit). Body
+> paragraphs (in quotes, alerts and after a list item's first paragraph too), headings and table
+> cells take the engine's automatic direction (`TextDirection.AUTO`, read off the first strong
+> letter): one that opens with Arabic runs right to left, sits at the right edge (a table column
+> with an explicit alignment keeps it) and ends with its full stop on the left, and its DOCX
+> paragraph is marked `w:bidi`. A line that opens with Latin, such as "Arabic: …", stays left to
+> right, and a document with no paragraph that opens right to left is drawn byte for byte as
+> before (dates and PDF /ID aside). Limits: a list item's first paragraph stays left to right,
+> marker on the left, because the engine's list has no direction, while a later paragraph of the
+> same item follows its own first letter; a table keeps its column order, the first column at
+> the left; and the first paragraph of a footnote, a table-of-contents entry and the
+> front-matter title lines stay left to right. Lines that hold Arabic are 23.7 pt apart
+> instead of 17.6 pt at 11 pt, and a table row one of whose cells holds it grows by about 6 pt.
+> On the benchmark, the PDF grows by 3.7 KB (102,638 → 106,333 bytes, 11 pages either way) and
+> the DOCX by 0.2 MB, for the one Amiri face it uses; a document that draws nothing in Amiri is
+> unchanged, PDF and DOCX. The missing-character diagnostic follows the chain: a character Amiri
+> draws is not reported, one no font of the chain draws still is. The default themes' fonts are
+> unchanged (they draw Arabic as `?`, in the direction above).
 >
 > **Japanese, 2026-12.** No bundled font has it, and the library ships none. A user adds their
 > own font with the same fallback chain; see

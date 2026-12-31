@@ -59,8 +59,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The missing-character diagnostic follows the same chain, and a document without Arabic is
  * drawn exactly as it was before the chain.
  *
- * <p>The direction of a whole paragraph is not set here: an all-Arabic paragraph is still
- * aligned to the left. Only the order inside a line is checked.</p>
+ * <p>Only the order inside a line is checked here; the direction of a whole paragraph is
+ * {@link RightToLeftDirectionTest}'s.</p>
  */
 class ArabicTextTest {
 
@@ -152,8 +152,6 @@ class ArabicTextTest {
                 Faces: **نص غامق** and *نص مائل* and ***نص غامق مائل***
                 """;
         String text = text(render(md).toPdfBytes());
-        // a paragraph's direction is not set, so a line is read back as laid out left to right: a
-        // line that opens with Arabic, and its punctuation, are left to the paragraph direction
         assertThat(text).contains("عنوان المستند", "مرحبا بالعالم في المستند", "عنصر القائمة الأول",
                 "Price ريال سعودي", "Mixed line: إنشاء المستندات and more text.",
                 "Faces: نص غامق and نص مائل and نص غامق مائل");
