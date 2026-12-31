@@ -122,6 +122,19 @@ final class RenderState {
     }
 
     /**
+     * Whether the back-reference anchor ({@code fnref-N}) of footnote {@code number} has been
+     * placed: {@link #footnoteBackAnchor} handed it to a block. A note whose anchor no block
+     * placed (one cited only where nothing anchors it, such as an image's alt text) has nowhere
+     * to link back to.
+     *
+     * @param number the footnote's number
+     * @return {@code true} once its anchor has been handed out
+     */
+    boolean footnoteBackAnchorPlaced(int number) {
+        return placedFootnoteRefs.contains(number);
+    }
+
+    /**
      * Whether {@code content} references a footnote whose back-reference anchor has not been
      * placed yet; places nothing.
      *
