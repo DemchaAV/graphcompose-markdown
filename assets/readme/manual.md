@@ -51,7 +51,7 @@ Three **optional** companion artifacts unlock extras; add them only if you want 
 | Artifact | What it adds |
 |---|---|
 | `graph-compose-render-docx` | Editable Word (DOCX) export (beta) |
-| `graph-compose-fonts` | Embedded fonts for Cyrillic and symbols (`EmbeddedFontsTheme`, `BundledFonts`) |
+| `graph-compose-fonts` | Embedded fonts for Cyrillic, Arabic and symbols (`EmbeddedFontsTheme`, `BundledFonts`) |
 | `graph-compose-emoji` | Noto vector emoji: `:rocket:` just works :rocket: |
 
 Requires Java 17+.
@@ -97,12 +97,12 @@ Everything in this section is live --- the source of this manual uses each featu
 
 Paragraphs carry **bold**, *italic*, ~~strikethrough~~ and `inline code` on its rounded
 chip. Links come in three kinds: [external](https://github.com/DemchaAV/graphcompose-markdown),
-bare autolinks like https://github.com, and internal jumps --- [back to the contents](#contents)
+bare autolinks like https://github.com or www.github.com, and internal jumps --- [back to the contents](#contents)
 is a native PDF go-to action, not decoration. Footnotes are clickable in both
 directions.[^bidir]
 
 [^bidir]: Click the marker above to land here; click the `[1]` at the start of this note
-    to jump back to the citation.
+    to jump back to the top of the paragraph that cites it.
 
 ## Smart punctuation
 
@@ -119,6 +119,9 @@ default (GitHub does not smart-quote); code always stays verbatim: `a --flag "x"
      - [x] parse Markdown
      - [x] map to the semantic model
      - [ ] profit
+
+In a DOCX these are real Word lists, with text bullets in place of the drawn ones; task boxes
+stay drawn.
 
 ## Tables
 
@@ -208,7 +211,11 @@ typography tokens, or keep its text font and take only JetBrains Mono for code w
 `BundledFonts.jetBrainsMonoCode(theme)`.
 
 The cost: these fonts have a taller line, so a document takes more pages, and a DOCX grows
-by about 1.1 MB. Arabic and Japanese are not in these fonts. Without the artifact, the theme
+by about 1.1 MB. Arabic is drawn in Amiri, from the same artifact, through the engine's font
+fallback chain, and a paragraph, heading or table cell that opens with it runs right to left;
+only this theme, and a theme built on it that keeps its fonts, draws Arabic; the default
+themes still draw it as `?` and report it. No bundled font draws Japanese: to
+draw it, add a font of your own as `docs/font-research.md` shows. Without the artifact, the theme
 and any tokens that name a bundled family throw an `IllegalStateException` naming
 `io.github.demchaav:graph-compose-fonts` --- at once, not halfway through a render.
 
@@ -254,7 +261,7 @@ MarkdownTheme book = MarkdownTheme.builder(base)
 Nothing is lost silently. Raw HTML, formulas and Mermaid diagrams are shown as their
 source; an image no output can show (a missing file, a remote address the default resolver
 does not fetch, an SVG) is replaced by its alt text. `diagnostics()` lists every such place,
-and every character an output would lose:
+every character an output would lose, and the content a PDF page would cut off:
 
 ```java
 MarkdownComposer.Rendered rendered = composer.render(markdown);
@@ -264,7 +271,7 @@ for (MarkdownDiagnostic problem : rendered.diagnostics()) {
 rendered.writePdf(Path.of("doc.pdf"));
 ```
 
-There are five kinds, each with a `message()` and, when the source line is known, a
+There are six kinds, each with a `message()` and, when the source line is known, a
 `line()`:
 
 | Diagnostic | What it reports |
@@ -273,15 +280,17 @@ There are five kinds, each with a `message()` and, when the source line is known
 | `UnavailableImage` | an image shown as its alt text, or an emoji whose image cannot be drawn |
 | `MissingGlyph` | a character the PDF font cannot draw (drawn as `?`) |
 | `RemovedCharacter` | a private-use or control character every output drops |
+| `ClippedContent` | content a PDF page cuts off at its bottom edge (a table body row taller than a page); the DOCX keeps it |
 | `DocxLayoutSkipped` | a DOCX written without page layout, so Word breaks its pages alone and the page background is left out |
 
 A message reads like `line 3: unsupported inline HTML kept as text: "<u>"`. With
 `builder().strictMode(true)`, `render(...)` throws a `MarkdownDiagnosticsException` listing
 every unsupported place and unavailable image at once, and each output refuses, before it
-writes anything, the characters it would lose.
+writes anything, the characters it would lose; PDF and page-image output also refuse content
+a page would cut off.
 
 `DocxLayoutSkipped` comes from DOCX output only: a document that cannot be laid out on pages
-(a table row taller than a page) makes the PDF fail, while the DOCX is written without page
+(a table header row taller than a page, which repeats on every page) makes the PDF fail, while the DOCX is written without page
 layout, so a heading can end a page and a table row can split, and a dark theme's page colour
 is lost. `diagnostics()` lists it once
 that DOCX is written; strict mode refuses the DOCX instead.
@@ -301,7 +310,8 @@ gcmd docs/guide.md --strict            # fail instead of writing a degraded file
 ```
 
 After writing, `gcmd` prints each diagnostic as a `warning: ...` line on stderr and exits 0
-(a DOCX gets no missing-glyph warnings: Word keeps those characters).
+(a DOCX gets no missing-glyph or cut-content warnings: it keeps those characters and the
+whole of a tall table row).
 With `--strict` it prints `error: strict mode: N problems` and the list, writes no file and
 exits 1.
 

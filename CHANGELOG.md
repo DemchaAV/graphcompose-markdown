@@ -9,11 +9,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **`Rendered.diagnostics()` reports what a document cannot keep as written.** A new package,
   `io.github.demchaav.markdown.diagnostics`, holds the sealed `MarkdownDiagnostic` (`message()`,
-  `line()`) and its five records; the list gives the unsupported places first, in document order
-  (footnotes last), then the images no output can show, then the lost characters, then, once a
-  DOCX output has been written without page layout, that DOCX. The hierarchy is sealed and may
-  grow in a later release: keep a `default` branch in a `switch` over it, since an exhaustive
-  `switch` without one stops compiling when a type is added.
+  `line()`) and its six records; the list gives the unsupported places first, in document order
+  (footnotes last), then the images no output can show, then the lost characters, then the
+  content a PDF page cuts off, then, once a DOCX output has been written without page layout,
+  that DOCX. The hierarchy is sealed and may grow in a later release: keep a `default` branch in a
+  `switch` over it, since an exhaustive `switch` without one stops compiling when a type is added.
   - `UnsupportedContent(kind, raw, line)` for every raw HTML block, inline HTML tag, formula
     (`$...$`, `$$...$$`) and Mermaid diagram the outputs show as source, with its source line
     (`render(MarkdownDocument)` gives no lines). `UnsupportedKind` is `HTML_BLOCK`, `HTML_INLINE`,
@@ -28,9 +28,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
     a text-default character such as `⚠` without U+FE0F, or any typed emoji when the artifact is
     absent) still is when the PDF font lacks it (see Fixed).
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
-    lone-surrogate code point, or a control character other than a line break (a tab outside a
-    code block, say), which PDF and DOCX both drop. Invisible format characters (soft hyphen,
-    zero-width space, joiners, direction marks) are dropped too and not reported.
+    lone-surrogate code point, or a control character other than a line break (the control
+    character ESC, U+001B, or a tab inside a raw HTML block, say), which PDF and DOCX both drop. A tab in
+    Markdown text is read as a space and is not one (see Fixed). Invisible format characters
+    (soft hyphen, zero-width space, joiners, direction marks) are dropped too and not reported.
   - `UnavailableImage(source, alt, line)` for an image no output can show: the theme's
     `ImageResolver` gives no bytes for it (a missing file, a path outside a sandboxed resolver's
     folder, a remote address the resolver does not fetch), or the bytes are not a picture the
@@ -47,8 +48,18 @@ and the project follows [Semantic Versioning](https://semver.org/).
     too; its document shows that alt text, which the message's text half names. The check judges
     by what the built-in renderers draw: an image only a custom `ImageNode` renderer can draw (an
     SVG, say) is drawn by it as before, but still reported, and strict mode refuses the document.
+  - `ClippedContent(page, line, excerpt)` for content a PDF page cuts off at its bottom edge: a
+    table body row taller than a page gets a page of its own, and what does not fit there is not
+    drawn, in the PDF and the page images. One is reported per cut row, and one per page for any
+    other element the layout places past the edge, with the page, the row's source line where it
+    is known, and the first words of the paragraph the edge cuts. The message
+    reads
+    `line 12: content cut at the bottom edge of page 3 in the PDF and page images, from the paragraph starting "The first words"`.
+    The DOCX keeps the whole row, so, like `MissingGlyph`, it concerns only the PDF and page
+    images: DOCX output is not refused for it.
   - `DocxLayoutSkipped(reason)` for a DOCX written without page layout. When GraphCompose cannot
-    lay a document out on pages (a table row taller than a page, say), DOCX output is still
+    lay a document out on pages (a table header row taller than a page, say, since the header
+    repeats on every page the table continues on), DOCX output is still
     written, from the document's structure alone, so Word breaks the pages without the layout's
     hints, and what only the layout carries, such as the page background, is lost.
     `diagnostics()` lists it after such a DOCX output (`toDocxBytes` or either `writeDocx`); PDF
@@ -58,13 +69,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
     with the reason on one line and cut to 80 characters (ending in `...`), then any invisible
     character in it written as `<U+XXXX>`.
 
-  The character check reads the built document and logs nothing, so it reports the same on every
-  render in the same JVM whatever the SLF4J binding. It runs once, on the first `diagnostics()`
-  call or the first PDF or page-image output, on the document as the PDF output builds it, and
-  is kept; in strict mode a DOCX output written before then checks its own document for removed
-  characters and keeps nothing. PDF and page-image output now always run it. Not seen: text a
-  custom renderer draws in a chart or barcode node, the markers of a list (numbers, bullets and
-  checkboxes; the item text is checked), row and column styles of a plain-text table cell (only a
+  The character check reads the built document and the cut-content check reads its page layout;
+  neither reads a log, so they report the same on every render in the same JVM whatever the SLF4J
+  binding. They run once, on the first `diagnostics()` call or the first PDF or page-image
+  output, on the document as the PDF output builds it, and the result is kept; in strict mode a
+  DOCX output written before then checks its own document for removed characters and keeps
+  nothing. A first `diagnostics()` call lays the document out for the cut-content check, and a
+  PDF written afterwards lays it out again for itself; when a PDF or page-image output comes
+  first, the check reads that output's layout. PDF and page-image output now always run them.
+  Not seen: text a custom renderer draws in a chart or barcode node, the drawn bullets and
+  checkboxes of a list (they have no characters; numbers, text bullets, the item text and the
+  blocks inside an item are checked), row and column styles of a plain-text table cell (only a
   custom renderer makes one), and a paragraph's bullet prefix and a page reference's placeholder
   text (the library sets neither). Plain-text paragraphs (front matter,
   image alt text, raw source, book TOC entries) are checked in their own style, so a
@@ -105,9 +120,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   DOCX output uses it with drawing off (see Fixed). Geometric emoji shapes and `:shortcode:`
   emoji are unchanged either way.
 - **CLI warnings.** After writing, `gcmd` prints each problem as a `warning: …` line on stderr
-  (at most 20, then `… and K more`) and exits 0; unsupported places and unavailable images carry
-  their line (`warning: line N: …`). A DOCX gets no missing-glyph warnings, and one written
-  without page layout gets a warning for it last. stdout carries only the document.
+  (at most 20, then `… and K more`) and exits 0; unsupported places, unavailable images and cut
+  content carry their line (`warning: line N: …`). A DOCX gets no missing-glyph or cut-content warnings, and
+  one written without page layout gets a warning for it last. stdout carries only the document.
 - **`EmbeddedFontsTheme.light()` and `.dark()` draw Cyrillic and symbols in PDF.** A ready theme
   in `io.github.demchaav.markdown.theme.packs`: the default theme with Fira Sans for text and
   headings and JetBrains Mono for code, and the default theme's colours, sizes and spacing. It
@@ -121,7 +136,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   line than Helvetica and Courier: a body line is about a fifth taller, a code line about three
   fifths, a document takes more pages, a DOCX grows by about 1.1 MB for the embedded fonts, and
   its line heights are written as "at least" instead of exact. The default theme does not change.
-  Arabic and Japanese are not in these fonts: they are still drawn as `?` and reported.
+  Arabic is drawn in Amiri, from the same artifact, through GraphCompose's font fallback chain:
+  joined, right to left, in the face of the text around it. A line that holds Arabic is about a
+  third taller, and a DOCX that uses Amiri grows by about 0.2 MB more. The missing-glyph check and
+  strict mode follow the chain, so a character Amiri draws is not reported, while one no font of
+  the chain draws still is. Footer text is drawn without the chain, so Arabic there is still `?`
+  and reported. Only this theme, and a theme built on it that keeps its font families, draws
+  Arabic: the default themes, `BundledFonts.jetBrainsMonoCode` and tokens that name a bundled
+  family still draw it as `?` and report it. No bundled font draws Japanese: it is still drawn as
+  `?` and reported, unless you add your own font
+  ([docs/font-research.md](docs/font-research.md#adding-your-own-font-for-japanese)).
 
 ### Changed
 - **Hard line breaks start a new line in PDF too.** Two trailing spaces, a trailing backslash and
@@ -134,11 +158,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   which was accepted before.
   Characters an output would lose are refused by that output, before its first byte is
   written (no file is created): `toPdfBytes`, both `writePdf`, `toImages` and `toImage` for
-  missing glyphs and removed characters, `toDocxBytes` and both `writeDocx` for removed characters
-  only. The DOCX outputs also refuse a document GraphCompose cannot lay out on pages
-  (`DocxLayoutSkipped`), in the same exception after any removed characters. Because `render`
-  refuses first, a document with both kinds of problem reports only its unsupported places and
-  unavailable images; the outputs refuse the rest once those are fixed.
+  missing glyphs, removed characters and content a page cuts off (`ClippedContent`),
+  `toDocxBytes` and both `writeDocx` for removed characters only. The DOCX outputs also refuse a
+  document GraphCompose cannot lay out on pages (`DocxLayoutSkipped`), in the same exception
+  after any removed characters. Because `render` refuses first, a document with both kinds of
+  problem reports only its unsupported places and unavailable images; the outputs refuse the
+  rest once those are fixed.
 - **`render(...)` resolves every image once, and remote images are reported with the default
   resolver.** Every image, block and inline, is resolved through the theme's `ImageResolver` when
   the document is rendered, so an exception the resolver throws now comes from `render`. The
@@ -159,7 +184,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Heading anchors follow GitHub's rule.** After punctuation, symbols and emoji are dropped,
   each space (U+0020) becomes its own hyphen, where spaces used to merge into one:
   `Install & Run` → `install--run`, `🚀 Getting started` → `-getting-started`, `Done ✅` →
-  `done-`. Other whitespace, such as a tab or a no-break space, is dropped. The anchor is what
+  `done-`. A tab, read as a space (see Fixed), becomes a hyphen too; other whitespace, such as a
+  no-break space, is dropped. The anchor is what
   `RenderContext.headingSlug(HeadingNode)` returns and what `[TOC]`, the book TOC and
   `[text](#fragment)` links use. A hand-written link to the old form (`#install-run`,
   `#getting-started`) no longer reaches that heading, as on GitHub; headings with only letters,
@@ -213,6 +239,29 @@ and the project follows [Semantic Versioning](https://semver.org/).
   2.5.5 (headings, table header rows and alert titles are bold). Plain and italic text render to
   PDF and DOCX; with bold text the PDF fails, and the DOCX is written without page layout and
   reported as `DocxLayoutSkipped`.
+- **A paragraph, heading or table cell that opens with a right-to-left letter runs right to
+  left**, in PDF, page images and DOCX. The direction is read off the first letter (Arabic, say):
+  such a block sits at the right edge, ends with its full stop on the left, and is marked right to
+  left (`w:bidi`) in DOCX; a table column with no alignment of its own takes the cell's side. A
+  line that opens with Latin stays left to right. A list item's first paragraph, a table's column
+  order, the first paragraph of a footnote, table-of-contents entries and the front-matter title
+  lines stay left to right. A document with no block that opens right to left is drawn as before.
+- **DOCX: Markdown lists are Word lists.** Each list is written with Word's own list numbering (a
+  numbering definition with its start and one level per nesting depth, up to nine levels), where
+  every item used to be a paragraph with its marker typed in front. A numbered list keeps its
+  start; a bulleted item's marker is a text bullet by depth (`•`, `◦`, `▪`, then again), where the
+  PDF draws its own shapes; a task item keeps its drawn box; loose lists are included. Three kinds
+  of list stay paragraphs with typed markers: a bulleted list that mixes task and plain items, a
+  numbered list with task items, and a list one of whose items opens with a paragraph that is the
+  first to cite a footnote (a nested list is judged on its own). The PDF
+  and page images do not change. When the body font lacks `◦`, `▪`, `☐` or `☑` (Fira Sans in
+  `EmbeddedFontsTheme` does) and the theme registers a fallback font of its own, the DOCX may
+  embed that font whole for the list markers (about 2.3 MB for Gothic A1).
+- **`ImageNode.alt` and `ImageRun.alt` hold plain text**, the alt text's Markdown formatting
+  removed (`![a **b**](x)` gives `a b`). Custom renderers, the text an unavailable image shows,
+  `UnavailableImage.alt` and the anchor of a heading that holds an image see that text; before,
+  an unavailable inline image showed the markup (`a **b**`). An emoji shortcode in alt text stays
+  `:shortcode:` text.
 
 ### Fixed
 - **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
@@ -228,32 +277,28 @@ and the project follows [Semantic Versioning](https://semver.org/).
   no more than 2 pt fails with `No room for a table of N columns: the container leaves X pt`.
 - **Bulleted, numbered and task lists share their item spacing.** The gap after a bullet or a
   checkbox took the engine's larger default font, so those items stood further apart than numbered
-  ones, tight and loose alike, in PDF and DOCX. Still open: in DOCX a task list inside a blockquote
-  is about 1 pt taller per item than a numbered one (equal in PDF), and Word spaces task items
-  differently (see the next bullet).
+  ones, tight and loose alike, in PDF and DOCX. In DOCX it also set the wrapped lines of a
+  bulleted item about 17 pt apart, where a paragraph's are about 14.5.
 - **List items hang their text.** Wrapped lines, lines continued on the next page, and the
   paragraphs, code blocks, quotes and tables after an item's first paragraph now start where the
   item's text starts, in PDF and DOCX; they used to start under the marker. Bullets, task boxes
   and numbers of different widths (9 and 10, 99 and 100) share one text column per list, at every
   nesting level, and the DOCX writes each item with a hanging indent and a tab to that column.
-  Still: an item whose first paragraph does not fit at the bottom of a page but fits on the next
-  moves there whole and leaves space at the page bottom, where it used to split (an item taller
-  than a page still splits and keeps its column); and in Microsoft Word task items are about 3 pt
-  further apart than bulleted and numbered ones, because the DOCX gives a list item's line a
-  minimum height and Word grows it to fit the checkbox (the PDF is unchanged). Both need a
-  rendering-engine change.
 - **A table's header row repeats on every page the table continues on, in PDF and DOCX.** The PDF
   draws the header row again above the first row of each continuation page; in DOCX the header
   row, and only it, is marked to repeat (`w:tblHeader`). The header is now kept with the first
   data row. A long table in a quote, which DOCX writes as one table per piece where the PDF page
   breaks, now starts every piece with the header row. When the header row and the first data row
   together are taller than a page, the header row ends its page alone and the rows continue on
-  the next page without a header copy above them, which would not fit. Still: a single row taller
-  than a page, the header row included, fails the PDF render with `AtomicNodeTooLargeException`,
-  and the DOCX of such a document is written without layout, with no keep-with-next or
-  keep-together anywhere in it, so in Word headings elsewhere in the document can end up alone at
-  a page bottom and short rows, code blocks, quotes and alerts can split; that DOCX is now
-  reported as `DocxLayoutSkipped` and refused in strict mode (see Added and Changed).
+  the next page without a header copy above them, which would not fit. A body row taller than a
+  page, which failed the PDF render, now gets a page of its own: the PDF and page images cut what
+  runs past the page's bottom edge, reported as `ClippedContent` and refused in strict mode, and
+  the DOCX lets the row break across pages and keeps all of it (see Build). Still: a header row
+  taller than a page fails the PDF render with `AtomicNodeTooLargeException`, and the DOCX of
+  such a document is written without layout, with no keep-with-next or keep-together anywhere in
+  it, so in Word headings elsewhere in the document can end up alone at a page bottom and short
+  rows, code blocks, quotes and alerts can split; that DOCX is now reported as
+  `DocxLayoutSkipped` and refused in strict mode (see Added and Changed).
 - **DOCX headings are Word's Heading 1–6 at their Markdown level.** Every heading was one level
   too deep (`#` became Heading 2, `######` Heading 7), so Word's Navigation Pane, outline view and
   table of contents nested the whole document one level down. The PDF outline is unchanged.
@@ -268,9 +313,7 @@ and the project follows [Semantic Versioning](https://semver.org/).
   had empty space above and below it, in PDF and DOCX (see Changed for the new sizing). A damaged
   image, or one in a format the outputs cannot draw (SVG, WebP), no longer makes `toPdfBytes()`
   and `toDocxBytes()` throw: its alt text is shown and it is reported as an `UnavailableImage`.
-  Still: Word's picture description is `image` for a block image and empty for an inline one,
-  because GraphCompose 2.5.5 has no public way to set it, and a PDF image has no `/Alt`, because
-  the PDF is untagged.
+  Still: a PDF image has no `/Alt`, because the PDF is untagged.
 - **A `:shortcode:` emoji whose image cannot be drawn no longer stops the render, and is
   reported.** When the theme's `EmojiResolver` (the CLI's `-e DIR` included) returned bytes that
   are not a picture the outputs can draw (a damaged or cut-short PNG, say), `toPdfBytes()` and
@@ -336,28 +379,54 @@ and the project follows [Semantic Versioning](https://semver.org/).
   directories were created before the document was rendered, so a strict-mode refusal or a
   failed render left them on disk. They are now created only after the document renders and
   removed again if the file is not written; a directory that existed before is never touched.
-  The `--strict` help now names unavailable images and a DOCX that would be written without page
-  layout among the refusals.
+  The `--strict` help now names unavailable images, content a PDF page would cut off and a DOCX
+  that would be written without page layout among the refusals.
+- **Every footnote cited in a paragraph, heading, list item or table cell links back to it**, in
+  PDF and DOCX, and the way back lands at the top of the block that cites it. Before, only the
+  first footnote of a block had a way back: a later one, and every footnote cited in a heading,
+  had no link back in the PDF and a link to a place that does not exist in the DOCX.
+- **A footnote reference inside an image's alt text no longer shifts the footnote numbers**, and
+  a note cited only there no longer links, in DOCX, to a place that does not exist: it keeps its
+  number as plain text, after every note the text cites.
+- **An image's alt text is Word's picture description**, for block, inline and linked images, in
+  lists, tables, quotes, footnotes and headings too; an emoji picture is described by its emoji
+  character, else its shortcode. The description was `image` for a block image and empty for an
+  inline one, which an image without alt text still gets.
+- **A bare `www.` address is a link**, to `http://` and the address as in GitHub's Markdown, in
+  PDF and DOCX; its text is unchanged.
+- **A tab between words reads as a space.** A tab in Markdown text (in a code span, a `&#9;` or
+  the front matter too) joined the words around it in PDF and DOCX; it is now one space, and a
+  heading's anchor turns it into a hyphen. Code blocks expand their tabs as before.
 
 ### Build
-- **GraphCompose engine bumped 2.5.3 → 2.5.5.** A newline inside a rich-text run now breaks the
+- **GraphCompose engine bumped 2.5.3 → 2.6.2.** A newline inside a rich-text run now breaks the
   line in PDF, which gives the hard line breaks under Changed, and a table with a repeated header
   whose header row and first data row cannot share a page is split between them (see the
   header-row bullet under Fixed); underlines, strikethroughs and links over several words are
   drawn in one piece, and a font family missing its bold file breaks only bold text (see
-  Changed). The bump itself needs no public API change in this library.
+  Changed). A table body row taller than a page gets a page of its own instead of failing the
+  PDF (see the header-row bullet under Fixed and `ClippedContent` under Added). The engine's
+  font fallback chain draws Arabic in `EmbeddedFontsTheme`, its text direction gives the
+  right-to-left blocks, its lists give the Word lists and its picture descriptions carry the alt
+  text (see Added, Changed and Fixed). Every PDF now names its producer, `GraphCompose 2.6.2`, and
+  table colours are written differently, so a PDF's bytes change with the engine version even
+  where nothing on its pages does. The bump itself needs no public API change in this library.
 
 ### Documentation
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
   (`manual.pdf`, `manual-dark.pdf`) describe this release: diagnostics and strict mode, the
   embedded-fonts theme, the new line-break, image, anchor, list-indent and table-header rules,
-  what happens to an empty or damaged emoji image, and a DOCX written without page layout;
+  what happens to an empty or damaged emoji image, content a page cuts off, a DOCX written
+  without page layout, Arabic in the embedded-fonts theme, Word lists, alt text in DOCX and the
+  way back from every footnote;
   CONTRIBUTING explains how the benchmark's known-failure listings work and how visual baselines
   are approved.
 - `FontFamily.MONO_JETBRAINS` and the theming guide state what JetBrains Mono draws: the Cyrillic
   of Russian, Ukrainian and Belarusian (not `Ѐ Ѝ ѐ ѝ` or most other Cyrillic letters), modern
   Greek, and symbols such as `₴ ≤ ≥ ≠ → ←`. The font study, `docs/font-research.md`, now notes what
   has shipped since it was written.
+- `docs/font-research.md` shows how to draw Japanese with a font of your own in the
+  embedded-fonts theme, through GraphCompose's font fallback chain, and lists the limits.
 
 ### Tests
 - `HeadingKeepWithCodeDocxTest` and `TableRowPaginationDocxTest` pin where the DOCX marks blocks
@@ -366,8 +435,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   code block or a heading is not;
   every row of a table whose rows fit a page, and a short code block, quote or alert, is marked to
   stay on one page (`w:cantSplit`), while a code block or quote taller than a page is not marked,
-  so Word may continue it on the next. A row taller than a page is not covered there;
-  `DocxLayoutSkippedTest` pins that such a DOCX has neither mark and is reported (see the
+  so Word may continue it on the next. A body row taller than a page is pinned there too: it gets
+  a page of its own in the PDF and is not marked in the DOCX. `DocxLayoutSkippedTest` pins that a
+  DOCX whose table header row is taller than a page has neither mark and is reported (see the
   header-row bullet under Fixed).
 - `NativeDocxTableTest` pins each Markdown table as one native Word table: a row per Markdown row
   and a cell per column on a regular grid, only the header row marked to repeat, the column
@@ -379,6 +449,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   dependencies are unchanged). Baselines are rewritten on purpose with
   `-Dgraphcompose.visual.approve=true`, which is refused in CI, and reviewed in the pull request's
   diff. They show the benchmark's known defects as they render today.
+- A second benchmark document, in `src/test/resources/markdown/features/`, covers what the first
+  leaves out: `:::` blocks, `[TOC]`, emoji shortcodes, footnotes inside blocks, mixed scripts,
+  unavailable images and a table row taller than a page. It is checked in PDF (default and
+  embedded-fonts themes) and DOCX, with its diagnostics, strict mode and page baselines, and its
+  known failures are listed as the first benchmark's are.
 
 ## v0.5.0 — 2026-11-30
 
