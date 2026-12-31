@@ -74,6 +74,7 @@ class WwwAutolinkTest {
         assertThat(out.pdfLinks()).containsExactly("http://www.example.com:8080/p");
         assertThat(out.docxLinks()).containsExactly("http://www.example.com:8080/p");
         assertThat(out.pdfText()).isEqualTo("see www.example.com:8080/p x");
+        assertThat(out.docxText()).isEqualTo("see www.example.com:8080/p x");
     }
 
     @Test
@@ -83,6 +84,7 @@ class WwwAutolinkTest {
         ReadBack out = ReadBack.of("<www.example.com> x");
 
         assertThat(out.pdfLinks()).containsExactly("http://www.example.com");
+        assertThat(out.docxLinks()).containsExactly("http://www.example.com");
         assertThat(out.pdfText()).isEqualTo("<www.example.com> x");
         assertThat(out.docxText()).isEqualTo("<www.example.com> x");
     }
