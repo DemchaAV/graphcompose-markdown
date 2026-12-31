@@ -55,11 +55,42 @@ class TableInListTest {
         assertPdfTableFills(pdf(markdown), text, textRight());
     }
 
+    /**
+     * A bulleted list is a Word list in the DOCX, whose levels Word indents a little unlike the
+     * PDF's, so the table is held to the item's text column in the DOCX itself.
+     */
     @ParameterizedTest(name = "depth {0}")
     @ValueSource(ints = {1, 2, 3})
     void tableInBulletedItemFitsTheItemInDocx(int depth) {
         String markdown = tableInBullets(depth);
-        assertDocxTableFits(docx(markdown), itemTextTwips(markdown, "level " + depth));
+        byte[] docx = docx(markdown);
+        assertDocxTableFits(docx, docxItemTextTwips(docx, "level " + depth));
+    }
+
+    /** The left indent of the DOCX paragraph that holds {@code text}: where its text starts, in twips. */
+    private static int docxItemTextTwips(byte[] docx, String text) {
+        String xml = null;
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(docx))) {
+            for (var entry = zip.getNextEntry(); entry != null && xml == null; entry = zip.getNextEntry()) {
+                if (entry.getName().equals("word/document.xml")) {
+                    xml = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        assertThat(xml).as("word/document.xml").isNotNull();
+        java.util.regex.Matcher paragraph = java.util.regex.Pattern.compile("<w:p[ >].*?</w:p>",
+                java.util.regex.Pattern.DOTALL).matcher(xml);
+        while (paragraph.find()) {
+            if (paragraph.group().contains(">" + text + "<")) {
+                java.util.regex.Matcher left = java.util.regex.Pattern.compile("<w:ind [^>]*?w:left=\"(\\d+)\"")
+                        .matcher(paragraph.group());
+                assertThat(left.find()).as("the indent of " + text).isTrue();
+                return Integer.parseInt(left.group(1));
+            }
+        }
+        throw new AssertionError("no paragraph holds " + text);
     }
 
     /** The shape of the benchmark's section 9: a numbered item holding a nested list, then a table. */

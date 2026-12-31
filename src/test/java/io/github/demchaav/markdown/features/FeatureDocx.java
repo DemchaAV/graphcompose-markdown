@@ -31,6 +31,12 @@ final class FeatureDocx {
     private static final Pattern PICTURE = Pattern.compile("<a:blip [^>]*?r:embed=\"([^\"]+)\"");
     private static final Pattern TABLE_TAG = Pattern.compile("<w:tbl>|</w:tbl>|<w:tr(?=[ >])|</w:tr>");
     private static final Pattern LEFT_BORDER = Pattern.compile("<w:left [^>]*?w:color=\"([0-9A-Fa-f]{6})\"");
+    private static final Pattern NUM = Pattern.compile(
+            "<w:num w:numId=\"(\\d+)\"[^>]*>.*?<w:abstractNumId w:val=\"(\\d+)\"", Pattern.DOTALL);
+    private static final Pattern ABSTRACT = Pattern.compile(
+            "<w:abstractNum [^>]*?w:abstractNumId=\"(\\d+)\".*?</w:abstractNum>", Pattern.DOTALL);
+    private static final Pattern NUM_PR = Pattern.compile(
+            "<w:numPr><w:ilvl w:val=\"(\\d+)\"/><w:numId w:val=\"(\\d+)\"/></w:numPr>");
     private static final Pattern RELATIONSHIP = Pattern.compile("<Relationship [^>]*?Id=\"([^\"]+)\"[^>]*?Target=\"([^\"]+)\"");
 
     /** One paragraph: its style (or empty), its text (a tab as {@code \t}, a line break as {@code \n}), and what it holds. */
@@ -210,6 +216,67 @@ final class FeatureDocx {
     String part(String name) {
         byte[] bytes = parts.get(name);
         return bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * The number Word shows before each decimal Word list item, by the item paragraph's text: its
+     * level's start, counted on through the items of its list at that level and started again
+     * after an item at a higher level, written as the level text says ({@code %1.} gives
+     * {@code 7.}). Items of a bulleted level are left out.
+     */
+    Map<String, String> wordNumbers() {
+        Map<String, String> numbers = new HashMap<>();
+        String numbering = part("word/numbering.xml");
+        if (numbering.isEmpty()) {
+            return numbers;
+        }
+        Map<String, String> abstractOf = new HashMap<>();
+        Matcher num = NUM.matcher(numbering);
+        while (num.find()) {
+            abstractOf.put(num.group(1), num.group(2));
+        }
+        Map<String, String> abstracts = new HashMap<>();
+        Matcher definition = ABSTRACT.matcher(numbering);
+        while (definition.find()) {
+            abstracts.put(definition.group(1), definition.group());
+        }
+        Map<String, int[][]> counters = new HashMap<>();
+        Matcher p = PARAGRAPH.matcher(xml);
+        while (p.find()) {
+            Matcher numPr = NUM_PR.matcher(p.group());
+            if (!numPr.find()) {
+                continue;
+            }
+            int ilvl = Integer.parseInt(numPr.group(1));
+            String numId = numPr.group(2);
+            Matcher level = Pattern.compile("<w:lvl w:ilvl=\"" + ilvl + "\".*?</w:lvl>", Pattern.DOTALL)
+                    .matcher(abstracts.getOrDefault(abstractOf.get(numId), ""));
+            if (!level.find()) {
+                continue;
+            }
+            String lvl = level.group();
+            // per level: [0] the number, [1] whether the level has started (a list may start at 0)
+            int[][] counter = counters.computeIfAbsent(numId, id -> new int[9][2]);
+            counter[ilvl][0] = counter[ilvl][1] == 0 ? value(lvl, "start") : counter[ilvl][0] + 1;
+            counter[ilvl][1] = 1;
+            for (int deeper = ilvl + 1; deeper < counter.length; deeper++) {
+                counter[deeper][1] = 0;
+            }
+            if (lvl.contains("<w:numFmt w:val=\"decimal\"/>")) {
+                numbers.put(text(p.group()), unescape(attribute(lvl, "lvlText"))
+                        .replace("%" + (ilvl + 1), Integer.toString(counter[ilvl][0])));
+            }
+        }
+        return numbers;
+    }
+
+    private static int value(String xml, String element) {
+        return Integer.parseInt(attribute(xml, element));
+    }
+
+    private static String attribute(String xml, String element) {
+        Matcher m = Pattern.compile("<w:" + element + " w:val=\"([^\"]*)\"").matcher(xml);
+        return m.find() ? m.group(1) : "0";
     }
 
     private static String text(String xml) {
