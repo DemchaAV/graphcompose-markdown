@@ -1,5 +1,7 @@
 package io.github.demchaav.markdown.mapper;
 
+import com.demcha.compose.document.emoji.EmojiLibrary;
+import com.demcha.compose.document.svg.SvgIcon;
 import com.vladsch.flexmark.ast.*;
 import com.vladsch.flexmark.ext.emoji.Emoji;
 import com.vladsch.flexmark.ext.footnotes.Footnote;
@@ -254,6 +256,11 @@ public final class FlexmarkAstMapper {
                     numbers.put(label, next[0]++);
                 }
             }
+            if (child instanceof Image || child instanceof ImageRef) {
+                // An image's alt text is a description, mapped to plain text (plainAlt): a
+                // [^label] in it is literal text there, so it cites no note and takes no number.
+                continue;
+            }
             assignFootnoteNumbers(child, numbers, next);
         }
     }
@@ -369,7 +376,7 @@ public final class FlexmarkAstMapper {
         // block image so a theme can render it as a figure rather than text.
         Node first = paragraph.getFirstChild();
         if (first instanceof Image image && first.getNext() == null) {
-            return new ImageNode(image.getUrl().toString(), image.getText().toString(), titleOrNull(image.getTitle()));
+            return new ImageNode(image.getUrl().toString(), plainAlt(image), titleOrNull(image.getTitle()));
         }
         // A standalone [TOC] / [[_TOC_]] line is a table-of-contents marker (an undefined
         // reference otherwise rendered as literal text); the renderer expands it from the headings.
@@ -449,7 +456,7 @@ public final class FlexmarkAstMapper {
             return new LinkRun("mailto:" + email, null, List.of(new TextRun(email)));
         }
         if (node instanceof Image image) {
-            return new ImageRun(image.getUrl().toString(), image.getText().toString(), titleOrNull(image.getTitle()));
+            return new ImageRun(image.getUrl().toString(), plainAlt(image), titleOrNull(image.getTitle()));
         }
         if (node instanceof SoftLineBreak) {
             return new LineBreakRun(false);
@@ -484,7 +491,7 @@ public final class FlexmarkAstMapper {
             // resolve the definition to a real inline image, else fall back to literal source.
             Reference def = imageRef.getReferenceNode(imageRef.getDocument());
             if (def != null) {
-                return new ImageRun(def.getUrl().toString(), imageRef.getText().toString(), titleOrNull(def.getTitle()));
+                return new ImageRun(def.getUrl().toString(), plainAlt(imageRef), titleOrNull(def.getTitle()));
             }
             return new TextRun(imageRef.getChars().toString());
         }
@@ -507,5 +514,74 @@ public final class FlexmarkAstMapper {
         // Unmodelled inline: keep the source so it is surfaced rather than silently lost.
         String raw = node.getChars().toString();
         return raw.isBlank() ? null : new UnsupportedInlineRun(raw);
+    }
+
+    /**
+     * The alt text of an image ({@code ![alt](src)} or a defined {@code ![alt][ref]}) as plain
+     * text: what Markdown makes of the alt, without its formatting. Flexmark has already parsed
+     * the alt as the image's inline children, in the document's own context, so a reference
+     * resolves as it does in the text and nothing is parsed twice.
+     *
+     * <p>Emphasis, strikethrough and links give their text; a code span its code; escapes and
+     * entities their character; a line break a space; an image inside the alt its own alt text,
+     * never a second picture; an emoji shortcode its emoji character when the emoji set knows
+     * it, else {@code :shortcode:}; a footnote reference and an undefined reference stay their
+     * literal source (a footnote cited only in an alt takes no number, see
+     * {@code assignFootnoteNumbers}); other inline HTML stays as written.</p>
+     */
+    private static String plainAlt(Node image) {
+        StringBuilder out = new StringBuilder();
+        appendPlainAlt(image, out);
+        return out.toString();
+    }
+
+    private static void appendPlainAlt(Node parent, StringBuilder out) {
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
+            if (child instanceof Text text) {
+                out.append(text.getChars().unescape());
+            } else if (child instanceof Code code) {
+                out.append(code.getText());
+            } else if (child instanceof SoftLineBreak || child instanceof HardLineBreak) {
+                out.append(' ');
+            } else if (child instanceof AutoLink autoLink) {
+                out.append(autoLink.getUrl());
+            } else if (child instanceof MailLink mailLink) {
+                out.append(mailLink.getText());
+            } else if (child instanceof Emoji emoji) {
+                out.append(emojiText(emoji.getText().toString()));
+            } else if (child instanceof HtmlEntity entity) {
+                out.append(decodeEntity(entity.getChars().toString()));
+            } else if (child instanceof TypographicSmarts smarts) {
+                out.append(decodeTypographic(smarts.getTypographicText()));
+            } else if (child instanceof TypographicQuotes quotes) {
+                out.append(decodeTypographic(quotes.getTypographicOpening()));
+                appendPlainAlt(quotes, out);
+                out.append(decodeTypographic(quotes.getTypographicClosing()));
+            } else if (child instanceof Footnote
+                    || child instanceof LinkRef linkRef && linkRef.getReferenceNode(linkRef.getDocument()) == null
+                    || child instanceof ImageRef imageRef && imageRef.getReferenceNode(imageRef.getDocument()) == null) {
+                out.append(child.getChars());
+            } else if (child instanceof HtmlInline inline) {
+                String html = inline.getChars().toString().trim().toLowerCase(Locale.ROOT);
+                boolean lineBreak = html.equals("<br>") || html.equals("<br/>") || html.equals("<br />");
+                out.append(lineBreak ? " " : inline.getChars());
+            } else if (child.hasChildren()) {
+                // Emphasis, strong, strikethrough, a link, a defined reference, an inner image.
+                appendPlainAlt(child, out);
+            } else {
+                out.append(child.getChars());
+            }
+        }
+    }
+
+    /**
+     * The text an emoji shortcode stands for: its emoji character when the emoji set on the
+     * classpath knows the shortcode, else {@code :shortcode:} as written.
+     */
+    private static String emojiText(String shortcode) {
+        return EmojiLibrary.getDefault().find(shortcode)
+                .map(SvgIcon::text)
+                .filter(text -> text != null && !text.isBlank())
+                .orElse(":" + shortcode + ":");
     }
 }

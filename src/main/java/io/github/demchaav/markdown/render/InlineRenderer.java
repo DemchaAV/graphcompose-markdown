@@ -243,7 +243,7 @@ public final class InlineRenderer {
         } else if (node instanceof ImageRun image) {
             Optional<byte[]> bytes = imageResolver.resolve(image.source());
             if (bytes.isPresent() && bytes.get().length > 0) {
-                appendInlineImage(rich, bytes.get(), base, decor);
+                appendInlineImage(rich, bytes.get(), base, decor, image.alt());
             } else {
                 // Unresolved (or no resolver): fall back to the alt text rather than dropping
                 // the image, or to its source when it has no alt text, as a block image does.
@@ -265,8 +265,11 @@ public final class InlineRenderer {
             if (image.isPresent() && image.get().length > 0) {
                 // A theme-configured EmojiResolver stays the override seam: its image wins.
                 double size = base.size();
+                // Described as the vector glyph describes itself: the emoji character when the
+                // emoji set knows the shortcode, else :shortcode: as the text fallback shows it.
                 rich.image(DocumentImageData.fromBytes(image.get()), size, size,
-                        InlineImageAlignment.CENTER, 0.0, linkOptionsOrNull(decor.linkUrl()));
+                        InlineImageAlignment.CENTER, 0.0, linkOptionsOrNull(decor.linkUrl()),
+                        emojiText(emoji.shortcode()));
             } else {
                 SvgIcon glyph = EmojiLibrary.getDefault().find(emoji.shortcode()).orElse(null);
                 if (glyph != null) {
@@ -292,9 +295,10 @@ public final class InlineRenderer {
      * Emits a resolved inline image at line height, or at its own height (one pixel to one
      * point) when that is smaller, so a small image is never enlarged; its aspect ratio is kept
      * (so a wide badge stays wide), and it carries any surrounding link annotation. If the size
-     * cannot be read from the bytes, it falls back to a square box at line height.
+     * cannot be read from the bytes, it falls back to a square box at line height. Its alt text
+     * becomes the picture's description in the DOCX; empty means none.
      */
-    private void appendInlineImage(RichText rich, byte[] data, InlineStyle base, Decor decor) {
+    private void appendInlineImage(RichText rich, byte[] data, InlineStyle base, Decor decor, String alt) {
         double height = base.size();
         double width = height;
         double[] size = pixelSize(data);
@@ -303,7 +307,18 @@ public final class InlineRenderer {
             width = height * size[0] / size[1];
         }
         rich.image(DocumentImageData.fromBytes(data), width, height,
-                InlineImageAlignment.CENTER, 0.0, linkOptionsOrNull(decor.linkUrl()));
+                InlineImageAlignment.CENTER, 0.0, linkOptionsOrNull(decor.linkUrl()), alt);
+    }
+
+    /**
+     * The text an emoji shortcode stands for: its emoji character when the emoji set on the
+     * classpath knows the shortcode, else {@code :shortcode:} as written.
+     */
+    private static String emojiText(String shortcode) {
+        return EmojiLibrary.getDefault().find(shortcode)
+                .map(SvgIcon::text)
+                .filter(text -> text != null && !text.isBlank())
+                .orElse(":" + shortcode + ":");
     }
 
     /**
