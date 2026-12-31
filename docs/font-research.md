@@ -267,9 +267,11 @@ substitution and stayed `false` in every probe, including those where glyphs wer
 
 ### Adding your own font for Japanese
 
-No bundled font draws Japanese, and the library ships none. A user who has a font for it adds it
-to the embedded-fonts theme with public API alone: register the font as a family, then register
-Fira Sans and JetBrains Mono again with a fallback chain that ends in it. Text and headings then
+No bundled font draws Japanese in full (Gothic A1 in `graph-compose-fonts` has kana but no
+kanji), and the library ships no Japanese font. A user who has a font for it adds it to the
+embedded-fonts theme with public API alone, with `graph-compose-fonts` 1.1.0 or later (the first
+with Amiri): register the font as a family, then register Fira Sans and JetBrains Mono again
+with a fallback chain that ends in it. Text and headings then
 draw a character Fira Sans lacks in Amiri when Amiri has it, otherwise in your font; code does
 the same after JetBrains Mono. The same steps serve any other script your font covers.
 
