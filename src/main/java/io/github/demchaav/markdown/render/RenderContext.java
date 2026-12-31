@@ -351,11 +351,35 @@ public final class RenderContext {
      * is the first to reference a footnote, or {@code null} if the block references
      * no fresh footnote. The footnote's note then links back to this anchor.
      *
+     * <p>Each call marks the anchor it returns placed, so the next call on the same content
+     * returns the block's next fresh footnote: a block that cites several asks until it gets
+     * {@code null} and declares every anchor it got (the built-in renderers keep the first on the
+     * block and put each other one on a bare section around it; a note's first paragraph, whose own
+     * anchor is the note's, puts them all on sections).</p>
+     *
+     * <p>A note whose anchor was never handed out — cited only in an image's alt text, or only
+     * by a custom renderer that does not call this method — gets its number as plain text, with
+     * no link back, rather than a link to an anchor that does not exist. One exception: the notes
+     * are drawn in number order, so a note cited only inside a note drawn after it is linked on the
+     * assumption that the citing block calls this method, as every built-in renderer does; a
+     * custom renderer that draws blocks inside notes should call it too.</p>
+     *
      * @param content the block's inline content
      * @return the {@code fnref-N} anchor to declare, or {@code null}
      */
     public String footnoteBackAnchor(List<InlineNode> content) {
         return state.footnoteBackAnchor(content);
+    }
+
+    /**
+     * Whether the back-reference anchor of footnote {@code number} has been handed out by
+     * {@link #footnoteBackAnchor}, so that its note has a citation to link back to.
+     *
+     * @param number the footnote's number
+     * @return {@code true} once a block took its anchor
+     */
+    boolean footnoteBackAnchorPlaced(int number) {
+        return state.footnoteBackAnchorPlaced(number);
     }
 
     /**

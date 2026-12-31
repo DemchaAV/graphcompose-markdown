@@ -22,6 +22,7 @@ import io.github.demchaav.markdown.model.HeadingNode;
 import io.github.demchaav.markdown.model.ImageNode;
 import io.github.demchaav.markdown.model.ListNode;
 import io.github.demchaav.markdown.model.UnsupportedBlockNode;
+import io.github.demchaav.markdown.model.inline.InlineNode;
 import io.github.demchaav.markdown.model.ParagraphNode;
 import io.github.demchaav.markdown.model.QuoteNode;
 import io.github.demchaav.markdown.model.TableNode;
@@ -92,6 +93,54 @@ public final class BuiltinRenderers {
     }
 
     /**
+     * The back-anchors ({@code fnref-N}) of every footnote that {@code content} is the first to
+     * cite, in the order it cites them, each marked placed: {@link RenderContext#footnoteBackAnchor}
+     * asked until it has none left. A block that places them all gives every note it cites first a
+     * way back, not only the first one.
+     *
+     * @param content a block's inline content
+     * @param ctx     the render context
+     * @return the anchors to place, in citation order; empty when the block cites no fresh note
+     */
+    static List<String> footnoteBackAnchors(List<InlineNode> content, RenderContext ctx) {
+        List<String> anchors = new ArrayList<>();
+        for (String anchor = ctx.footnoteBackAnchor(content); anchor != null;
+             anchor = ctx.footnoteBackAnchor(content)) {
+            anchors.add(anchor);
+        }
+        return anchors;
+    }
+
+    /**
+     * Adds {@code body} to {@code host} inside one bare section per anchor, nested in the order
+     * given, each section declaring one of {@code anchors}; with no anchors, {@code body} is added
+     * to {@code host} itself. A node declares one anchor, so a block that has to declare several
+     * (one per footnote it is the first to cite) keeps its own anchor and is wrapped once for each
+     * of the others. A bare section draws nothing and takes no space: the block lays out and splits
+     * across pages as without it, a DOCX gains only the anchor's bookmark at the start of the
+     * block's first paragraph, and each anchor lands at the block's top, not at its cite.
+     *
+     * @param host    the section the block goes into
+     * @param anchors the extra anchors, outermost first
+     * @param body    adds the block to the section it is given
+     */
+    static void nestInAnchors(SectionBuilder host, List<String> anchors, Consumer<SectionBuilder> body) {
+        nestInAnchors(host, anchors, 0, body);
+    }
+
+    private static void nestInAnchors(SectionBuilder host, List<String> anchors, int from,
+                                      Consumer<SectionBuilder> body) {
+        if (from >= anchors.size()) {
+            body.accept(host);
+            return;
+        }
+        host.addSection(s -> {
+            s.anchor(anchors.get(from));
+            nestInAnchors(s, anchors, from + 1, body);
+        });
+    }
+
+    /**
      * Renders a heading as a styled paragraph with space above it, attaches a PDF
      * bookmark (outline entry) at its level so the rendered document gets a navigable
      * heading tree in the viewer's outline pane, and declares a GitHub-style anchor so
@@ -105,6 +154,11 @@ public final class BuiltinRenderers {
      * section because it is a node-level pagination property and a paragraph cannot
      * carry it; the bookmark and the anchor stay on the paragraph, so outline and
      * link destinations resolve to the heading's own position exactly as before.</p>
+     *
+     * <p>A heading that is the first to cite footnotes places their back-anchors on bare
+     * sections around its paragraph, inside the {@code keepWithNext} section, so each note links
+     * back to the heading while the heading keeps its slug, its outline entry and its
+     * keep-with-next.</p>
      *
      * <p>Like a body paragraph, a heading runs the way its first strong letter does, so one
      * that opens with Arabic runs right to left and sits at the right edge.</p>
@@ -130,10 +184,14 @@ public final class BuiltinRenderers {
                     p.bookmark(new DocumentBookmarkOptions(title, node.level() - 1));
                 }
             };
+            List<String> backAnchors = footnoteBackAnchors(node.content(), ctx);
             if (ctx.tokens().page().keepHeadingWithNext()) {
-                host.addSection(s -> s.keepWithNext().addParagraph(paragraph));
+                host.addSection(s -> {
+                    s.keepWithNext();
+                    nestInAnchors(s, backAnchors, in -> in.addParagraph(paragraph));
+                });
             } else {
-                host.addParagraph(paragraph);
+                nestInAnchors(host, backAnchors, in -> in.addParagraph(paragraph));
             }
         }
     }
@@ -152,15 +210,18 @@ public final class BuiltinRenderers {
             InlineStyle base = ctx.paragraphInline();
             RichText rich = ctx.toRich(node.content(), base);
             double lineSpacing = ctx.styles().lineLeading(ctx.tokens().typography().bodySize());
-            // If this paragraph is the first to cite a footnote, anchor it so the note can link back.
-            String backAnchor = ctx.footnoteBackAnchor(node.content());
-            host.addParagraph(p -> {
+            // For every footnote this paragraph is the first to cite, an anchor the note links back
+            // to: the first on the paragraph, each other one on a bare section around it.
+            List<String> backAnchors = footnoteBackAnchors(node.content(), ctx);
+            String own = backAnchors.isEmpty() ? null : backAnchors.get(0);
+            List<String> around = backAnchors.isEmpty() ? backAnchors : backAnchors.subList(1, backAnchors.size());
+            nestInAnchors(host, around, in -> in.addParagraph(p -> {
                 p.rich(rich).textStyle(ownStyle(base.family())).lineSpacing(lineSpacing)
                         .direction(TextDirection.AUTO);
-                if (backAnchor != null) {
-                    p.anchor(backAnchor);
+                if (own != null) {
+                    p.anchor(own);
                 }
-            });
+            }));
         }
     }
 

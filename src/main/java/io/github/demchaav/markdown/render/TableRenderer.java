@@ -3,6 +3,7 @@ package io.github.demchaav.markdown.render;
 import com.demcha.compose.document.dsl.ParagraphBuilder;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
+import com.demcha.compose.document.node.DocumentNode;
 import com.demcha.compose.document.node.TextAlign;
 import com.demcha.compose.document.node.TextDirection;
 import com.demcha.compose.document.style.DocumentColor;
@@ -114,10 +115,12 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
             List<InlineNode> content = i < cells.size() ? cells.get(i).content() : List.of();
             RichText rich = texts.get(i);
             DocumentInsets cellPadding = paddings[i];
-            // Cell paragraphs bypass ParagraphRenderer, so place the footnote back-anchor here
-            // too — otherwise a footnote first cited in a table cell has a dead back-link.
-            // anchor(null) is a no-op on the builder.
-            String backAnchor = ctx.footnoteBackAnchor(content);
+            // Cell paragraphs bypass ParagraphRenderer, so place the footnote back-anchors here
+            // too — otherwise a footnote first cited in a table cell has a dead back-link: the
+            // first on the paragraph (anchor(null) is a no-op on the builder), each other one on a
+            // bare section around it, which then becomes the cell's node.
+            List<String> backAnchors = BuiltinRenderers.footnoteBackAnchors(content, ctx);
+            String backAnchor = backAnchors.isEmpty() ? null : backAnchors.get(0);
             // The cell runs the way its first letter does, and a column the table leaves unaligned
             // takes the side that direction starts from: an Arabic cell sits at the right.
             var paragraph = new ParagraphBuilder().rich(rich).textStyle(own).direction(TextDirection.AUTO)
@@ -133,7 +136,16 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
                     .stroke(border)
                     .textAnchor(anchor(alignment))
                     .fillColor(header ? style.headerFill() : style.rowFill());
-            out.add(DocumentTableCell.node(paragraph.build()).withStyle(cellStyle.build()));
+            DocumentNode built = paragraph.build();
+            DocumentNode cellNode = built;
+            if (backAnchors.size() > 1) {
+                SectionBuilder wrapped = new SectionBuilder();
+                wrapped.anchor(backAnchors.get(1));
+                BuiltinRenderers.nestInAnchors(wrapped, backAnchors.subList(2, backAnchors.size()),
+                        in -> in.add(built));
+                cellNode = wrapped.build();
+            }
+            out.add(DocumentTableCell.node(cellNode).withStyle(cellStyle.build()));
         }
         return out;
     }

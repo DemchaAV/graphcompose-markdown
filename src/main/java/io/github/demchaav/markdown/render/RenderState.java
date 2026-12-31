@@ -105,9 +105,9 @@ final class RenderState {
      * it placed; or {@code null} if the content references no fresh footnote.
      *
      * <p>One anchor is placed per footnote, at its first referencing block (body
-     * paragraph, list item, or table cell), so the note's back-link lands on the
-     * citation. A footnote referenced only inside a heading keeps its forward link
-     * but no back-link — a heading's single anchor slot already carries its slug.</p>
+     * paragraph, heading, list item, table cell, or a note's first paragraph), so the
+     * note's back-link lands on that block. A block that cites several fresh footnotes
+     * asks again until this returns {@code null}, and places one anchor for each.</p>
      *
      * @param content the inline content of a block
      * @return the {@code fnref-N} anchor to place, or {@code null}
@@ -119,6 +119,19 @@ final class RenderState {
         }
         placedFootnoteRefs.add(number);
         return "fnref-" + number;
+    }
+
+    /**
+     * Whether the back-reference anchor ({@code fnref-N}) of footnote {@code number} has been
+     * placed: {@link #footnoteBackAnchor} handed it to a block. A note whose anchor no block
+     * placed (one cited only where nothing anchors it, such as an image's alt text) has nowhere
+     * to link back to.
+     *
+     * @param number the footnote's number
+     * @return {@code true} once its anchor has been handed out
+     */
+    boolean footnoteBackAnchorPlaced(int number) {
+        return placedFootnoteRefs.contains(number);
     }
 
     /**

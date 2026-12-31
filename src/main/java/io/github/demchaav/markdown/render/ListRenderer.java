@@ -398,19 +398,23 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
         // item's runs carry their own styles.
         DocumentTextStyle bodyStyle = markerStyle.withColor(ctx.tokens().colors().text());
         double textIndent = indent + column;
-        listSection.addSection(itemSec -> {
+        List<MarkdownNode> content = item.content();
+        // A list item renders its leading paragraph itself (bypassing ParagraphRenderer), so it
+        // places the back-anchors of the footnotes that paragraph is the first to cite: the first
+        // on the item, each other one on a bare section around it. Taken before the item's later
+        // blocks render, as ParagraphRenderer would.
+        List<String> backAnchors = !content.isEmpty() && content.get(0) instanceof ParagraphNode lead
+                ? BuiltinRenderers.footnoteBackAnchors(lead.content(), ctx)
+                : List.of();
+        List<String> around = backAnchors.isEmpty() ? backAnchors : backAnchors.subList(1, backAnchors.size());
+        BuiltinRenderers.nestInAnchors(listSection, around, host -> host.addSection(itemSec -> {
             itemSec.spacing(ctx.styles().list().itemSpacing());
-            List<MarkdownNode> content = item.content();
             int start = 0;
             RichText text = RichText.empty();
             if (!content.isEmpty() && content.get(0) instanceof ParagraphNode first) {
                 ctx.inline().appendInto(text, first.content(), ctx.paragraphInline());
-                // A list item renders its leading paragraph itself (bypassing ParagraphRenderer),
-                // so place the footnote back-anchor here too — otherwise a footnote first cited in
-                // a list item would have a forward link but a dead back-link.
-                String backAnchor = ctx.footnoteBackAnchor(first.content());
-                if (backAnchor != null) {
-                    itemSec.anchor(backAnchor);
+                if (!backAnchors.isEmpty()) {
+                    itemSec.anchor(backAnchors.get(0));
                 }
                 start = 1;
             }
@@ -441,7 +445,7 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
                     });
                 }
             }
-        });
+        }));
     }
 
     /**
