@@ -330,8 +330,9 @@ test runs differ. Limits:
 The test uses no Japanese font: it registers Gothic A1 from `graph-compose-fonts` (OFL), which is
 not a Japanese font but draws every hiragana and katakana letter and no kanji, as the user's
 font from files. Kana are then drawn in it and wrap, and a kanji is still reported. A document
-without Japanese gives the same PDF text and pages, and the same DOCX, as the embedded-fonts
-theme alone.
+without Japanese gives the same PDF text and pages as the embedded-fonts theme alone, and the
+same DOCX but for one part: a nested bulleted list or a task list may make the DOCX embed your
+font whole for the list markers `◦ ▪ ☐ ☑`, which Fira Sans lacks (about 2.3 MB for Gothic A1).
 
 ### Using a font for body text without an API change
 

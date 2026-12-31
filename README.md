@@ -88,13 +88,14 @@ Available on **Maven Central**:
 ```
 
 Requires **Java 17+**. The GraphCompose engine (`io.github.demchaav:graph-compose`)
-comes in transitively. To enable **DOCX (beta)** export, also add the optional backend:
+comes in transitively. To enable **DOCX (beta)** export, also add the optional backend, in
+the engine version this library release uses (2.5.3 for 0.5.0):
 
 ```xml
 <dependency>
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-render-docx</artifactId>
-    <version>2.6.2</version>
+    <version>2.5.3</version>
 </dependency>
 ```
 
@@ -162,7 +163,7 @@ byte[] bytes = composer.render("# Hello").toPdfBytes();                   // str
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
 `AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`, and `EmbeddedFontsTheme` for
-Cyrillic and symbols ([Rich fonts](#rich-fonts-optional)). No Java at all? The
+Cyrillic, Arabic and symbols ([Rich fonts](#rich-fonts-optional)). No Java at all? The
 [`gcmd` CLI](#command-line-cli) renders a file straight from the shell.
 
 Want **page numbers**? Footers are off by default; derive a theme with `FooterTokens`:
@@ -207,8 +208,8 @@ cat notes.md | java -jar cli/target/graph-compose-markdown-cli.jar - -o notes.pd
 
 After writing, the CLI prints each problem it finds (see
 [Diagnostics and strict mode](#diagnostics-and-strict-mode)) as a `warning: …` line on
-stderr, at most 20, and exits 0 (a DOCX gets no missing-glyph warnings: Word keeps those
-characters); stdout carries only the document. With `--strict` it prints
+stderr, at most 20, and exits 0 (a DOCX gets no missing-glyph or cut-content warnings: it keeps
+those characters and the whole of a tall table row); stdout carries only the document. With `--strict` it prints
 `error: strict mode: N problems` and the list instead, writes no output file, and exits 1.
 
 | Option | Meaning |
@@ -220,7 +221,7 @@ characters); stdout carries only the document. With `--strict` it prints
 | `-i, --images DIR` | Base dir for relative image paths (default: the input file's dir) |
 | `-e, --emoji DIR` | Dir of `<shortcode>.png` files to render `:shortcode:` inline; a file that is empty or not a picture is shown as if missing, reported, and refused by `--strict` |
 | `--mono-jetbrains` | Render code in bundled JetBrains Mono |
-| `--strict` | Fail on unsupported Markdown, unavailable images, characters the output would lose, or a DOCX that would be written without page layout; no output is written |
+| `--strict` | Fail on unsupported Markdown, unavailable images, characters the output would lose, content a PDF page would cut off at its bottom edge, or a DOCX that would be written without page layout; no output is written |
 | `-h, --help` / `-V, --version` | Usage / version |
 
 ### Shortcut: the `gcmd` wrapper
@@ -243,7 +244,7 @@ published library artifact.
 ## What renders today
 
 Headings (h1–h6), paragraphs with inline **bold** / *italic* / ~~strikethrough~~ /
-`inline code` (rendered on a rounded GitHub-style chip) / links (plus **bare-URL
+`inline code` (rendered on a rounded GitHub-style chip) / links (plus **bare-URL and `www.`
 autolinking** and clickable **`[text](#heading)` internal links**), ordered & unordered
 (nested) lists, **task lists**,
 **syntax-highlighted** fenced code blocks, blockquotes, horizontal rules, images,
@@ -271,7 +272,12 @@ A few rules worth knowing:
   smaller, to fit the width it stands in and the page. An image no output can show (a
   missing file, a remote address the resolver does not fetch, SVG, WebP, a damaged file)
   shows its alt text, or its source when the alt text is empty, and is reported (see
-  below).
+  below). In DOCX the alt text is the picture's description.
+- **Lists in DOCX.** A Markdown list is a Word list: numbered lists keep their start, bulleted
+  items take the text bullets `•` `◦` `▪` by depth where the PDF draws its own shapes, and task
+  items keep their drawn box. Three kinds of list stay paragraphs with typed markers: a bulleted
+  list that mixes task and plain items, a numbered list with task items, and a list one of whose
+  items opens with a paragraph that is the first to cite a footnote.
 
 Emoji shortcodes resolve in priority order: an **inline image** from a configured
 `EmojiResolver` (the override seam — e.g. `ClasspathEmojiResolver` over your own
@@ -306,7 +312,8 @@ mirrors the document's heading tree and **opens automatically** when the documen
 headings (opt out via `MarkdownComposer.builder().openOutline(false)`) — and each
 declares a **GitHub-style anchor** (GitHub's rule: `Install & Run` → `install--run`), so
 `[text](#heading)` links jump straight to it as native PDF go-to actions (footnote markers
-jump to their note and back the same way). A standalone **`[TOC]`** (or `[[_TOC_]]`) line
+jump to their note, and each note jumps back to the top of the paragraph, heading, list item or
+table cell that cites it). A standalone **`[TOC]`** (or `[[_TOC_]]`) line
 expands into an **auto-generated, clickable table of contents** — one link per heading,
 nested by level — that you can drop anywhere, including above the headings it lists. Prefer
 a print-style contents page? Swap in the **book TOC** — dot leaders and **live page
@@ -439,7 +446,7 @@ MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
 ```
 
 The same package also has `EmbeddedFontsTheme.light()` / `.dark()`, the default theme in
-embedded fonts for Cyrillic and symbols (needs `graph-compose-fonts`, see
+embedded fonts for Cyrillic, Arabic and symbols (needs `graph-compose-fonts`, see
 [Rich fonts](#rich-fonts-optional)).
 
 Full theming guide: **[docs/theming.md](docs/theming.md)**.
@@ -518,8 +525,15 @@ MarkdownTheme lato = MarkdownTheme.builder(base)
 `EmbeddedFontsTheme` draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` in PDF, and
 its DOCX embeds the faces it uses. It has a cost: these fonts have a taller line than
 Helvetica and Courier (a body line about a fifth taller, a code line about three fifths),
-so a document takes more pages, and a DOCX grows by about 1.1 MB. Arabic and Japanese are
-not in these fonts and are still drawn as `?` and reported.
+so a document takes more pages, and a DOCX grows by about 1.1 MB. Arabic is drawn in Amiri,
+from the same artifact, through GraphCompose's font fallback chain (a DOCX that uses it grows by
+about 0.2 MB more), and a paragraph, heading or table cell that opens with it runs right to
+left. Only `EmbeddedFontsTheme`, and a theme built on it that keeps its font families, draws
+Arabic: the default themes, `BundledFonts.jetBrainsMonoCode` and tokens that name a bundled
+family still draw it as `?` and report it. No bundled font draws
+Japanese: to draw it, add your own font as
+[docs/font-research.md](docs/font-research.md#adding-your-own-font-for-japanese) shows. A
+character no font draws is still drawn as `?` and reported.
 
 The dependency is declared `optional`, so it only ships if you ask for it. Without it,
 `EmbeddedFontsTheme`, `BundledFonts.jetBrainsMonoCode` and any `TypographyTokens` that

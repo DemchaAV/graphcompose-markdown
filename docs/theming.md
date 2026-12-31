@@ -105,7 +105,7 @@ standard renderers.
 | `AcademicTheme.light()` | serif body, generous leading, wide margins |
 | `MinimalTheme.light()` | monochrome, hairline rules, lots of whitespace |
 | `BusinessReportTheme.light()` | serif headings over a sans body, navy + teal |
-| `EmbeddedFontsTheme.light()` / `.dark()` | the default theme in embedded Fira Sans and JetBrains Mono, for Cyrillic and symbols (needs `graph-compose-fonts`, see [Rich fonts](#rich-fonts-optional)) |
+| `EmbeddedFontsTheme.light()` / `.dark()` | the default theme in embedded Fira Sans and JetBrains Mono, for Cyrillic, Arabic and symbols (needs `graph-compose-fonts`, see [Rich fonts](#rich-fonts-optional)) |
 
 ```java
 MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
@@ -163,8 +163,14 @@ MarkdownTheme lato = MarkdownTheme.builder(base)
 faces it draws, and a DOCX embeds the faces it uses. The cost: these fonts
 have a taller line than Helvetica and Courier, a body line about a fifth taller and a code
 line about three fifths, so a document takes more pages; a DOCX grows by about 1.1 MB, and
-its line heights are written as "at least" instead of exact. Arabic and Japanese are not
-in these fonts: they are still drawn as `?` and reported.
+its line heights are written as "at least" instead of exact. Arabic is drawn in Amiri, from
+the same artifact, through GraphCompose's font fallback chain (a DOCX that uses it grows by
+about 0.2 MB more). Only `EmbeddedFontsTheme`, and a theme built on it that keeps its font
+families, draws Arabic: the default themes, `BundledFonts.jetBrainsMonoCode` and tokens that
+name a bundled family still draw it as `?` and report it. No bundled font
+draws Japanese: to draw it, add your own font as
+[font-research.md](font-research.md#adding-your-own-font-for-japanese) shows. A character no
+font draws is still drawn as `?` and reported.
 
 Without the artifact on the runtime classpath, `TypographyTokens` that name `FIRA_SANS`,
 `LATO` or `MONO_JETBRAINS` (as body, heading or code family) refuse to build: they throw an

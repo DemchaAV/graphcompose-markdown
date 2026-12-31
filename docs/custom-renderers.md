@@ -40,6 +40,7 @@ engine handles measurement, line breaking and pagination.
 | `withTextColor(color)` | `RenderContext` | a context whose inline text defaults to `color` |
 | `availableWidth()` | `double` | the width in points a block may take here: the theme's content width at the top level, less the insets of every container around it |
 | `withAvailableWidth(width)` | `RenderContext` | a context for a container's children whose content area is `width` points wide |
+| `footnoteBackAnchor(content)` | `String` | the anchor a block that cites footnotes declares so each note can link back to it, or `null` (see below) |
 
 **Always read styling from `ctx`, never hard-code values** — that is what lets a token
 change cascade across the whole theme.
@@ -58,6 +59,22 @@ and refused in strict mode. An `EmojiRun` a custom renderer builds itself, for a
 document does not hold, is not checked by `render(...)`: `ctx.toRich(...)` resolves it through
 the theme's `EmojiResolver` when the output is built, so damaged bytes there are not reported,
 and building the PDF or DOCX fails with an `IllegalArgumentException`.
+
+`ImageNode.alt` and `ImageRun.alt` are plain text, the alt text's Markdown formatting removed
+(`![a **b**](x)` gives `a b`). The built-in image renderers pass it to the image builder's
+`altText(...)`, which the DOCX writes as the picture's description; a custom `ImageNode`
+renderer passes it the same way to keep it.
+
+A note links back to the block that cites it only when that block declares the note's anchor. A
+block renderer whose text cites footnotes calls `ctx.footnoteBackAnchor(content)` until it
+returns `null`, and declares every anchor it gets: each call marks its anchor placed and returns
+the block's next footnote not yet placed. One node declares one anchor, so the built-in
+renderers keep the first on the block itself (`anchor(...)` on its builder) and wrap the block
+in a bare section for each other one; the way back then lands at the top of the block. A note
+whose anchor is never handed out (cited only in an image's alt text, or only by a renderer that
+does not call this method) gets its number as plain text, with no link back. One exception:
+notes are drawn in number order, so a note cited only inside a note drawn after it is linked on
+the assumption that the citing block calls this method, as every built-in renderer does.
 
 ## Example: a labelled code block
 
