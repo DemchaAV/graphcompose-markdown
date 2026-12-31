@@ -226,6 +226,8 @@ class AutolinkEquivalenceTest {
             assertThat(describe(linked, false)).as(text).isEqualTo(describe(unlinked, false));
             // and every link leads where its text reads
             assertThat(describe(linked, true)).as(text).doesNotContainPattern("\\[([^\\]]*)\\]\\((?!(mailto:|http://)?\\1\\))");
+            // and no link ends in the punctuation the scanner trims from an end
+            assertThat(describe(linked, true)).as(text).doesNotContainPattern("[.,:;!?]\\]\\(");
         }
     }
 

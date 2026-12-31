@@ -144,16 +144,25 @@ final class Autolinker {
             int begin = span.getBeginIndex();
             // A scheme alone is found with the char after it ("https:// "): drop trailing whitespace.
             int end = begin + BasedSequence.of(literal.substring(begin, span.getEndIndex())).trimEnd().length();
-            // An entity that reads as a space (&nbsp;) ends the address: the reader sees two words.
-            for (int i = begin; i < end; i++) {
-                if (run.get(spans.get(i)[2]) instanceof HtmlEntity && Character.isSpaceChar(literal.charAt(i))) {
-                    end = firstOfSameChar(spans, i);
+            for (int cut = end; ; cut = end) {
+                // An entity that reads as a space (&nbsp;) ends the address: the reader sees two words.
+                for (int i = begin; i < end; i++) {
+                    if (run.get(spans.get(i)[2]) instanceof HtmlEntity && Character.isSpaceChar(literal.charAt(i))) {
+                        end = firstOfSameChar(spans, i);
+                        break;
+                    }
                 }
-            }
-            // An entity at either end is not part of the address (GFM: a trailing entity reference),
-            // unless it reads as letters or digits (&#109;), which the reader takes as the address's own.
-            while (end > begin && isMark(run, spans, literal, end - 1)) {
-                end = firstOfSameChar(spans, end - 1);
+                // An entity at either end is not part of the address (GFM: a trailing entity reference),
+                // unless it reads as letters or digits (&#109;), which the reader takes as the address's own.
+                while (end > begin && isMark(run, spans, literal, end - 1)) {
+                    end = firstOfSameChar(spans, end - 1);
+                }
+                if (end == cut || end == begin) {
+                    break;
+                }
+                // Cut at an entity: what now ends the address is trimmed as the scanner trims an end
+                // ("https://a.example.&nbsp;b" links "https://a.example", not its full stop).
+                end = rescan(literal, begin, end);
             }
             while (begin < end && isMark(run, spans, literal, begin)) {
                 begin = lastOfSameChar(spans, begin) + 1;
@@ -203,6 +212,20 @@ final class Autolinker {
             }
         }
         return after;
+    }
+
+    /**
+     * The end of the address that starts at {@code begin} and was cut at {@code end}, as the scanner
+     * ends it when the text stops there (trailing punctuation and unbalanced closers dropped).
+     */
+    private static int rescan(CharSequence literal, int begin, int end) {
+        String rest = literal.subSequence(begin, end).toString();
+        for (LinkSpan span : EXTRACTOR.extractLinks(rest)) {
+            if (span.getBeginIndex() == 0) {
+                return begin + span.getEndIndex();
+            }
+        }
+        return end;
     }
 
     /** Whether the char at {@code index} comes from an entity that does not read as letters or digits alone. */

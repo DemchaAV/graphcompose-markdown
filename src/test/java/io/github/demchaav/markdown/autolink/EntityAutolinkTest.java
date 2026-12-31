@@ -111,6 +111,29 @@ class EntityAutolinkTest {
     }
 
     @Test
+    void punctuationBeforeAnEntityThatEndsTheAddressIsNotPartOfIt() {
+        // Cut at the entity, the address ends as it would at the end of the text.
+        ReadBack out = ReadBack.of("see https://example.com.&nbsp;Next, https://example.com/a,&nbsp;then"
+                + " and https://example.com/x.&amp; y");
+
+        assertThat(out.pdfLinks()).containsExactly(
+                "https://example.com", "https://example.com/a", "https://example.com/x");
+        assertThat(out.docxLinks()).containsExactly(
+                "https://example.com", "https://example.com/a", "https://example.com/x");
+        assertThat(spaces(out.pdfText())).isEqualTo(
+                "see https://example.com. Next, https://example.com/a, then and https://example.com/x.& y");
+    }
+
+    @Test
+    void anEntityTheMapperKeepsRawIsReadAsTheScannerReadIt() {
+        ReadBack out = ReadBack.of("https://example.com/caf&eacute;s x");
+
+        // (A PDF URI action holds ASCII only, so the target is read back from the DOCX.)
+        assertThat(out.docxLinks()).containsExactly("https://example.com/caf\u00E9s");
+        assertThat(out.pdfText()).isEqualTo("https://example.com/caf\u00E9s x");
+    }
+
+    @Test
     void anEntityThatReadsAsALetterAtTheEndStaysInTheAddress() {
         // The reader sees "example.com": the link must lead there, not to "example.co".
         ReadBack out = ReadBack.of("mail@example.co&#109; or https://example.co&#109; x");
