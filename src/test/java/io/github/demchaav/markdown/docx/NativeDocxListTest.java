@@ -68,6 +68,30 @@ class NativeDocxListTest {
             assertThat(docx.level(items.get(2)).text()).isEqualTo("%3.");
         }
 
+        /**
+         * A long numbered item that reaches past the bottom of a page is spaced in Word as a long
+         * body paragraph of the same document is: the same exact line pitch, within a few twips.
+         * (A one-item list split at a page is written with the pitch of a single line, so its
+         * wrapped lines touch.)
+         */
+        @Test
+        void aLongItemAtAPageBottomHasTheLinePitchOfALongParagraph() {
+            StringBuilder markdown = new StringBuilder();
+            for (int i = 1; i <= 33; i++) {
+                markdown.append("Filler paragraph ").append(i).append(".\n\n");
+            }
+            StringBuilder words = new StringBuilder();
+            for (int i = 0; i < 300; i++) {
+                words.append("long").append(i).append(' ');
+            }
+            markdown.append("1. First\n2. Item ").append(words).append("\n3. Third\n\nParagraph ").append(words).append('\n');
+            Docx docx = Docx.of(markdown.toString());
+            Para item = docx.paragraph("Item long0");
+            assertThat(line(item)).as("the item's exact line pitch, in twips")
+                    .isCloseTo(line(docx.paragraph("Paragraph long0")), org.assertj.core.data.Offset.offset(5));
+            assertThat(item.numId()).isNotNull();
+        }
+
         /** Sibling sub-lists that start alike are one level of one Word list, whatever their widths. */
         @Test
         void siblingSubListsOfDifferentWidthsAreOneLevel() {
@@ -279,6 +303,15 @@ class NativeDocxListTest {
 
     /** A body paragraph: its text and, for a Word list item, its list and level. */
     record Para(Element element, String text, String numId, Integer ilvl, boolean drawing) {
+    }
+
+    /** A paragraph's exact line pitch in twips (its {@code w:spacing} {@code w:line}). */
+    static int line(Para paragraph) {
+        NodeList spacing = paragraph.element().getElementsByTagNameNS(W, "spacing");
+        assertThat(spacing.getLength()).as("spacing of " + paragraph.text()).isPositive();
+        Element first = (Element) spacing.item(0);
+        assertThat(first.getAttributeNS(W, "lineRule")).as("line rule of " + paragraph.text()).isEqualTo("exact");
+        return Integer.parseInt(first.getAttributeNS(W, "line"));
     }
 
     /** One level of a numbering definition. */
