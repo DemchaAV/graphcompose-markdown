@@ -3,7 +3,6 @@ package io.github.demchaav.markdown.media;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnosticsException;
-import io.github.demchaav.markdown.diagnostics.MissingGlyph;
 import io.github.demchaav.markdown.diagnostics.UnavailableImage;
 import io.github.demchaav.markdown.diagnostics.UnsupportedContent;
 import io.github.demchaav.markdown.extension.DefaultImageResolver;
@@ -148,23 +147,15 @@ class ImageDiagnosticsTest {
     @Test
     void anImageWrittenLikeAnEmojiReadsAsOneAndShowsItsShortcodeText() {
         // An alt text that is the source between colons is how an emoji is reported, so the
-        // message cannot tell this image from one; the ":a.png:" text it names is what shows.
-        // An alt text is plain text, so a shortcode the emoji set knows is its emoji character
-        // there: ":rocket:" is no longer the source between colons, and reads as an image.
+        // message cannot tell this image from one; the ":rocket:" text it names is what shows.
         MarkdownComposer.Rendered rendered = COMPOSER.render(
                 "![:rocket:](rocket)\n\n![:a.png:](a.png)\n\n![Rocket](rocket.png)\n");
 
         assertThat(unavailable(rendered)).extracting(MarkdownDiagnostic::message).containsExactly(
-                "line 1: image not shown: rocket (alt text kept)",
+                "line 1: emoji image not shown: rocket (shown as the emoji or as :rocket: text)",
                 "line 3: emoji image not shown: a.png (shown as the emoji or as :a.png: text)",
                 "line 5: image not shown: rocket.png (alt text kept)");
-        assertThat(unavailable(rendered)).extracting(UnavailableImage::alt)
-                .containsExactly("\uD83D\uDE80", ":a.png:", "Rocket");
-        // The emoji character stands in place of the first image; the body face has no glyph
-        // for it, which is reported (MissingGlyph), so the shortcode text is no longer drawn.
-        assertThat(ImageReadBack.pdfText(rendered.toPdfBytes())).contains(":a.png:", "Rocket").doesNotContain(":rocket:");
-        assertThat(rendered.diagnostics()).filteredOn(MissingGlyph.class::isInstance)
-                .extracting(d -> ((MissingGlyph) d).codePoint()).containsExactly(0x1F680);
+        assertThat(ImageReadBack.pdfText(rendered.toPdfBytes())).contains(":rocket:", ":a.png:", "Rocket");
     }
 
     @Test

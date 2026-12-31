@@ -86,7 +86,7 @@ class ImageAltPlainTextTest {
     }
 
     @Test
-    void aFootnoteReferenceInAnAltTextCitesNoNoteAndShiftsNoNumber() {
+    void aFootnoteReferenceInAnAltTextShiftsNoRealNumber() {
         MarkdownDocument document = model("A ![x [^a] y](x.png) then real[^b].\n\n[^a]: one\n[^b]: two\n");
 
         assertThat(alts("A ![x [^a] y](x.png) then real[^b].\n\n[^a]: one\n[^b]: two\n")).containsExactly("x [^a] y");
@@ -94,15 +94,33 @@ class ImageAltPlainTextTest {
         assertThat(paragraph.content()).filteredOn(FootnoteRefRun.class::isInstance)
                 .containsExactly(new FootnoteRefRun(1));
         FootnotesNode notes = (FootnotesNode) document.blocks().get(1);
-        assertThat(notes.definitions()).extracting(FootnoteDefinitionNode::number).containsExactly(1);
-        assertThat(notes.definitions().get(0).content())
-                .containsExactly(new ParagraphNode(List.of(new TextRun("two"))));
+        assertThat(notes.definitions()).containsExactly(
+                new FootnoteDefinitionNode(1, List.of(new ParagraphNode(List.of(new TextRun("two"))))),
+                new FootnoteDefinitionNode(2, List.of(new ParagraphNode(List.of(new TextRun("one"))))));
     }
 
     @Test
-    void aNoteCitedOnlyInAnAltTextIsNotListed() {
-        MarkdownDocument document = model("Only ![x [^a] y](x.png) here.\n\n[^a]: one\n");
-        assertThat(document.blocks()).noneMatch(FootnotesNode.class::isInstance);
+    void aNoteCitedOnlyInAnAltTextIsKeptAfterEveryCitedNote() {
+        // A definition nobody cites is left out without a word, so a note cited only in an alt
+        // text is kept: numbered after every note the text cites, so no real number moves.
+        String markdown = "Only ![x [^a] y](x.png) here, real[^b] and[^c].\n\n[^a]: one\n[^b]: two\n[^c]: three\n";
+        MarkdownDocument document = model(markdown);
+
+        assertThat(((ParagraphNode) document.blocks().get(0)).content()).filteredOn(FootnoteRefRun.class::isInstance)
+                .containsExactly(new FootnoteRefRun(1), new FootnoteRefRun(2));
+        assertThat(((FootnotesNode) document.blocks().get(1)).definitions()).containsExactly(
+                new FootnoteDefinitionNode(1, List.of(new ParagraphNode(List.of(new TextRun("two"))))),
+                new FootnoteDefinitionNode(2, List.of(new ParagraphNode(List.of(new TextRun("three"))))),
+                new FootnoteDefinitionNode(3, List.of(new ParagraphNode(List.of(new TextRun("one"))))));
+        MarkdownComposer.Rendered rendered = COMPOSER.render(markdown.replace("x.png", "small.png"));
+        assertThat(rendered.diagnostics()).isEmpty();
+        assertThat(ImageReadBack.pdfText(rendered.toPdfBytes())).contains("[1]  two", "[2]  three", "[3]  one");
+        assertThat(ImageReadBack.docxText(rendered.toDocxBytes())).contains("[1]  two", "[2]  three", "[3]  one");
+    }
+
+    @Test
+    void aDefinitionNobodyCitesIsStillLeftOut() {
+        assertThat(model("Text.\n\n[^lost]: never shown\n").blocks()).noneMatch(FootnotesNode.class::isInstance);
     }
 
     @Test
@@ -133,20 +151,52 @@ class ImageAltPlainTextTest {
     }
 
     @Test
-    void anEmojiShortcodeInAnAltTextGivesItsCharacterWhenTheEmojiSetKnowsIt() {
-        assertThat(alts("![go :rocket: :nosuchcode:](x.png)\n")).containsExactly("go \uD83D\uDE80 :nosuchcode:");
+    void anEmojiShortcodeInAnAltTextStaysItsShortcodeAsInAHeading() {
+        assertThat(alts("![go :rocket: :nosuchcode:](x.png)\n")).containsExactly("go :rocket: :nosuchcode:");
+        assertThat(alts("![Launch 🚀 day](x.png)\n")).containsExactly("Launch 🚀 day");
     }
 
     @Test
-    void aBlockImageThatCannotBeShownWithAnEmojiInItsAltTextReportsTheCharacterItsFontLacks() {
-        // The text in place of a block image is drawn in the body face, which holds no emoji:
-        // the character is reported, not dropped in silence.
+    void aBlockImageThatCannotBeShownWithAnEmojiShortcodeInItsAltTextShowsTheShortcode() {
+        // The text in place of a block image is drawn in the body face, which holds no emoji;
+        // the shortcode is text it can draw, so nothing is missing.
         MarkdownComposer.Rendered rendered = COMPOSER.render("![go :rocket:](missing.png)\n");
 
         assertThat(rendered.diagnostics()).filteredOn(UnavailableImage.class::isInstance)
-                .extracting(d -> ((UnavailableImage) d).alt()).containsExactly("go \uD83D\uDE80");
-        assertThat(rendered.diagnostics()).filteredOn(MissingGlyph.class::isInstance)
-                .extracting(d -> ((MissingGlyph) d).codePoint()).containsExactly(0x1F680);
+                .extracting(d -> ((UnavailableImage) d).alt()).containsExactly("go :rocket:");
+        assertThat(rendered.diagnostics()).noneMatch(MissingGlyph.class::isInstance);
+        assertThat(ImageReadBack.pdfText(rendered.toPdfBytes())).contains("[go :rocket:]");
+    }
+
+    @Test
+    void aHeadingWithAShownEmojiAltImageKeepsItsSlugAndPassesStrictMode() {
+        // As on develop: no diagnostic, strict mode accepts it, the slug and contents title read
+        // the shortcode (an emoji character there would be drawn as a missing glyph).
+        String markdown = "[TOC]\n\n# Launch ![:rocket:](tiny.png)\n";
+        List<String> slugs = new ArrayList<>();
+        List<TocEntry> toc = new ArrayList<>();
+        MarkdownTheme theme = MarkdownTheme.builder(DefaultMarkdownTheme.light())
+                .imageResolver(new DefaultImageResolver(ImageReadBack.IMAGES))
+                .renderer(HeadingNode.class, (node, host, ctx) -> {
+                    slugs.add(ctx.headingSlug(node));
+                    toc.addAll(ctx.tocEntries());
+                })
+                .build();
+        MarkdownComposer.create(theme).render(markdown).toPdfBytes();
+        assertThat(slugs).containsExactly("launch-rocket");
+        assertThat(toc).extracting(TocEntry::text).containsExactly("Launch :rocket:");
+
+        MarkdownComposer.Rendered rendered = COMPOSER.render(markdown);
+        assertThat(rendered.diagnostics()).isEmpty();
+        assertThat(ImageReadBack.pdfText(rendered.toPdfBytes())).contains("Launch :rocket:");
+        MarkdownComposer strict = MarkdownComposer.builder().theme(MarkdownTheme.builder(DefaultMarkdownTheme.light())
+                .imageResolver(new DefaultImageResolver(ImageReadBack.IMAGES)).build()).strictMode(true).build();
+        assertThat(strict.render(markdown).toPdfBytes()).isNotEmpty();
+    }
+
+    @Test
+    void aTabInAnAltTextBecomesASpace() {
+        assertThat(alts("![tab\there](x.png)\n\nA ![in\tline](x.png) b\n")).containsExactly("tab here", "in line");
     }
 
     @Test

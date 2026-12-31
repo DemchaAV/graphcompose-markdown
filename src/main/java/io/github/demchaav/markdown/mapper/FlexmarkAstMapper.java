@@ -1,7 +1,5 @@
 package io.github.demchaav.markdown.mapper;
 
-import com.demcha.compose.document.emoji.EmojiLibrary;
-import com.demcha.compose.document.svg.SvgIcon;
 import com.vladsch.flexmark.ast.*;
 import com.vladsch.flexmark.ext.emoji.Emoji;
 import com.vladsch.flexmark.ext.footnotes.Footnote;
@@ -208,14 +206,20 @@ public final class FlexmarkAstMapper {
 
     /**
      * Numbers every referenced footnote in a document by the order its first reference
-     * appears. Computed over the whole document so segmented mapping stays consistent.
+     * appears. Computed over the whole document so segmented mapping stays consistent. A note
+     * referenced only inside an image's alt text is numbered after all the others.
      *
      * @param document the full parsed document
      * @return a footnote label→number map
      */
     public Map<String, Integer> numberFootnotes(com.vladsch.flexmark.util.ast.Document document) {
         Map<String, Integer> numbers = new LinkedHashMap<>();
-        assignFootnoteNumbers(document, numbers, new int[]{1});
+        int[] next = {1};
+        assignFootnoteNumbers(document, numbers, next, false);
+        // A [^label] inside an image's alt text is literal text there (plainAlt), so it cites
+        // nothing; a note cited only there is still kept, numbered after every note the text
+        // cites, so no real number moves and no definition's text is lost.
+        assignFootnoteNumbers(document, numbers, next, true);
         return numbers;
     }
 
@@ -246,7 +250,8 @@ public final class FlexmarkAstMapper {
         }
     }
 
-    private void assignFootnoteNumbers(Node node, Map<String, Integer> numbers, int[] next) {
+    private void assignFootnoteNumbers(Node node, Map<String, Integer> numbers, int[] next,
+                                       boolean intoAltTexts) {
         for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
             if (child instanceof Footnote footnote && footnote.getFootnoteBlock() != null) {
                 // Only a DEFINED [^label] gets a number; an undefined one renders as literal text
@@ -256,12 +261,10 @@ public final class FlexmarkAstMapper {
                     numbers.put(label, next[0]++);
                 }
             }
-            if (child instanceof Image || child instanceof ImageRef) {
-                // An image's alt text is a description, mapped to plain text (plainAlt): a
-                // [^label] in it is literal text there, so it cites no note and takes no number.
+            if (!intoAltTexts && (child instanceof Image || child instanceof ImageRef)) {
                 continue;
             }
-            assignFootnoteNumbers(child, numbers, next);
+            assignFootnoteNumbers(child, numbers, next, intoAltTexts);
         }
     }
 
@@ -524,15 +527,17 @@ public final class FlexmarkAstMapper {
      *
      * <p>Emphasis, strikethrough and links give their text; a code span its code; escapes and
      * entities their character; a line break a space; an image inside the alt its own alt text,
-     * never a second picture; an emoji shortcode its emoji character when the emoji set knows
-     * it, else {@code :shortcode:}; a footnote reference and an undefined reference stay their
-     * literal source (a footnote cited only in an alt takes no number, see
-     * {@code assignFootnoteNumbers}); other inline HTML stays as written.</p>
+     * never a second picture; a tab a space; an emoji shortcode stays {@code :shortcode:}, as
+     * in a heading's plain text (only an emoji picture of the theme's resolver is described by
+     * the emoji character); a footnote reference and an undefined reference stay their literal
+     * source (a note cited only in an alt is numbered after every cited note, see
+     * {@code numberFootnotes}); other inline HTML stays as written.</p>
      */
     private static String plainAlt(Node image) {
         StringBuilder out = new StringBuilder();
         appendPlainAlt(image, out);
-        return out.toString();
+        // A tab parts words as a space does; the DOCX description would drop it and join them.
+        return out.toString().replace('\t', ' ');
     }
 
     private static void appendPlainAlt(Node parent, StringBuilder out) {
@@ -548,7 +553,7 @@ public final class FlexmarkAstMapper {
             } else if (child instanceof MailLink mailLink) {
                 out.append(mailLink.getText());
             } else if (child instanceof Emoji emoji) {
-                out.append(emojiText(emoji.getText().toString()));
+                out.append(':').append(emoji.getText()).append(':');
             } else if (child instanceof HtmlEntity entity) {
                 out.append(decodeEntity(entity.getChars().toString()));
             } else if (child instanceof TypographicSmarts smarts) {
@@ -572,16 +577,5 @@ public final class FlexmarkAstMapper {
                 out.append(child.getChars());
             }
         }
-    }
-
-    /**
-     * The text an emoji shortcode stands for: its emoji character when the emoji set on the
-     * classpath knows the shortcode, else {@code :shortcode:} as written.
-     */
-    private static String emojiText(String shortcode) {
-        return EmojiLibrary.getDefault().find(shortcode)
-                .map(SvgIcon::text)
-                .filter(text -> text != null && !text.isBlank())
-                .orElse(":" + shortcode + ":");
     }
 }

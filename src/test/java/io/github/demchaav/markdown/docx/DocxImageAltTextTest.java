@@ -28,8 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * as the picture's description ({@code wp:docPr/@descr}): a block image, an inline one, a linked
  * one, in a list, a table cell, a quote, a footnote and a heading. An image without alt text has
  * no description of its own (the engine keeps its default: {@code image} for a block picture,
- * empty for an inline one). An emoji picture is described by the emoji character when the emoji
- * set knows the shortcode, else by {@code :shortcode:}.
+ * empty for an inline one). An emoji shortcode in an alt text stays {@code :shortcode:}; an emoji
+ * picture of the theme's resolver is described by the emoji character when the emoji set knows
+ * the shortcode, else by {@code :shortcode:}.
  */
 class DocxImageAltTextTest {
 
@@ -198,18 +199,18 @@ class DocxImageAltTextTest {
     }
 
     @Test
-    void anEmojiShortcodeInTheAltTextGivesItsCharacter() {
+    void anEmojiShortcodeInTheAltTextStaysItsShortcode() {
         assertThat(pictures("![Launch :rocket: day, :nosuchcode: kept](small.png)\n"))
-                .containsExactly("Launch \uD83D\uDE80 day, :nosuchcode: kept");
+                .containsExactly("Launch :rocket: day, :nosuchcode: kept");
     }
 
     @Test
     void controlCharactersTheEngineDoesNotWriteAreLeftOut() {
-        // A tab, a bell (U+0007, not allowed in XML) and a soft hyphen in an alt text are passed
-        // to the engine as they are; it writes none of them in the description. The tab is not
-        // made a space, so the two words it parts are joined (an engine rule, measured here).
+        // A bell (U+0007, not allowed in XML) and a soft hyphen in an alt text are passed to the
+        // engine as they are; it writes neither in the description. A tab is made a space first
+        // (the engine would drop it and join the two words it parts).
         assertThat(pictures("![tab\there bell\u0007here soft\u00ADhyphen](small.png)\n"))
-                .containsExactly("tabhere bellhere softhyphen");
+                .containsExactly("tab here bellhere softhyphen");
     }
 
     @Test
