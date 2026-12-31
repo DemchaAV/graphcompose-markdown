@@ -27,7 +27,7 @@ import java.util.zip.ZipInputStream;
  * link targets and outline titles; the DOCX body's text, external link targets, internal link
  * anchors and bookmark names.
  */
-record ReadBack(String pdfText, List<String> pdfLinks, List<String> pdfOutline,
+public record ReadBack(String pdfText, List<String> pdfLinks, List<String> pdfOutline,
                 String docxText, List<String> docxLinks, List<String> docxAnchors, List<String> docxBookmarks) {
 
     private static final Pattern TEXT = Pattern.compile("<w:t(?: [^>]*)?>([^<]*)</w:t>|<w:tab/>|</w:p>");
@@ -36,7 +36,7 @@ record ReadBack(String pdfText, List<String> pdfLinks, List<String> pdfOutline,
     private static final Pattern BOOKMARK = Pattern.compile("<w:bookmarkStart [^>]*?w:name=\"([^\"]+)\"");
     private static final Pattern RELATIONSHIP = Pattern.compile("<Relationship [^>]*?Id=\"([^\"]+)\"[^>]*?Target=\"([^\"]+)\"");
 
-    static ReadBack of(String markdown) {
+    public static ReadBack of(String markdown) {
         var result = MarkdownComposer.create(DefaultMarkdownTheme.light()).render(markdown);
         try {
             return read(result.toPdfBytes(), result.toDocxBytes());
