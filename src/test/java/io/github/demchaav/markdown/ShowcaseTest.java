@@ -130,6 +130,13 @@ class ShowcaseTest {
         assertThat(text).contains("Notes");                 // the footnotes section
     }
 
+    /** A README picture is a page of this document: nothing in it may be drawn as "?" or cut. */
+    @Test
+    void theShowcaseHasNoDiagnostics() throws Exception {
+        String markdown = Files.readString(BASE.resolve("showcase.md"), StandardCharsets.UTF_8);
+        assertThat(MarkdownComposer.create(showcaseTheme()).render(markdown).diagnostics()).isEmpty();
+    }
+
     private static String header(byte[] pdf) {
         return new String(pdf, 0, Math.min(5, pdf.length), StandardCharsets.US_ASCII);
     }

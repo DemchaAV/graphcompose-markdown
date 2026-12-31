@@ -1,6 +1,6 @@
 ---
 title: GraphCompose Markdown
-subtitle: A themeable Markdown → PDF document composer
+subtitle: A themeable Markdown-to-PDF document composer
 author: Artem Demchyshyn
 date: 2026-06-21
 ---
@@ -45,17 +45,15 @@ Unordered lists nest by depth:
 - **Map** — a sealed `MarkdownNode` tree
 - **Render** — one `NodeRenderer` per node type
 
-Ordered lists keep their numbers:
+Ordered lists keep their numbers, and task lists track progress:
 
 1. Parse the Markdown
 2. Map to the semantic model
 3. Render through the theme
 
-Task lists track progress:
-
 - [x] Tables, alerts, footnotes, custom blocks
 - [x] Syntax highlighting, emoji, autolinks, front matter
-- [ ] A DOCX backend (the engine already supports it)
+- [x] A Word (DOCX) backend, in beta, through the optional graph-compose-render-docx
 
 ## Code
 
@@ -122,9 +120,9 @@ what differs — every other component is reused.
 
 ## A reskinned render
 
-The same Markdown, restyled by the GitHub-dark theme pack:
+Another document, in the GitHub-dark theme pack:
 
-![GraphCompose Markdown rendered with the GitHub dark theme](theme-github-dark.png)
+![A Quarterly Review sample in the GitHub dark theme pack](theme-github-dark.png)
 
 ## Architecture
 
