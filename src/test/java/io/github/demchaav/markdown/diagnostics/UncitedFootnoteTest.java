@@ -27,7 +27,6 @@ import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.HTML_INLIN
 import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.UNCITED_FOOTNOTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * A footnote definition no reference in the text cites is left out of every output, as GitHub
@@ -151,9 +150,9 @@ class UncitedFootnoteTest {
         String markdown = "<div>\n::: note\n[^c]: lost in a block\n:::\n";
         MarkdownComposer.Rendered rendered = NORMAL.render(markdown);
 
-        assertThat(unsupportedOf(rendered.diagnostics()))
-                .extracting(UnsupportedContent::kind, UnsupportedContent::raw)
-                .contains(tuple(UNCITED_FOOTNOTE, "[^c]: lost in a block"));
+        assertThat(unsupportedOf(rendered.diagnostics())).containsExactly(
+                place(UnsupportedKind.HTML_BLOCK, "<div>\n", 1),
+                uncited("[^c]: lost in a block", 3));
         assertThat(pdfText(rendered.toPdfBytes())).doesNotContain("lost in a block");
     }
 
