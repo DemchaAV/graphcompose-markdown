@@ -13,7 +13,8 @@ import java.util.Objects;
  * (PDF has no native image-tooltip concept).</p>
  *
  * @param source the image source (path, classpath resource, or URL)
- * @param alt    the alternate text; may be empty
+ * @param alt    the alternate text as plain text (a parsed document gives the alt's Markdown
+ *               without its formatting: {@code ![a **b**](x)} gives {@code a b}); may be empty
  * @param title  the optional image title; may be {@code null}
  */
 public record ImageRun(String source, String alt, String title) implements InlineNode {
