@@ -4,6 +4,7 @@ import com.demcha.compose.document.dsl.ParagraphBuilder;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
 import com.demcha.compose.document.node.TextAlign;
+import com.demcha.compose.document.node.TextDirection;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentInsets;
 import com.demcha.compose.document.style.DocumentStroke;
@@ -117,8 +118,13 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
             // too — otherwise a footnote first cited in a table cell has a dead back-link.
             // anchor(null) is a no-op on the builder.
             String backAnchor = ctx.footnoteBackAnchor(content);
-            var paragraph = new ParagraphBuilder().rich(rich).textStyle(own).align(textAlign(alignment))
-                    .lineSpacing(lineSpacing).anchor(backAnchor).build();
+            // The cell runs the way its first letter does, and a column the table leaves unaligned
+            // takes the side that direction starts from: an Arabic cell sits at the right.
+            var paragraph = new ParagraphBuilder().rich(rich).textStyle(own).direction(TextDirection.AUTO)
+                    .lineSpacing(lineSpacing).anchor(backAnchor);
+            if (alignment != ColumnAlignment.NONE) {
+                paragraph.align(textAlign(alignment));
+            }
             // The cell's own text style, which the PDF sets before drawing the cell even when the
             // cell holds a paragraph and no text of its own.
             DocumentTableStyle.Builder cellStyle = DocumentTableStyle.builder()
@@ -127,7 +133,7 @@ public final class TableRenderer implements NodeRenderer<TableNode> {
                     .stroke(border)
                     .textAnchor(anchor(alignment))
                     .fillColor(header ? style.headerFill() : style.rowFill());
-            out.add(DocumentTableCell.node(paragraph).withStyle(cellStyle.build()));
+            out.add(DocumentTableCell.node(paragraph.build()).withStyle(cellStyle.build()));
         }
         return out;
     }
