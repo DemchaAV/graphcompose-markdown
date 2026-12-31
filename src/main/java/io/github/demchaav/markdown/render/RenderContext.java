@@ -359,7 +359,10 @@ public final class RenderContext {
      *
      * <p>A note whose anchor was never handed out — cited only in an image's alt text, or only
      * by a custom renderer that does not call this method — gets its number as plain text, with
-     * no link back, rather than a link to an anchor that does not exist.</p>
+     * no link back, rather than a link to an anchor that does not exist. One exception: the notes
+     * are drawn in number order, so a note cited only inside a note drawn after it is linked on the
+     * assumption that the citing block calls this method, as every built-in renderer does; a
+     * custom renderer that draws blocks inside notes should call it too.</p>
      *
      * @param content the block's inline content
      * @return the {@code fnref-N} anchor to declare, or {@code null}

@@ -139,6 +139,13 @@ class FootnoteWayBackTest {
     }
 
     @Test
+    void everyNoteOfATableCellWithThreeLinksBackToIt() {
+        Out out = Out.of("Intro.\n\n| Cell | Note |\n|------|------|\n| a cell | cites[^a] two[^b] three[^c] |\n\n"
+                + "After.\n\n[^a]: Note A.\n[^b]: Note B.\n[^c]: Note C.\n");
+        out.wayBack("cites", 1, 2, 3);
+    }
+
+    @Test
     void everyNoteOfATightListItemLinksBackToIt() {
         Out out = Out.of("Intro.\n\n- First item.\n- A tight item cites[^a] two[^b] notes.\n- Third item.\n\n"
                 + "After.\n\n[^a]: Note A.\n[^b]: Note B.\n");

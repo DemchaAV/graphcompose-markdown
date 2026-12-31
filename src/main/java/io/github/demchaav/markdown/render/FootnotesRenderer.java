@@ -108,7 +108,9 @@ public final class FootnotesRenderer implements NodeRenderer<FootnotesNode> {
     /**
      * Appends a note's {@code [N]} marker: a link back to the citation's {@code fnref-N} anchor
      * when a citation placed it, or when another note's text cites it (that note places the anchor
-     * as it renders, which may be after this one), else the same text with no link. A note cited
+     * as it renders, which may be after this one; this assumes the block that cites it inside that
+     * note asks for its anchors, as every built-in renderer does), else the same text with no
+     * link. A note cited
      * only where no anchor is placed (an image's alt text, a custom renderer that places none)
      * would otherwise link to an anchor that does not exist: a link the PDF drops and a DOCX
      * hyperlink to a missing bookmark. A note's own text does not count, so a note citing only
