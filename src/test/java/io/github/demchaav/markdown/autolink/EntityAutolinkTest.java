@@ -125,6 +125,14 @@ class EntityAutolinkTest {
     }
 
     @Test
+    void punctuationBeforeACutEntityIsDroppedWhenTheRestIsNotAnAddressAlone() {
+        ReadBack out = ReadBack.of("see www.ab.&amp; x");
+
+        assertThat(out.pdfLinks()).containsExactly("http://www.ab");
+        assertThat(out.pdfText()).isEqualTo("see www.ab.& x");
+    }
+
+    @Test
     void anEntityTheMapperKeepsRawIsReadAsTheScannerReadIt() {
         ReadBack out = ReadBack.of("https://example.com/caf&eacute;s x");
 

@@ -225,6 +225,10 @@ final class Autolinker {
                 return begin + span.getEndIndex();
             }
         }
+        // Nothing left the scanner would link alone ("www.ab."): still drop the punctuation it trims.
+        while (end > begin + 1 && ".,:;!?".indexOf(literal.charAt(end - 1)) >= 0) {
+            end--;
+        }
         return end;
     }
 
