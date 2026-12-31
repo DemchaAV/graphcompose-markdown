@@ -24,8 +24,11 @@
 > 106,333 bytes, 11 pages either way) and the DOCX by 0.2 MB, for the one Amiri face it uses;
 > a document that draws nothing in Amiri is unchanged, PDF and DOCX. The missing-character
 > diagnostic follows the chain: a character Amiri draws is not reported, one no font of the
-> chain draws still is. The default themes are unchanged. Japanese remains undecided: no bundled
-> font has it.
+> chain draws still is. The default themes are unchanged.
+>
+> **Japanese, 2026-12.** No bundled font has it, and the library ships none. A user adds their
+> own font with the same fallback chain; see
+> [Adding your own font for Japanese](#adding-your-own-font-for-japanese).
 
 This page compares fonts for the characters the default themes cannot draw today, measured
 against GraphCompose 2.5.3 as released on Maven Central. It recommends options and prices
@@ -261,6 +264,62 @@ backends follow it. `EmbeddedFontsTheme` uses it for Arabic (see the note at the
 `LayoutTypographySnapshot.fontSubstituted()` is not a glyph check: it describes face
 substitution and stayed `false` in every probe, including those where glyphs were replaced by
 `?`. The engine reports replaced glyphs only in its log (`glyph.missing`).
+
+### Adding your own font for Japanese
+
+No bundled font draws Japanese, and the library ships none. A user who has a font for it adds it
+to the embedded-fonts theme with public API alone: register the font as a family, then register
+Fira Sans and JetBrains Mono again with a fallback chain that ends in it. Text and headings then
+draw a character Fira Sans lacks in Amiri when Amiri has it, otherwise in your font; code does
+the same after JetBrains Mono. The same steps serve any other script your font covers.
+
+```java
+static MarkdownTheme withUserFont(MarkdownTheme base, String family, Path regular, Path bold) {
+    FontName userFont = FontName.of(family);
+    List<FontName> chain = List.of(FontName.AMIRI, userFont); // restate Amiri: the chain is replaced
+    MarkdownTheme.Builder theme = MarkdownTheme.builder(base)
+            .fontFamily(FontFamilyDefinition.files(userFont, regular).boldPath(bold).build());
+    for (FontFamilyDefinition bundled : DefaultFonts.googleFamilies()) {
+        if (bundled.name().equals(FontName.FIRA_SANS) || bundled.name().equals(FontName.JETBRAINS_MONO)) {
+            theme.fontFamily(bundled.withFallbacks(chain));
+        }
+    }
+    return theme.build();
+}
+```
+
+```java
+MarkdownTheme theme = withUserFont(EmbeddedFontsTheme.light(), "Your Font",
+        Path.of("fonts/YourFont-Regular.ttf"), Path.of("fonts/YourFont-Bold.ttf"));
+MarkdownComposer.create(theme).render(markdown).writePdf(Path.of("out.pdf"));
+```
+
+`FontFamilyDefinition`, `FontName` and `DefaultFonts` are GraphCompose's
+(`com.demcha.compose.font`); `withFallbacks` is marked `@Beta` in the engine, so its contract may
+still change. `JapaneseUserFontTest` runs the method above, and fails if this copy of it and the one the
+test runs differ. Limits:
+
+- **Restate `FontName.AMIRI`.** A later registration of a family replaces its chain, so a chain
+  without Amiri turns the theme's Arabic back into `?`.
+- **One face per file: TTF or OTF, not a `.ttc` collection.** The engine refuses a collection
+  when it draws (`'head' table is mandatory`); extract the face you want into a file of its own.
+- **Give the bold file.** Without it, bold text is drawn in the regular face. The DOCX embeds the
+  whole file once for each face the document uses, also when faces share one file: with a
+  regular and a bold file, italic text embeds the regular file a second time. A CJK font of
+  several megabytes per file shows this in the DOCX size; the PDF embeds only the glyphs used.
+- **Line breaks.** The engine breaks a line at spaces only. A run of Japanese with no space is
+  broken between its letters only when it is wider than a line, so a phrase that follows other
+  text on a line moves whole to the next line and leaves the line before it short. Line-start
+  and line-end rules for Japanese punctuation are not applied.
+- **What your font lacks is still reported.** A character none of Fira Sans (or JetBrains Mono),
+  Amiri and your font draws is drawn as `?` and reported as a missing glyph, and strict mode
+  refuses it. Footer text is drawn without the chain.
+
+The test uses no Japanese font: it registers Gothic A1 from `graph-compose-fonts` (OFL), which is
+not a Japanese font but draws every hiragana and katakana letter and no kanji, as the user's
+font from files. Kana are then drawn in it and wrap, and a kanji is still reported. A document
+without Japanese gives the same PDF text and pages, and the same DOCX, as the embedded-fonts
+theme alone.
 
 ### Using a font for body text without an API change
 
