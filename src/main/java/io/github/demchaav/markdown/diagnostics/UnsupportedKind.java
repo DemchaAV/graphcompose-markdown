@@ -26,5 +26,23 @@ public enum UnsupportedKind {
     FORMULA,
 
     /** A Mermaid diagram: a fenced code block whose language is {@code mermaid}, shown as code. */
-    MERMAID
+    MERMAID,
+
+    /**
+     * A footnote definition no output shows, because no {@code [^label]} reference anywhere in
+     * the text uses it. The output does not change: it leaves the note out, as GitHub does. A
+     * reference counts wherever it stands, so a definition cited only by its own text, by an
+     * image's alt text or by the text of an uncited definition is shown, and not reported.
+     *
+     * <p>{@link UnsupportedContent#raw()} is the definition as written, from {@code [^label]:}
+     * to its last line, and {@link UnsupportedContent#line()} the line it starts on. These come
+     * after every other unsupported place, in source order. A model passed to
+     * {@code render(MarkdownDocument)} shows every definition it holds, so it never has this
+     * kind. As for every {@link UnsupportedContent}, strict mode refuses a document that has
+     * one.</p>
+     *
+     * <p>A {@code switch} over this enum that names every constant needs a case for this
+     * one.</p>
+     */
+    UNCITED_FOOTNOTE
 }

@@ -62,7 +62,7 @@ import java.util.function.Predicate;
 /**
  * Finds every place in a document that the library shows as its Markdown source instead of
  * rendering it: raw HTML blocks, inline HTML, formulas ({@code $...$}, {@code $$...$$}) and
- * Mermaid diagrams.
+ * Mermaid diagrams; and every footnote definition it leaves out because nothing cites it.
  *
  * <p>The semantic model says <em>what</em> is shown as source: an {@link UnsupportedBlockNode},
  * an {@link UnsupportedInlineRun}, a {@code mermaid} code block. It carries no positions, and the
@@ -76,8 +76,8 @@ import java.util.function.Predicate;
  * <p>Inline HTML inside image alt text or inside a reference with no definition is shown as
  * part of that text, not modelled as HTML, so it is not reported.</p>
  *
- * <p>HTML blocks, inline HTML and Mermaid each have one rule below; formulas have the rule in
- * {@link #formulas} and the text streams that feed it.</p>
+ * <p>HTML blocks, inline HTML, Mermaid and uncited footnotes each have one rule below; formulas
+ * have the rule in {@link #formulas} and the text streams that feed it.</p>
  */
 final class UnsupportedScanner {
 
@@ -94,7 +94,8 @@ final class UnsupportedScanner {
 
     /**
      * Every unsupported place in the document, in document order (body first, then footnotes,
-     * as they are rendered).
+     * as they are rendered), then every footnote definition of the source that is not rendered
+     * because nothing cites it, in source order.
      *
      * @param document the semantic document
      * @param source   the Flexmark trees the document was mapped from, or {@code null} when there
@@ -104,6 +105,22 @@ final class UnsupportedScanner {
      */
     static List<UnsupportedContent> scan(MarkdownDocument document, SourceTrees source,
                                          FlexmarkAstMapper mapper) {
+        List<UnsupportedContent> places = places(document, source, mapper);
+        if (source == null) {
+            return places; // a model renders every definition it holds
+        }
+        List<UnsupportedContent> uncited = uncitedFootnotes(source, mapper);
+        if (uncited.isEmpty()) {
+            return places;
+        }
+        List<UnsupportedContent> all = new ArrayList<>(places);
+        all.addAll(uncited);
+        return List.copyOf(all);
+    }
+
+    /** The places the document shows as source, in render order. */
+    private static List<UnsupportedContent> places(MarkdownDocument document, SourceTrees source,
+                                                   FlexmarkAstMapper mapper) {
         ModelWalk walk = new ModelWalk(source == null);
         walk.blocks(document.blocks());
         if (source == null) {
@@ -159,6 +176,67 @@ final class UnsupportedScanner {
             space++;
         }
         return stripped.substring(0, space);
+    }
+
+    /**
+     * UNCITED_FOOTNOTE: a footnote definition of the body whose label the model's numbering
+     * does not hold. The body's mapper drops every definition it meets, and the model shows only
+     * the numbered definitions of the whole text, so such a definition is in no output. The
+     * numbering counts a citation wherever the whole text has one, an unshown definition's text
+     * included, so a definition only an uncited one cites is shown and not reported.
+     *
+     * <p>Definitions are looked for in the trees the body was read from, at every depth (in a
+     * quote, a list item or a {@code :::} block too), so each is read as the body was: one
+     * right before a {@code :::} fence ends there, and a line the body reads as code is not a
+     * definition. One inside a reported definition is part of its source and not reported
+     * again.</p>
+     */
+    private static List<UnsupportedContent> uncitedFootnotes(SourceTrees source, FlexmarkAstMapper mapper) {
+        List<FootnoteBlock> definitions = new ArrayList<>(); // in source order, as the segments come
+        for (Document segment : source.segments()) {
+            if (segment.getChars().indexOf("[^") >= 0) { // no definition without one: skip the walk
+                definitions(segment, definitions);
+            }
+        }
+        if (definitions.isEmpty()) {
+            return List.of();
+        }
+        // a definition's text holds "[^", so the whole text has a tree (SourceTrees.whole())
+        Map<String, Integer> numbers = mapper.numberFootnotes(source.whole());
+        List<FootnoteBlock> uncited = new ArrayList<>();
+        for (FootnoteBlock block : definitions) {
+            if (!numbers.containsKey(label(block)) && !inside(block, uncited)) {
+                uncited.add(block);
+            }
+        }
+        return uncited.stream()
+                .map(block -> new UnsupportedContent(UnsupportedKind.UNCITED_FOOTNOTE,
+                        block.getChars().toString().stripTrailing(), OptionalInt.of(source.line(block))))
+                .toList();
+    }
+
+    /** Every definition of a tree, in pre-order: an outer one before those inside it. */
+    private static void definitions(Node parent, List<FootnoteBlock> found) {
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
+            if (child instanceof FootnoteBlock block) {
+                found.add(block);
+            }
+            definitions(child, found);
+        }
+    }
+
+    /** Whether a definition lies inside one already reported. */
+    private static boolean inside(FootnoteBlock block, List<FootnoteBlock> reported) {
+        for (Node up = block.getParent(); up != null; up = up.getParent()) {
+            if (up instanceof FootnoteBlock outer && reported.contains(outer)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String label(FootnoteBlock block) {
+        return block.getText() == null ? "" : block.getText().toString().trim();
     }
 
     private static String lf(String text) {
@@ -324,7 +402,8 @@ final class UnsupportedScanner {
     /**
      * The Flexmark nodes in the order the model renders them: the body's segments (footnote
      * definitions left out), then each referenced footnote definition of the whole text by its
-     * number. An unreferenced definition is not rendered, so it is not scanned.
+     * number. An unreferenced definition is not rendered, so it is not scanned for places: it
+     * is reported whole ({@link #uncitedFootnotes}).
      */
     private static List<Node> renderOrder(SourceTrees source, FlexmarkAstMapper mapper) {
         List<Node> order = new ArrayList<>();

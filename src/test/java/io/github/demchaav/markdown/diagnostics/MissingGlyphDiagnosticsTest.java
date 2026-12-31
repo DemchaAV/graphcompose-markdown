@@ -177,6 +177,17 @@ class MissingGlyphDiagnosticsTest {
     }
 
     @Test
+    void aTabInARawHtmlBlockIsStillRemovedAndReported() {
+        // the block is shown as its source, which the mapper does not touch, so the tab reaches
+        // the output and is dropped there, as RemovedCharacter's Javadoc says
+        MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render("<div>a\tb</div>\n");
+
+        assertThat(rendered.diagnostics()).filteredOn(d -> d instanceof RemovedCharacter)
+                .extracting(d -> ((RemovedCharacter) d).codePoint())
+                .containsExactly((int) '\t');
+    }
+
+    @Test
     void invisibleFormatCharactersAndLineBreaksAreNotReported() {
         String markdown = "soft­hyphen zero​width bom﻿here join‍here\nnext line  \nhard break\n";
         assertThat(MarkdownComposer.create(LIGHT).render(markdown).diagnostics()).isEmpty();
