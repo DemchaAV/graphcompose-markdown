@@ -215,8 +215,8 @@ public final class MarkdownComposer {
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
      * @throws MarkdownDiagnosticsException in {@linkplain Builder#strictMode(boolean) strict mode},
      *                                      if the document holds content the library shows as
-     *                                      its source or an image it cannot show; it lists every
-     *                                      such place
+     *                                      its source, an image it cannot show or a footnote
+     *                                      definition nothing cites; it lists every such place
      */
     public Rendered render(String markdown) {
         return renderSource(markdown, theme);
@@ -345,9 +345,11 @@ public final class MarkdownComposer {
          * {@link MarkdownDiagnosticsException} (an {@link UnsupportedMarkdownException}) if the
          * document contains content the library shows as its source instead of rendering it: a
          * raw HTML block, inline HTML, a formula or a Mermaid diagram, or an image the outputs
-         * cannot show ({@link UnavailableImage}). The exception lists every such place, with its
-         * source line where it is known. In the default lenient mode that content is kept as text,
-         * an image as its alt text, never dropped, and {@link Rendered#diagnostics()} reports it.
+         * cannot show ({@link UnavailableImage}), or a footnote definition nothing cites, which
+         * the outputs leave out. The exception lists every such place, with its source line
+         * where it is known. In the default lenient mode that content is kept as text, an image
+         * as its alt text, an uncited footnote left out as GitHub leaves it out, and
+         * {@link Rendered#diagnostics()} reports it.
          *
          * <p>Strict mode also refuses output that would lose content: PDF and page-image
          * output throw a {@link MarkdownDiagnosticsException} when the font has no glyph for a
@@ -463,7 +465,8 @@ public final class MarkdownComposer {
         }
 
         /**
-         * What this document cannot keep as written: first the content it shows as source, then
+         * What this document cannot keep as written: first the content it shows as source and
+         * the footnote definitions nothing cites, then
          * the images it cannot show, each in document order, then the characters its output
          * loses, in the order they first appear, then the content its pages cut, in page order,
          * and last a DOCX written without page layout.
@@ -471,8 +474,9 @@ public final class MarkdownComposer {
          * <ul>
          *   <li>{@link UnsupportedContent}: a raw HTML block, inline HTML, a formula
          *       ({@code $...$}, {@code $$...$$}) or a Mermaid diagram, which every output shows
-         *       as its source text; with its source line where it is known. Found when the
-         *       document is rendered; in strict mode {@code render} refuses it instead.</li>
+         *       as its source text; or a footnote definition nothing cites, which every output
+         *       leaves out; with its source line where it is known. Found when the document is
+         *       rendered; in strict mode {@code render} refuses it instead.</li>
          *   <li>{@link UnavailableImage}: an image the theme's resolver gives no bytes for, or
          *       whose bytes are not a picture the outputs can draw; every output shows its alt
          *       text instead. Also an emoji the theme's emoji resolver gives empty or undrawable
@@ -482,7 +486,7 @@ public final class MarkdownComposer {
          *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, so PDF and
          *       page-image output draw {@code '?'}. DOCX output keeps the character.</li>
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
-         *       character such as a tab outside a code block, which PDF and DOCX output both
+         *       character such as the bell, {@code U+0007}, which PDF and DOCX output both
          *       drop without a trace.</li>
          *   <li>{@link ClippedContent}: content that runs past the bottom edge of a page, which
          *       PDF and page-image output cut off: a table row taller than a page is laid out

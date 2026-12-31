@@ -6,9 +6,11 @@ import java.util.OptionalInt;
 /**
  * A character the renderer drops from both PDF and DOCX output without drawing anything in its
  * place: a private-use code point (such as {@code U+E000}), an unassigned code point, a lone
- * surrogate, or a control character such as a tab outside a code block. Line breaks are not
- * reported, and neither are invisible format characters (soft hyphen, zero-width space, byte
- * order mark, joiners, direction marks), whose removal changes nothing a reader sees.
+ * surrogate, or a control character such as the bell, {@code U+0007}, or a tab inside a raw HTML
+ * block. A tab in Markdown text reads as a space, and a code block expands its tabs, so neither
+ * is reported. Line breaks are not reported, and neither are invisible format characters (soft
+ * hyphen, zero-width space, byte order mark, joiners, direction marks), whose removal changes
+ * nothing a reader sees.
  *
  * <p>One diagnostic stands for every occurrence of the same character. {@link #line()} is
  * always empty; {@link #excerpt()} shows the text around the first occurrence.</p>

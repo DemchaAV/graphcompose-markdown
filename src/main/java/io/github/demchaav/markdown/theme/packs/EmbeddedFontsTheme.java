@@ -27,10 +27,11 @@ import java.util.List;
  * and JetBrains Mono with GraphCompose's font fallback chain (an engine API marked
  * {@code @Beta}), so a character those fonts lack is drawn in Amiri when Amiri has it, in the
  * same bold or italic face. The engine joins the letters and runs the words of a line right to
- * left; the direction of a whole paragraph is not set, so an all-Arabic paragraph is aligned to
- * the left. A line that holds Arabic is taller (Amiri's line height: a body line about a third
- * taller), and so is a table row one of whose cells holds it. Text whose characters Fira Sans
- * and JetBrains Mono draw is drawn as without the chain; the few other characters Amiri has,
+ * left; a paragraph, a heading or a table cell takes the direction of its first strong letter,
+ * so one that opens with Arabic runs right to left and sits at the right edge. A line that
+ * holds Arabic is taller (Amiri's line height: a body line about a third taller), and so is
+ * a table row one of whose cells holds it. Text whose characters Fira Sans and JetBrains Mono
+ * draw is drawn as without the chain; the few other characters Amiri has,
  * such as the primes {@code ′ ″} in text, the thin and other fixed-width spaces and a few
  * accented Latin letters, are drawn in Amiri too instead of {@code ?}. Footer text is drawn
  * without the chain, so Arabic there is still {@code ?} and reported. Japanese is in none of

@@ -35,6 +35,7 @@ import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.FORMULA;
 import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.HTML_BLOCK;
 import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.HTML_INLINE;
 import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.MERMAID;
+import static io.github.demchaav.markdown.diagnostics.UnsupportedKind.UNCITED_FOOTNOTE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -169,10 +170,12 @@ class UnsupportedContentDiagnosticsTest {
     }
 
     @Test
-    void anUnreferencedFootnoteIsNotRenderedSoNotReported() {
-        // the body's formula makes the source be read, so the definition is really skipped
+    void anUnreferencedFootnoteIsReportedWholeNotForThePlacesInIt() {
+        // it is not rendered, so its HTML and formula are not places of their own: the whole
+        // definition is reported once, after the body's places
         assertThat(unsupported("Text $a$.\n\n[^lost]: <u>never shown</u> $x$\n"))
-                .containsExactly(place(FORMULA, "$a$", 1));
+                .containsExactly(place(FORMULA, "$a$", 1),
+                        place(UNCITED_FOOTNOTE, "[^lost]: <u>never shown</u> $x$", 3));
     }
 
     @Test

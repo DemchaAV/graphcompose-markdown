@@ -327,6 +327,27 @@ class MarkdownCliTest {
     }
 
     @Test
+    void anUncitedFootnoteIsWarnedWithItsLineAndRefusedInStrictMode() throws IOException {
+        Path input = writeMarkdown("uncited.md", "Body [^x].\n\n[^x]: Shown.\n\n[^old]: Never cited.\n");
+        Path out = tmp.resolve("uncited.pdf");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertValidPdf(Files.readAllBytes(out));
+        assertThat(result.err().lines().filter(l -> l.startsWith("warning: ")).toList()).containsExactly(
+                "warning: line 5: footnote never cited, not shown: \"[^old]: Never cited.\"");
+
+        Path strictOut = tmp.resolve("uncited-strict.pdf");
+        CliResult strict = run(input.toString(), "--strict", "-o", strictOut.toString());
+        assertThat(strict.exitCode()).isEqualTo(1);
+        assertThat(strictOut).doesNotExist();
+        assertThat(strict.err().lines().toList()).containsExactly(
+                "error: strict mode: 1 problem",
+                "  line 5: footnote never cited, not shown: \"[^old]: Never cited.\"");
+    }
+
+    @Test
     void docxWarnsAboutUnsupportedContentButNotAboutGlyphsItKeeps() throws IOException {
         Path input = writeMarkdown("mixed-docx.md", UNSUPPORTED_AND_LOST);
         Path out = tmp.resolve("mixed.docx");
