@@ -513,9 +513,9 @@ public final class MarkdownComposer {
          * outputs are written as before; in {@linkplain Builder#strictMode(boolean) strict mode}
          * they throw a {@link MarkdownDiagnosticsException} instead.</p>
          *
-         * <p>Not checked: text a custom renderer draws inside a chart or barcode node, and the
-         * markers of an engine list node a custom renderer adds (the library's own lists are
-         * checked, markers included).</p>
+         * <p>Every list is checked, a custom renderer's engine list nodes included: the items'
+         * text, the blocks an item holds, its sub-items, and the markers drawn as text. Not
+         * checked: text a custom renderer draws inside a chart or barcode node.</p>
          *
          * @return an immutable list, empty when nothing is lost
          * @throws DocumentRenderingException if the document cannot be built

@@ -359,6 +359,31 @@ public final class RenderContext {
     }
 
     /**
+     * Whether {@code content} references a footnote whose back-reference anchor has not been
+     * placed yet, so that the block it is rendered in would place one: the question
+     * {@link #footnoteBackAnchor} answers, asked without placing anything.
+     *
+     * @param content a block's inline content
+     * @return {@code true} if the content references a fresh footnote
+     */
+    boolean hasFreshFootnote(List<InlineNode> content) {
+        return state.hasFreshFootnote(content);
+    }
+
+    /**
+     * Whether this render builds the document for DOCX output. The composer builds a slightly
+     * different document per output, and tells the inline renderer which by keeping typed emoji
+     * as text for DOCX alone; this reads that choice, so a renderer that builds a node only for
+     * Word follows the same one. The PDF, the page images and the diagnostics check are built
+     * with it {@code false}.
+     *
+     * @return {@code true} when the document is built for DOCX
+     */
+    boolean wordOutput() {
+        return inlineRenderer.typedEmoji() == UnicodeEmoji.none();
+    }
+
+    /**
      * Renders a single block into the host via its registered renderer.
      *
      * @param node the block node

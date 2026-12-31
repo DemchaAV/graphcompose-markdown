@@ -121,6 +121,17 @@ final class RenderState {
         return "fnref-" + number;
     }
 
+    /**
+     * Whether {@code content} references a footnote whose back-reference anchor has not been
+     * placed yet; places nothing.
+     *
+     * @param content the inline content of a block
+     * @return {@code true} if {@link #footnoteBackAnchor} would return an anchor for it
+     */
+    boolean hasFreshFootnote(List<InlineNode> content) {
+        return firstFreshFootnote(content) >= 0;
+    }
+
     /** @return the number of the first not-yet-placed footnote referenced in {@code nodes}, or {@code -1} */
     private int firstFreshFootnote(List<InlineNode> nodes) {
         for (InlineNode node : nodes) {
