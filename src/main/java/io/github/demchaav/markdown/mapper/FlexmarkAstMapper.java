@@ -13,6 +13,7 @@ import com.vladsch.flexmark.ext.yaml.front.matter.AbstractYamlFrontMatterVisitor
 import com.vladsch.flexmark.ext.yaml.front.matter.YamlFrontMatterBlock;
 import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.sequence.BasedSequence;
+import com.vladsch.flexmark.util.sequence.Escaping;
 import io.github.demchaav.markdown.model.*;
 import io.github.demchaav.markdown.model.inline.*;
 
@@ -455,11 +456,11 @@ public final class FlexmarkAstMapper {
             return new LinkRun(link.getUrl().toString(), titleOrNull(link.getTitle()), mapInlines(link));
         }
         if (node instanceof AutoLink autoLink) {
-            String url = autoLink.getUrl().toString();
-            return new LinkRun(autolinkTarget(autoLink), null, List.of(new TextRun(url)));
+            String url = autolinkAddress(autoLink, autoLink.getUrl());
+            return new LinkRun(autolinkTarget(autoLink, url), null, List.of(new TextRun(url)));
         }
         if (node instanceof MailLink mailLink) {
-            String email = mailLink.getText().toString();
+            String email = autolinkAddress(mailLink, mailLink.getText());
             return new LinkRun("mailto:" + email, null, List.of(new TextRun(email)));
         }
         if (node instanceof Image image) {
@@ -531,9 +532,26 @@ public final class FlexmarkAstMapper {
      * URL carry their own scheme and keep their target. The address is tested for {@code www.},
      * not for a missing scheme: {@code www.example.com:8080} reads as one.
      */
-    private static String autolinkTarget(AutoLink autoLink) {
-        String url = autoLink.getUrl().toString();
+    private static String autolinkTarget(AutoLink autoLink, String url) {
         return autoLink.getOpeningMarker().isEmpty() && url.startsWith("www.") ? "http://" + url : url;
+    }
+
+    /**
+     * The address of an autolink as the reader sees it. The library's parser moves an HTML entity
+     * that stands inside a bare address under the link node, beside the address's text pieces;
+     * the address is then those pieces with each entity decoded as the parser's scanner read it
+     * (flexmark's full entity table), so the link leads where the scanner found it. A link
+     * without an entity child (every link flexmark's own autolink extension builds, and every
+     * {@code <...>} autolink) keeps its address as typed.
+     */
+    private static String autolinkAddress(Node link, BasedSequence typed) {
+        boolean entity = false;
+        StringBuilder address = new StringBuilder();
+        for (Node child = link.getFirstChild(); child != null; child = child.getNext()) {
+            entity |= child instanceof HtmlEntity;
+            address.append(child instanceof HtmlEntity ? Escaping.unescapeString(child.getChars()) : child.getChars());
+        }
+        return entity ? address.toString() : typed.toString();
     }
 
     /**
@@ -576,9 +594,9 @@ public final class FlexmarkAstMapper {
             } else if (child instanceof SoftLineBreak || child instanceof HardLineBreak) {
                 out.append(' ');
             } else if (child instanceof AutoLink autoLink) {
-                out.append(autoLink.getUrl());
+                out.append(autolinkAddress(autoLink, autoLink.getUrl()));
             } else if (child instanceof MailLink mailLink) {
-                out.append(mailLink.getText());
+                out.append(autolinkAddress(mailLink, mailLink.getText()));
             } else if (child instanceof Emoji emoji) {
                 out.append(':').append(emoji.getText()).append(':');
             } else if (child instanceof HtmlEntity entity) {

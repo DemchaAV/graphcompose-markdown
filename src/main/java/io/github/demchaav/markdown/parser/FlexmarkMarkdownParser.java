@@ -1,6 +1,5 @@
 package io.github.demchaav.markdown.parser;
 
-import com.vladsch.flexmark.ext.autolink.AutolinkExtension;
 import com.vladsch.flexmark.ext.emoji.EmojiExtension;
 import com.vladsch.flexmark.ext.footnotes.FootnoteExtension;
 import com.vladsch.flexmark.ext.gfm.strikethrough.StrikethroughExtension;
@@ -21,16 +20,18 @@ import java.util.List;
  *
  * <p>This is the only place in the library that touches Flexmark. The configured
  * {@link Parser} enables CommonMark plus the GFM extensions for tables, task lists,
- * strikethrough and footnotes, and the extensions for emoji shortcodes, autolinking
- * and YAML front matter — plus, optionally, typographic smart punctuation. A single
- * parser instance is reused across calls; Flexmark's {@code parse} is safe to call
- * concurrently once the parser is built.</p>
+ * strikethrough and footnotes, and the extensions for emoji shortcodes and YAML front
+ * matter — plus, optionally, typographic smart punctuation. Bare addresses (a URL, a
+ * {@code www.} address, an e-mail address) are linked after parsing by the library's own
+ * step, which keeps an HTML entity next to or inside an address (flexmark's autolink
+ * extension could drop it). A single parser instance is reused across calls; Flexmark's
+ * {@code parse} is safe to call concurrently once the parser is built.</p>
  */
 public final class FlexmarkMarkdownParser {
 
     private final Parser parser;
 
-    /** Creates a parser for CommonMark plus the GFM, emoji, autolink and front-matter extensions. */
+    /** Creates a parser for CommonMark plus the GFM, emoji and front-matter extensions, and autolinks. */
     public FlexmarkMarkdownParser() {
         this(false);
     }
@@ -47,8 +48,7 @@ public final class FlexmarkMarkdownParser {
         List<Extension> extensions = new ArrayList<>(List.of(
                 StrikethroughExtension.create(), TablesExtension.create(),
                 TaskListExtension.create(), FootnoteExtension.create(),
-                EmojiExtension.create(), AutolinkExtension.create(),
-                YamlFrontMatterExtension.create()));
+                EmojiExtension.create(), YamlFrontMatterExtension.create()));
         if (smartPunctuation) {
             extensions.add(TypographicExtension.create());
         }
@@ -74,6 +74,8 @@ public final class FlexmarkMarkdownParser {
      * @return the root Flexmark {@link Document}
      */
     public Document parse(String markdown) {
-        return parser.parse(markdown == null ? "" : markdown);
+        Document document = parser.parse(markdown == null ? "" : markdown);
+        Autolinker.link(document);
+        return document;
     }
 }
