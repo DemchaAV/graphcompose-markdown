@@ -122,6 +122,8 @@ class ListOutputRouteTest {
         return Stream.of(
                 Arguments.of("a footnote cited first in an item", "Intro.\n\n1. Item with a note[^1]\n2. Two\n\n"
                         + "[^1]: The note.\n"),
+                Arguments.of("a footnote cited first in a bulleted item", "Intro.\n\n- Item with a note[^1]\n- Two\n\n"
+                        + "[^1]: The note.\n"),
                 Arguments.of("a numbered list with tasks", "Intro.\n\n1. [ ] task one\n2. plain two\n3. [x] task three\n"
                         + "4. plain four\n"),
                 Arguments.of("tasks and bullets", "Intro.\n\n- [ ] Todo task\n- [x] Done task\n- Plain item\n"));

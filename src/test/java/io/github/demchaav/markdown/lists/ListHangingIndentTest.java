@@ -20,8 +20,9 @@ import static org.assertj.core.api.Assertions.offset;
  * next page, and the blocks after its first paragraph (paragraph, code, quote, table) start
  * where the item's text starts; items numbered 1, 10 and 100, bullets and checkboxes of one
  * list share that edge; three levels each hang at their own text. Within half a point in PDF
- * (glyph and fill positions) and in DOCX (the paragraph's indent and tab, which Word lays out);
- * a bulleted Word list's text bullets put its text a few points right of the PDF's, as pinned.
+ * (glyph and fill positions) and in DOCX (the paragraph's indent and tab, which Word lays out),
+ * with one exception: the levels of a nested bulleted Word list start their text where its text
+ * bullets leave it, 0.5, 2.7 and 4.2 pt right of the PDF's drawn bullets, as pinned below.
  * Before, every wrapped line and later block started under the marker, 9 to 27 pt left of the
  * text, and items 9 and 10 of one list started their text 6 pt apart.
  */

@@ -240,7 +240,7 @@ final class FeatureDocx {
         while (definition.find()) {
             abstracts.put(definition.group(1), definition.group());
         }
-        Map<String, int[]> counters = new HashMap<>();
+        Map<String, int[][]> counters = new HashMap<>();
         Matcher p = PARAGRAPH.matcher(xml);
         while (p.find()) {
             Matcher numPr = NUM_PR.matcher(p.group());
@@ -255,14 +255,16 @@ final class FeatureDocx {
                 continue;
             }
             String lvl = level.group();
-            int[] counter = counters.computeIfAbsent(numId, id -> new int[9]);
-            counter[ilvl] = counter[ilvl] == 0 ? value(lvl, "start") : counter[ilvl] + 1;
+            // per level: [0] the number, [1] whether the level has started (a list may start at 0)
+            int[][] counter = counters.computeIfAbsent(numId, id -> new int[9][2]);
+            counter[ilvl][0] = counter[ilvl][1] == 0 ? value(lvl, "start") : counter[ilvl][0] + 1;
+            counter[ilvl][1] = 1;
             for (int deeper = ilvl + 1; deeper < counter.length; deeper++) {
-                counter[deeper] = 0;
+                counter[deeper][1] = 0;
             }
             if (lvl.contains("<w:numFmt w:val=\"decimal\"/>")) {
                 numbers.put(text(p.group()), unescape(attribute(lvl, "lvlText"))
-                        .replace("%" + (ilvl + 1), Integer.toString(counter[ilvl])));
+                        .replace("%" + (ilvl + 1), Integer.toString(counter[ilvl][0])));
             }
         }
         return numbers;
