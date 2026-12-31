@@ -452,7 +452,7 @@ public final class FlexmarkAstMapper {
         }
         if (node instanceof AutoLink autoLink) {
             String url = autoLink.getUrl().toString();
-            return new LinkRun(url, null, List.of(new TextRun(url)));
+            return new LinkRun(autolinkTarget(autoLink), null, List.of(new TextRun(url)));
         }
         if (node instanceof MailLink mailLink) {
             String email = mailLink.getText().toString();
@@ -517,6 +517,19 @@ public final class FlexmarkAstMapper {
         // Unmodelled inline: keep the source so it is surfaced rather than silently lost.
         String raw = node.getChars().toString();
         return raw.isBlank() ? null : new UnsupportedInlineRun(raw);
+    }
+
+    /**
+     * The target of an autolink. A bare {@code www.} address (GFM's extended www autolink, found
+     * in the text without {@code <...>} around it) comes without a scheme, and a target without
+     * one leads nowhere in a PDF or a DOCX, so it links to {@code http://} followed by the
+     * address, as GFM does; the visible text stays as typed. A {@code <...>} autolink and a bare
+     * URL carry their own scheme and keep their target. The address is tested for {@code www.},
+     * not for a missing scheme: {@code www.example.com:8080} reads as one.
+     */
+    private static String autolinkTarget(AutoLink autoLink) {
+        String url = autoLink.getUrl().toString();
+        return autoLink.getOpeningMarker().isEmpty() && url.startsWith("www.") ? "http://" + url : url;
     }
 
     /**
