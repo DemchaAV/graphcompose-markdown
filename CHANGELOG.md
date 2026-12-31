@@ -28,8 +28,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
     a text-default character such as `⚠` without U+FE0F, or any typed emoji when the artifact is
     absent) still is when the PDF font lacks it (see Fixed).
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
-    lone-surrogate code point, or a control character other than a line break (an escape
-    character, or a tab inside a raw HTML block, say), which PDF and DOCX both drop. A tab in
+    lone-surrogate code point, or a control character other than a line break (the control
+    character ESC, U+001B, or a tab inside a raw HTML block, say), which PDF and DOCX both drop. A tab in
     Markdown text is read as a space and is not one (see Fixed). Invisible format characters
     (soft hyphen, zero-width space, joiners, direction marks) are dropped too and not reported.
   - `UnavailableImage(source, alt, line)` for an image no output can show: the theme's
@@ -50,8 +50,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
     SVG, say) is drawn by it as before, but still reported, and strict mode refuses the document.
   - `ClippedContent(page, line, excerpt)` for content a PDF page cuts off at its bottom edge: a
     table body row taller than a page gets a page of its own, and what does not fit there is not
-    drawn, in the PDF and the page images. One is reported per cut row, with the page, the row's
-    source line where it is known, and the first words of the paragraph the edge cuts. The message
+    drawn, in the PDF and the page images. One is reported per cut row, and one per page for any
+    other element the layout places past the edge, with the page, the row's source line where it
+    is known, and the first words of the paragraph the edge cuts. The message
     reads
     `line 12: content cut at the bottom edge of page 3 in the PDF and page images, from the paragraph starting "The first words"`.
     The DOCX keeps the whole row, so, like `MissingGlyph`, it concerns only the PDF and page

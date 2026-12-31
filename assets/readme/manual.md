@@ -213,7 +213,8 @@ typography tokens, or keep its text font and take only JetBrains Mono for code w
 The cost: these fonts have a taller line, so a document takes more pages, and a DOCX grows
 by about 1.1 MB. Arabic is drawn in Amiri, from the same artifact, through the engine's font
 fallback chain, and a paragraph, heading or table cell that opens with it runs right to left;
-only this theme draws Arabic, and the default themes still draw it as `?` and report it. No bundled font draws Japanese: to
+only this theme, and a theme built on it that keeps its fonts, draws Arabic; the default
+themes still draw it as `?` and report it. No bundled font draws Japanese: to
 draw it, add a font of your own as `docs/font-research.md` shows. Without the artifact, the theme
 and any tokens that name a bundled family throw an `IllegalStateException` naming
 `io.github.demchaav:graph-compose-fonts` --- at once, not halfway through a render.
