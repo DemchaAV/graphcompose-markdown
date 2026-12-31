@@ -327,7 +327,9 @@ public final class BuiltinRenderers {
                 double scale = size == null ? 1.0
                         : Math.min(1.0, Math.min(ctx.availableWidth() / size[0], pageTextHeight(ctx) / size[1]));
                 host.addImage(img -> {
-                    img.source(data);
+                    // The DOCX writes it as the picture's description; empty means none (the
+                    // engine keeps its default), as Markdown's empty alt marks a decorative image.
+                    img.source(data).altText(node.alt());
                     if (scale < 1.0) {
                         img.size(size[0] * scale, size[1] * scale);
                     }

@@ -206,14 +206,20 @@ public final class FlexmarkAstMapper {
 
     /**
      * Numbers every referenced footnote in a document by the order its first reference
-     * appears. Computed over the whole document so segmented mapping stays consistent.
+     * appears. Computed over the whole document so segmented mapping stays consistent. A note
+     * referenced only inside an image's alt text is numbered after all the others.
      *
      * @param document the full parsed document
      * @return a footnote label→number map
      */
     public Map<String, Integer> numberFootnotes(com.vladsch.flexmark.util.ast.Document document) {
         Map<String, Integer> numbers = new LinkedHashMap<>();
-        assignFootnoteNumbers(document, numbers, new int[]{1});
+        int[] next = {1};
+        assignFootnoteNumbers(document, numbers, next, false);
+        // A [^label] inside an image's alt text is literal text there (plainAlt), so it cites
+        // nothing; a note cited only there is still kept, numbered after every note the text
+        // cites, so no real number moves and no definition's text is lost.
+        assignFootnoteNumbers(document, numbers, next, true);
         return numbers;
     }
 
@@ -244,7 +250,8 @@ public final class FlexmarkAstMapper {
         }
     }
 
-    private void assignFootnoteNumbers(Node node, Map<String, Integer> numbers, int[] next) {
+    private void assignFootnoteNumbers(Node node, Map<String, Integer> numbers, int[] next,
+                                       boolean intoAltTexts) {
         for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
             if (child instanceof Footnote footnote && footnote.getFootnoteBlock() != null) {
                 // Only a DEFINED [^label] gets a number; an undefined one renders as literal text
@@ -254,7 +261,10 @@ public final class FlexmarkAstMapper {
                     numbers.put(label, next[0]++);
                 }
             }
-            assignFootnoteNumbers(child, numbers, next);
+            if (!intoAltTexts && (child instanceof Image || child instanceof ImageRef)) {
+                continue;
+            }
+            assignFootnoteNumbers(child, numbers, next, intoAltTexts);
         }
     }
 
@@ -369,7 +379,7 @@ public final class FlexmarkAstMapper {
         // block image so a theme can render it as a figure rather than text.
         Node first = paragraph.getFirstChild();
         if (first instanceof Image image && first.getNext() == null) {
-            return new ImageNode(image.getUrl().toString(), image.getText().toString(), titleOrNull(image.getTitle()));
+            return new ImageNode(image.getUrl().toString(), plainAlt(image), titleOrNull(image.getTitle()));
         }
         // A standalone [TOC] / [[_TOC_]] line is a table-of-contents marker (an undefined
         // reference otherwise rendered as literal text); the renderer expands it from the headings.
@@ -449,7 +459,7 @@ public final class FlexmarkAstMapper {
             return new LinkRun("mailto:" + email, null, List.of(new TextRun(email)));
         }
         if (node instanceof Image image) {
-            return new ImageRun(image.getUrl().toString(), image.getText().toString(), titleOrNull(image.getTitle()));
+            return new ImageRun(image.getUrl().toString(), plainAlt(image), titleOrNull(image.getTitle()));
         }
         if (node instanceof SoftLineBreak) {
             return new LineBreakRun(false);
@@ -484,7 +494,7 @@ public final class FlexmarkAstMapper {
             // resolve the definition to a real inline image, else fall back to literal source.
             Reference def = imageRef.getReferenceNode(imageRef.getDocument());
             if (def != null) {
-                return new ImageRun(def.getUrl().toString(), imageRef.getText().toString(), titleOrNull(def.getTitle()));
+                return new ImageRun(def.getUrl().toString(), plainAlt(imageRef), titleOrNull(def.getTitle()));
             }
             return new TextRun(imageRef.getChars().toString());
         }
@@ -507,5 +517,65 @@ public final class FlexmarkAstMapper {
         // Unmodelled inline: keep the source so it is surfaced rather than silently lost.
         String raw = node.getChars().toString();
         return raw.isBlank() ? null : new UnsupportedInlineRun(raw);
+    }
+
+    /**
+     * The alt text of an image ({@code ![alt](src)} or a defined {@code ![alt][ref]}) as plain
+     * text: what Markdown makes of the alt, without its formatting. Flexmark has already parsed
+     * the alt as the image's inline children, in the document's own context, so a reference
+     * resolves as it does in the text and nothing is parsed twice.
+     *
+     * <p>Emphasis, strikethrough and links give their text; a code span its code; escapes and
+     * entities their character; a line break a space; an image inside the alt its own alt text,
+     * never a second picture; a tab a space; an emoji shortcode stays {@code :shortcode:}, as
+     * in a heading's plain text (only an emoji picture of the theme's resolver is described by
+     * the emoji character); a footnote reference and an undefined reference stay their literal
+     * source (a note cited only in an alt is numbered after every cited note, see
+     * {@code numberFootnotes}); other inline HTML stays as written.</p>
+     */
+    private static String plainAlt(Node image) {
+        StringBuilder out = new StringBuilder();
+        appendPlainAlt(image, out);
+        // A tab parts words as a space does; the DOCX description would drop it and join them.
+        return out.toString().replace('\t', ' ');
+    }
+
+    private static void appendPlainAlt(Node parent, StringBuilder out) {
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
+            if (child instanceof Text text) {
+                out.append(text.getChars().unescape());
+            } else if (child instanceof Code code) {
+                out.append(code.getText());
+            } else if (child instanceof SoftLineBreak || child instanceof HardLineBreak) {
+                out.append(' ');
+            } else if (child instanceof AutoLink autoLink) {
+                out.append(autoLink.getUrl());
+            } else if (child instanceof MailLink mailLink) {
+                out.append(mailLink.getText());
+            } else if (child instanceof Emoji emoji) {
+                out.append(':').append(emoji.getText()).append(':');
+            } else if (child instanceof HtmlEntity entity) {
+                out.append(decodeEntity(entity.getChars().toString()));
+            } else if (child instanceof TypographicSmarts smarts) {
+                out.append(decodeTypographic(smarts.getTypographicText()));
+            } else if (child instanceof TypographicQuotes quotes) {
+                out.append(decodeTypographic(quotes.getTypographicOpening()));
+                appendPlainAlt(quotes, out);
+                out.append(decodeTypographic(quotes.getTypographicClosing()));
+            } else if (child instanceof Footnote
+                    || child instanceof LinkRef linkRef && linkRef.getReferenceNode(linkRef.getDocument()) == null
+                    || child instanceof ImageRef imageRef && imageRef.getReferenceNode(imageRef.getDocument()) == null) {
+                out.append(child.getChars());
+            } else if (child instanceof HtmlInline inline) {
+                String html = inline.getChars().toString().trim().toLowerCase(Locale.ROOT);
+                boolean lineBreak = html.equals("<br>") || html.equals("<br/>") || html.equals("<br />");
+                out.append(lineBreak ? " " : inline.getChars());
+            } else if (child.hasChildren()) {
+                // Emphasis, strong, strikethrough, a link, a defined reference, an inner image.
+                appendPlainAlt(child, out);
+            } else {
+                out.append(child.getChars());
+            }
+        }
     }
 }
