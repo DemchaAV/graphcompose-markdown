@@ -44,13 +44,13 @@ it — rendered straight to PDF. Open the source and the result:
 <tr>
 <td align="center"><img src="assets/readme/showcase-p1.png" width="250" alt="Showcase — title block, alert, inline emoji, lists"></td>
 <td align="center"><img src="assets/readme/showcase-p2.png" width="250" alt="Showcase — highlighted code, aligned table, colour-coded alerts"></td>
-<td align="center"><img src="assets/readme/showcase-p4.png" width="250" alt="Showcase — an embedded reskinned render and the architecture diagram"></td>
+<td align="center"><img src="assets/readme/showcase-p4.png" width="250" alt="Showcase — an embedded image, a page rendered with the GitHub dark theme"></td>
 </tr>
 </table>
 
 Front-matter title block, headings → PDF outline, inline formatting, autolinks, emoji,
 nested & task lists, syntax-highlighted code, GFM tables, all five GitHub alerts,
-blockquotes, footnotes, `:::` custom blocks and an embedded image — all on those pages.
+blockquotes, footnotes, `:::` custom blocks and an embedded image — all in that one document.
 
 ## Why this library
 
