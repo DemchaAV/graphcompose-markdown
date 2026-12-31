@@ -68,8 +68,12 @@ public final class FootnotesRenderer implements NodeRenderer<FootnotesNode> {
                         rich.linkTo("[" + number + "]", markerStyle, backAnchor);
                         rich.style("  ", markerStyle);
                         ctx.inline().appendInto(rich, first.content(), noteInline);
-                        item.addParagraph(p -> p.rich(rich).textStyle(own).lineSpacing(lineSpacing)
-                                .anchor(noteAnchor));
+                        // The note's first paragraph is built here, not by ParagraphRenderer, so it
+                        // places the back-anchors of the notes it is the first to cite itself, on
+                        // bare sections around it: the paragraph's own anchor is the note's.
+                        List<String> cited = BuiltinRenderers.footnoteBackAnchors(first.content(), ctx);
+                        BuiltinRenderers.nestInAnchors(item, cited, in -> in.addParagraph(p -> p.rich(rich)
+                                .textStyle(own).lineSpacing(lineSpacing).anchor(noteAnchor)));
                         start = 1;
                     } else {
                         RichText rich = RichText.empty();

@@ -351,6 +351,11 @@ public final class RenderContext {
      * is the first to reference a footnote, or {@code null} if the block references
      * no fresh footnote. The footnote's note then links back to this anchor.
      *
+     * <p>Each call marks the anchor it returns placed, so the next call on the same content
+     * returns the block's next fresh footnote: a block that cites several asks until it gets
+     * {@code null} and declares every anchor it got (the built-in renderers keep the first on the
+     * block and put each other one on a bare section around it).</p>
+     *
      * @param content the block's inline content
      * @return the {@code fnref-N} anchor to declare, or {@code null}
      */

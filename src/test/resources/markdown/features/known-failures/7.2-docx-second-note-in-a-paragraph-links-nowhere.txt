@@ -1,2 +1,0 @@
-check: docx.footnotes
-observed: note [3] links back to fnref_3, which no paragraph has
