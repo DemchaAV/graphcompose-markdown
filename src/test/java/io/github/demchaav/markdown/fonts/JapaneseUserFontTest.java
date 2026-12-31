@@ -304,7 +304,7 @@ class JapaneseUserFontTest {
     /**
      * The benchmark without its Japanese line gives the same PDF text and pixels with the user's
      * font registered as without it, and the same DOCX parts but one: the DOCX may also embed the
-     * user's font, whole, for the ◦ and ▪ its Word list levels carry, though no text uses it.
+     * user's font, whole, for the list markers the body font lacks, though no text uses it.
      */
     @Test
     void leavesADocumentWithoutJapaneseAsItWas() throws Exception {
@@ -330,11 +330,14 @@ class JapaneseUserFontTest {
         Map<String, byte[]> afterDocx = unzip(after.toDocxBytes());
         beforeDocx.remove("docProps/core.xml");
         afterDocx.remove("docProps/core.xml");
-        // One thing may differ: a Word list's levels carry their bullets as text in the body font
-        // (the DOCX writer gives every level a bullet, ◦ and ▪ among them, used or not), and the
-        // body font here (Fira Sans) has no ◦ or ▪, so the writer embeds the first fallback that
-        // has them, which is the user font. Nothing names it, and the document is otherwise the
-        // same part for part. A writer that embeds no font for unused bullets passes as well.
+        // One thing may differ: the DOCX writer embeds a fallback for the markers of a Word list
+        // that the body font lacks. The body font here (Fira Sans) has no ◦ or ▪, which a nested
+        // bulleted list uses at its second and third levels, and none of the ☐ and ☑ a task list
+        // carries as its marker's value although its box is drawn; so the writer embeds the first
+        // fallback that has them, which is the user font (about 2.3 MB for Gothic A1). A list of
+        // plain • bullets or a numbered list adds nothing. Nothing names the font, and the
+        // document is otherwise the same part for part. A writer that embeds no font for these
+        // markers passes as well.
         String numbering = new String(afterDocx.get("word/numbering.xml"), StandardCharsets.UTF_8);
         Set<String> added = new TreeSet<>(afterDocx.keySet());
         added.removeAll(beforeDocx.keySet());
