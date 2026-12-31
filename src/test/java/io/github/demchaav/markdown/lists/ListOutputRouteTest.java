@@ -21,8 +21,9 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A numbered list is a Word list in the DOCX, while the PDF, the page images and the diagnostics
- * are those of the one-item-list route, byte for byte: the reference is the same renderer with
+ * A numbered, bulleted or task list is a Word list in the DOCX, while the PDF, the page images
+ * and the diagnostics are those of the one-item-list route, byte for byte: the reference is the
+ * same renderer with
  * engine lists off, whose route is the one the library had before engine lists.
  */
 class ListOutputRouteTest {
@@ -121,14 +122,48 @@ class ListOutputRouteTest {
         return Stream.of(
                 Arguments.of("a footnote cited first in an item", "Intro.\n\n1. Item with a note[^1]\n2. Two\n\n"
                         + "[^1]: The note.\n"),
-                Arguments.of("a loose item with blocks", "Intro.\n\n1. First paragraph.\n\n   Second paragraph.\n\n"
-                        + "   ```java\n   int x = 1;\n   ```\n\n   > A quote inside.\n\n2. Next item\n"),
-                Arguments.of("a loose item with a sub-list", "Intro.\n\n1. One\n\n   - sub a\n   - sub b\n\n2. Two\n"),
                 Arguments.of("a numbered list with tasks", "Intro.\n\n1. [ ] task one\n2. plain two\n3. [x] task three\n"
                         + "4. plain four\n"),
-                Arguments.of("bulleted, three levels", "Intro.\n\n- One " + WRAP + "\n  - Two\n    - Three\n- Back\n"),
-                Arguments.of("tasks", "Intro.\n\n- [ ] Todo task\n- [x] Done task\n"),
                 Arguments.of("tasks and bullets", "Intro.\n\n- [ ] Todo task\n- [x] Done task\n- Plain item\n"));
+    }
+
+    /**
+     * Bulleted lists, task lists and loose lists whose items hold blocks: a Word list in the DOCX
+     * (text bullets, more space around an item's inner blocks), the PDF unchanged.
+     */
+    static Stream<Arguments> bulletedAndLoose() {
+        StringBuilder pageBreak = new StringBuilder(filler());
+        pageBreak.append("- First\n- ");
+        for (int i = 0; i < 300; i++) {
+            pageBreak.append("long").append(i).append(' ');
+        }
+        pageBreak.append("\n- Third\n");
+        return Stream.of(
+                Arguments.of("bulleted, three levels", "Intro.\n\n- One " + WRAP + "\n  - Two\n    - Three\n- Back\n"),
+                Arguments.of("bulleted, four levels", "Intro.\n\n- a\n  - b\n    - c\n      - d\n"),
+                Arguments.of("loose bullets", "Intro.\n\n- One\n\n- Two\n\n- Three\n"),
+                Arguments.of("tasks", "Intro.\n\n- [ ] Todo task\n- [x] Done task\n"),
+                Arguments.of("bullets in a quote", "Intro.\n\n> - In a quote\n> - Second " + WRAP + "\n"),
+                Arguments.of("bullets in a custom block", "Intro.\n\n:::callout tip\n- In a block\n- Second\n:::\n"),
+                Arguments.of("formatted and linked bullets", "Intro.\n\n- **Bold** and *italic*\n"
+                        + "- A [link](https://example.com) and `code`\n"),
+                Arguments.of("a bulleted item over a page break", pageBreak.toString()),
+                Arguments.of("a loose item with blocks", "Intro.\n\n1. First paragraph.\n\n   Second paragraph.\n\n"
+                        + "   ```java\n   int x = 1;\n   ```\n\n   > A quote inside.\n\n2. Next item\n"),
+                Arguments.of("a loose bulleted item with blocks", "Intro.\n\n- First paragraph.\n\n  Second paragraph.\n\n"
+                        + "  | A | B |\n  |---|---|\n  | 1 | 2 |\n\n- Next item\n"),
+                Arguments.of("a loose item with a sub-list", "Intro.\n\n1. One\n\n   - sub a\n   - sub b\n\n2. Two\n"),
+                Arguments.of("a task item with a sub-list", "Intro.\n\n- [ ] Todo\n  - child a\n  - child b\n- [x] Done\n"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("bulletedAndLoose")
+    void aBulletedOrLooseListIsAWordListAndThePdfIsTheOtherRoutesByteForByte(String name, String markdown) {
+        for (MarkdownTheme theme : THEMES) {
+            assertThat(ListRoutes.samePdf(ListRoutes.pdfBefore(theme, markdown), ListRoutes.pdf(theme, markdown)))
+                    .as("the PDF of the other route: " + name).isTrue();
+            assertThat(wordList(ListRoutes.docx(theme, markdown))).as("a Word list: " + name).isTrue();
+        }
     }
 
     @ParameterizedTest(name = "{0}")

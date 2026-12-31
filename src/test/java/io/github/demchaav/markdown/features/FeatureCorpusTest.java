@@ -8,7 +8,6 @@ import io.github.demchaav.markdown.benchmark.KnownFailure;
 import io.github.demchaav.markdown.features.FeatureRenders.Theme;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -27,10 +26,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>A listing names a check, not a rendering: while one rendering of the check still fails as
  * listed, a fix in another (one theme, or one format) leaves the listing in place.</p>
  *
- * <p>Not checked here: how Microsoft Word shows the DOCX and where Word breaks its pages, and the
- * direction of a right-to-left paragraph ({@link #aParagraphThatStartsWithArabicReadsRightToLeft}).
- * Page images are compared by {@code FeatureVisualRegressionTest}; the diagnostics and strict mode
- * by {@link FeatureDiagnosticsTest}.</p>
+ * <p>Not checked here: how Microsoft Word shows the DOCX and where Word breaks its pages. The
+ * direction of a right-to-left paragraph is checked apart, in the PDF
+ * ({@link #aParagraphThatStartsWithArabicReadsRightToLeft}). Page images are compared by
+ * {@code FeatureVisualRegressionTest}; the diagnostics and strict mode by
+ * {@link FeatureDiagnosticsTest}.</p>
  */
 class FeatureCorpusTest {
 
@@ -51,13 +51,8 @@ class FeatureCorpusTest {
         assertThat(BenchmarkVerdict.problems(checks, known)).isEmpty();
     }
 
-    /**
-     * A paragraph that starts with Arabic should read from right to left: its lines end at the
-     * right margin. Not checked yet: the direction of right-to-left paragraphs is not settled, and
-     * this check is turned on once it is.
-     */
+    /** A paragraph that starts with Arabic reads from right to left: its lines end at the right margin. */
     @Test
-    @Disabled("the direction of right-to-left paragraphs is not settled yet; turn this on once it is")
     void aParagraphThatStartsWithArabicReadsRightToLeft() throws Exception {
         MarkdownTheme theme = Theme.EMBEDDED_FONTS.theme;
         FeaturePdf pdf = FeaturePdf.read(MarkdownComposer.create(theme)

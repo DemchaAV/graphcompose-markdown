@@ -27,15 +27,6 @@ final class DocxChecks {
     private static final List<String> TABLE_8_HEADER =
             List.of("ID", "Component", "Module", "Status", "Description");
     private static final List<String> NESTED_TABLE_HEADER = List.of("Parameter", "Value");
-    /**
-     * The list items of the benchmark that are not Word list items yet, in document order: every
-     * bulleted item, and the items of section 9's loose numbered list with more than a paragraph.
-     */
-    private static final List<String> NOT_WORD_LIST_ITEMS_YET = List.of("Currency:", "Mathematics:", "Symbols:",
-            "Punctuation:", "HTML entities:", "Escaped Markdown:", "PDF export", "Embedded fonts",
-            "Presentation generation", "Image rendering", "Important:", "Optional:", "Execute ",
-            "Read the documentation.", "Document preparation", "Initialize the rendering engine.",
-            "Register the required fonts.", "Process document elements.");
     private static final int[] EVERYTHING = {WHOLE, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
 
     private final BenchmarkRenders renders;
@@ -403,11 +394,7 @@ final class DocxChecks {
         return blip != null ? Arrays.toString(docx.media(blip)) : text.substring(0, text.indexOf(task));
     }
 
-    /**
-     * The items that are not Word list items: {@link #NOT_WORD_LIST_ITEMS_YET} when exactly the
-     * items of that list in this document are not, so the observation is the same in every
-     * document that holds some of them; otherwise every such item by name.
-     */
+    /** The items that are not Word list items, each by name. */
     private static String nativeLists(DocxXml docx, List<String> items) {
         List<String> missing = new ArrayList<>();
         for (String item : items) {
@@ -419,13 +406,7 @@ final class DocxChecks {
                 missing.add(item);
             }
         }
-        if (missing.isEmpty()) {
-            return null;
-        }
-        return missing.equals(items.stream().filter(NOT_WORD_LIST_ITEMS_YET::contains).toList())
-                ? "the items not Word list items are exactly this document's share of the bulleted items and "
-                + "the items of a loose list with more than a paragraph: " + String.join(" | ", NOT_WORD_LIST_ITEMS_YET)
-                : "not Word list items: " + String.join(" | ", missing);
+        return missing.isEmpty() ? null : "not Word list items: " + String.join(" | ", missing);
     }
 
     /**

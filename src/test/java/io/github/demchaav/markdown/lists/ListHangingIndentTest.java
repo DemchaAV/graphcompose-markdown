@@ -20,7 +20,8 @@ import static org.assertj.core.api.Assertions.offset;
  * next page, and the blocks after its first paragraph (paragraph, code, quote, table) start
  * where the item's text starts; items numbered 1, 10 and 100, bullets and checkboxes of one
  * list share that edge; three levels each hang at their own text. Within half a point in PDF
- * (glyph and fill positions) and in DOCX (the paragraph's indent and tab, which Word lays out).
+ * (glyph and fill positions) and in DOCX (the paragraph's indent and tab, which Word lays out);
+ * a bulleted Word list's text bullets put its text a few points right of the PDF's, as pinned.
  * Before, every wrapped line and later block started under the marker, 9 to 27 pt left of the
  * text, and items 9 and 10 of one list started their text 6 pt apart.
  */
@@ -238,16 +239,34 @@ class ListHangingIndentTest {
             Element p = ListMarks.docxParagraph(DOCX, word);
             int left = ListMarks.indent(p, "left");
             assertThat(ListMarks.indent(p, "hanging")).as("w:hanging").isPositive();
+            if (p.getElementsByTagName("w:numPr").getLength() > 0) {
+                // A Word list item: Word writes its marker and the tab after it from the list's level.
+                assertThat(ListMarks.tabCharacters(p)).as("no typed tab in a Word list item").isZero();
+                return;
+            }
             assertThat(ListMarks.tabCharacters(p)).as("a tab after the marker").isEqualTo(1);
             assertThat(ListMarks.tabStop(p)).as("tab stop at the text").isEqualTo(left);
         }
 
         @ParameterizedTest(name = "{0}")
-        @CsvSource({"ONEWORD", "TENWORD", "HUNDREDWORD", "BULLETWORD", "TASKWORD", "LEVELONE", "LEVELTWO",
-                "LEVELTHREE"})
+        @CsvSource({"ONEWORD", "TENWORD", "HUNDREDWORD", "BULLETWORD", "TASKWORD"})
         void theTextColumnIsThePdfTextColumn(String word) {
             double pdfColumn = textX(word) - THEME.tokens().page().margin().left();
             assertThat(textColumn(word)).isCloseTo(pdfColumn, offset(TOLERANCE));
+        }
+
+        /**
+         * A bulleted level is a Word list with a text bullet (•, ◦, ▪), wider than the PDF's drawn
+         * bullet, so its text starts a little right of the PDF's: as measured, 0.5, 2.7 and 4.2 pt
+         * at the three levels of this loose list, each level a Word list of its own.
+         */
+        @ParameterizedTest(name = "{0}")
+        @CsvSource({"LEVELONE, 0.53", "LEVELTWO, 2.71", "LEVELTHREE, 4.22"})
+        void aBulletedLevelStartsItsTextWhereItsTextBulletLeavesIt(String word, double right) {
+            double pdfColumn = textX(word) - THEME.tokens().page().margin().left();
+            assertThat(ListMarks.docxParagraph(DOCX, word).getElementsByTagName("w:numPr").getLength())
+                    .as("a Word list item").isOne();
+            assertThat(textColumn(word) - pdfColumn).isCloseTo(right, offset(0.1));
         }
 
         @ParameterizedTest(name = "{0} and {1}")

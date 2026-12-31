@@ -278,13 +278,15 @@ final class FeatureChecks {
                 "each task item, nested ones too, has a box picture: one for done tasks, another for open ones")
                 .on(renders.docx(), FeatureChecks::docxTaskBoxes));
         checks.add(new BenchmarkCheck("docx.list-numbers", Reads.STRUCTURE,
-                "the ordered list counts 7, 8, 9")
+                "the ordered list counts 7, 8, 9, as typed numbers or as Word list numbers")
                 .on(renders.docx(), docx -> {
+                    Map<String, String> wordNumbers = docx.wordNumbers();
                     List<String> wrong = new ArrayList<>();
                     for (String[] item : new String[][]{{"7.", "Item seven"}, {"8.", "Item eight"}, {"9.", "Item nine"}}) {
                         Paragraph p = paragraph(docx, item[1]);
-                        if (p == null || !p.text().startsWith(item[0])) {
-                            wrong.add(item[1] + " is numbered '" + (p == null ? "(missing)" : p.text().split("Item")[0]) + "'");
+                        String number = p == null ? "(missing)" : wordNumbers.getOrDefault(p.text(), p.text().split("Item")[0]);
+                        if (!number.equals(item[0])) {
+                            wrong.add(item[1] + " is numbered '" + number + "'");
                         }
                     }
                     return wrong.isEmpty() ? null : String.join("; ", wrong);
