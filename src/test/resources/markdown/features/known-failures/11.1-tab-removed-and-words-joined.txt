@@ -1,2 +1,0 @@
-check: tab-between-words
-observed: the tab between two words is removed and the words are joined: 'tabhere'

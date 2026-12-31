@@ -316,7 +316,11 @@ public final class FlexmarkAstMapper {
         if (node instanceof YamlFrontMatterBlock) {
             AbstractYamlFrontMatterVisitor visitor = new AbstractYamlFrontMatterVisitor();
             visitor.visit(node);
-            return new FrontMatterNode(visitor.getData());
+            // Its values are shown as text (title, subtitle, author, date): a tab parts words there too.
+            Map<String, List<String>> values = new LinkedHashMap<>();
+            visitor.getData().forEach((key, list) ->
+                    values.put(key, list.stream().map(FlexmarkAstMapper::spaceForTab).toList()));
+            return new FrontMatterNode(values);
         }
         if (node instanceof FootnoteBlock) {
             return null; // definitions are collected and rendered as a Notes section at the end
@@ -433,7 +437,7 @@ public final class FlexmarkAstMapper {
 
     private InlineNode mapInline(Node node) {
         if (node instanceof Text text) {
-            return new TextRun(text.getChars().unescape());
+            return new TextRun(spaceForTab(text.getChars().unescape()));
         }
         if (node instanceof StrongEmphasis strong) {
             return new StrongRun(mapInlines(strong));
@@ -445,14 +449,14 @@ public final class FlexmarkAstMapper {
             return new StrikethroughRun(mapInlines(strikethrough));
         }
         if (node instanceof Code code) {
-            return new CodeRun(code.getText().toString());
+            return new CodeRun(spaceForTab(code.getText().toString()));
         }
         if (node instanceof Link link) {
             return new LinkRun(link.getUrl().toString(), titleOrNull(link.getTitle()), mapInlines(link));
         }
         if (node instanceof AutoLink autoLink) {
             String url = autoLink.getUrl().toString();
-            return new LinkRun(url, null, List.of(new TextRun(url)));
+            return new LinkRun(autolinkTarget(autoLink), null, List.of(new TextRun(url)));
         }
         if (node instanceof MailLink mailLink) {
             String email = mailLink.getText().toString();
@@ -471,7 +475,7 @@ public final class FlexmarkAstMapper {
             Integer number = footnoteNumbers.get().get(footnoteLabel(footnote.getText()));
             // An undefined [^label] was never numbered; render its literal source (CommonMark keeps
             // the brackets) as plain text rather than a dangling superscript with no note to reach.
-            return number != null ? new FootnoteRefRun(number) : new TextRun(footnote.getChars().toString());
+            return number != null ? new FootnoteRefRun(number) : new TextRun(spaceForTab(footnote.getChars().toString()));
         }
         if (node instanceof Emoji emoji) {
             return new EmojiRun(emoji.getText().toString());
@@ -487,7 +491,7 @@ public final class FlexmarkAstMapper {
             // An UNDEFINED reference link (e.g. [TODO], [text][missing]) renders as its literal
             // source in CommonMark — brackets and all. Surface it as plain text, not
             // "unsupported" content, so strict mode does not reject ordinary bracketed text.
-            return new TextRun(linkRef.getChars().toString());
+            return new TextRun(spaceForTab(linkRef.getChars().toString()));
         }
         if (node instanceof ImageRef imageRef) {
             // Same as LinkRef: a defined reference image (![alt][ref]) is left as an ImageRef;
@@ -496,10 +500,10 @@ public final class FlexmarkAstMapper {
             if (def != null) {
                 return new ImageRun(def.getUrl().toString(), plainAlt(imageRef), titleOrNull(def.getTitle()));
             }
-            return new TextRun(imageRef.getChars().toString());
+            return new TextRun(spaceForTab(imageRef.getChars().toString()));
         }
         if (node instanceof HtmlEntity entity) {
-            return new TextRun(decodeEntity(entity.getChars().toString()));
+            return new TextRun(spaceForTab(decodeEntity(entity.getChars().toString())));
         }
         if (node instanceof TypographicSmarts smarts) {
             // Smart punctuation (opt-in): -- / --- / ... as en/em-dash and ellipsis. Flexmark
@@ -520,6 +524,19 @@ public final class FlexmarkAstMapper {
     }
 
     /**
+     * The target of an autolink. A bare {@code www.} address (GFM's extended www autolink, found
+     * in the text without {@code <...>} around it) comes without a scheme, and a target without
+     * one leads nowhere in a PDF or a DOCX, so it links to {@code http://} followed by the
+     * address, as GFM does; the visible text stays as typed. A {@code <...>} autolink and a bare
+     * URL carry their own scheme and keep their target. The address is tested for {@code www.},
+     * not for a missing scheme: {@code www.example.com:8080} reads as one.
+     */
+    private static String autolinkTarget(AutoLink autoLink) {
+        String url = autoLink.getUrl().toString();
+        return autoLink.getOpeningMarker().isEmpty() && url.startsWith("www.") ? "http://" + url : url;
+    }
+
+    /**
      * The alt text of an image ({@code ![alt](src)} or a defined {@code ![alt][ref]}) as plain
      * text: what Markdown makes of the alt, without its formatting. Flexmark has already parsed
      * the alt as the image's inline children, in the document's own context, so a reference
@@ -536,8 +553,18 @@ public final class FlexmarkAstMapper {
     private static String plainAlt(Node image) {
         StringBuilder out = new StringBuilder();
         appendPlainAlt(image, out);
-        // A tab parts words as a space does; the DOCX description would drop it and join them.
-        return out.toString().replace('\t', ' ');
+        return spaceForTab(out.toString());
+    }
+
+    /**
+     * Text with each tab replaced by one space. A tab inside text parts two words as a space
+     * does, but neither output draws it: the PDF and the DOCX drop the character and join the
+     * words. One space for each tab keeps a run of tabs as wide as the same run of spaces typed
+     * in the source. Inline code follows the same rule (a code span is one line, so a tab there
+     * only parts words); a code block keeps its tabs and expands them itself.
+     */
+    private static String spaceForTab(String text) {
+        return text.replace('\t', ' ');
     }
 
     private static void appendPlainAlt(Node parent, StringBuilder out) {

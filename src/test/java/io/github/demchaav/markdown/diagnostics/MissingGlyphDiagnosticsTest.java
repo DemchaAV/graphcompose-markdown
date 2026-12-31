@@ -148,20 +148,32 @@ class MissingGlyphDiagnosticsTest {
 
     @Test
     void removedCharactersAreReportedAndReallyMissingFromPdfAndDocx() throws IOException {
-        String markdown = "pua[] tab[a\tb] unassigned[￿] again[]\n";
+        String markdown = "pua[] bell[a\u0007b] unassigned[￿] again[]\n";
         MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render(markdown);
 
         assertThat(rendered.diagnostics())
                 .extracting(d -> ((RemovedCharacter) d).codePoint(), d -> ((RemovedCharacter) d).occurrences())
-                .containsExactly(tuple(0xE000, 2), tuple((int) '\t', 1), tuple(0xFFFF, 1));
+                .containsExactly(tuple(0xE000, 2), tuple(0x07, 1), tuple(0xFFFF, 1));
         // the excerpt is the paragraph's text around the first occurrence, across inline runs
         assertThat(((RemovedCharacter) rendered.diagnostics().get(1)).excerpt())
-                .isEqualTo("pua[] tab[a\tb] unassigned[￿] aga");
+                .isEqualTo("pua[] bell[a\u0007b] unassigned[￿] aga");
 
         String pdfText = pdfText(rendered.toPdfBytes());
-        assertThat(pdfText).contains("pua[]", "tab[ab]", "unassigned[]");
+        assertThat(pdfText).contains("pua[]", "bell[ab]", "unassigned[]");
         String docx = docxXml(rendered.toDocxBytes());
-        assertThat(docx).contains("<w:t>[]</w:t>", "<w:t>[ab]</w:t>").doesNotContain("", "￿", "\t");
+        assertThat(docx).contains("<w:t>[]</w:t>", "<w:t>[ab]</w:t>").doesNotContain("", "￿", "\u0007");
+    }
+
+    @Test
+    void aTabInTextOrInlineCodeIsASpaceSoNeitherReportedNorMissing() throws IOException {
+        MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render("tab[a\tb] `code\tspan`\n");
+
+        assertThat(rendered.diagnostics()).isEmpty();
+        assertThat(pdfText(rendered.toPdfBytes())).contains("tab[a b] code span");
+        String docx = docxXml(rendered.toDocxBytes());
+        assertThat(docx).doesNotContain("\t");
+        // the code span's chip splits it into runs: read the text the runs hold together
+        assertThat(docx.replaceAll("<[^>]+>", "")).contains("tab[a b] code span");
     }
 
     @Test
