@@ -3,6 +3,8 @@ package io.github.demchaav.markdown.render;
 import com.demcha.compose.document.dsl.ListBuilder;
 import com.demcha.compose.document.dsl.RichText;
 import com.demcha.compose.document.dsl.SectionBuilder;
+import com.demcha.compose.document.node.ListMarker;
+import com.demcha.compose.document.node.ListMarkerRole;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentInsets;
 import com.demcha.compose.document.style.DocumentStroke;
@@ -31,16 +33,19 @@ import java.util.Set;
  * start at that column, and the blocks after an item's first paragraph (paragraphs, code,
  * quotes, tables, nested lists) are indented to it.</p>
  *
- * <p>In a document built for DOCX, a numbered list is one engine list of rich items, which the
- * DOCX output writes as a Word list (a numbering definition, its start and one level per
- * depth): the item's first paragraph is the item's text, its later blocks are the item's
- * blocks, and a nested numbered list that ends the item is its sub-items when it is an engine
- * list itself and starts as the other lists at its depth (otherwise it is one of the item's
- * blocks, in its place). A numbered list stays on the other route when the engine list would
- * change it: an item's first paragraph places a footnote's back-anchor (an engine item has no
- * anchor), the list holds task items (the engine numbers only the items that are not tasks), or
- * a loose list holds an item with more than its first paragraph (the engine has one spacing for
- * between items and inside an item). A bulleted list takes that route too.</p>
+ * <p>In a document built for DOCX, a list is one engine list of rich items, which the DOCX
+ * output writes as a Word list (a numbering definition, its start and one level per depth): the
+ * item's first paragraph is the item's text, its later blocks are the item's blocks, and a
+ * nested list that ends the item is its sub-items when it is an engine list itself and is shaped
+ * as the other lists at its depth (otherwise it is one of the item's blocks, in its place). A
+ * numbered item's marker is its number; a bulleted item's is a text bullet by depth
+ * ({@code •}, {@code ◦}, {@code ▪}, then again), since a drawn bullet cannot be a Word list
+ * marker; a task item's is the drawn box. A loose list spaces the blocks inside an item as it
+ * spaces its items (the engine has one spacing for both). A list stays on the other route when
+ * the engine list would change it: an item's first paragraph places a footnote's back-anchor
+ * (an engine item has no anchor), a numbered list holds task items (the engine numbers only the
+ * items that are not tasks), or a bulleted list mixes task and plain items (the engine gives
+ * them two text columns).</p>
  *
  * <p>The PDF, the page images and the diagnostics check are built on the other route alone, so
  * they do not change: the engine list breaks pages differently (an item that does not fit
@@ -63,6 +68,13 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
     /** The levels a Word list has. */
     private static final int WORD_LEVELS = 9;
 
+    /**
+     * The text bullets of a Word list, by depth (0, 1, 2, then again), in the order of the drawn
+     * bullets of the PDF (disc, ring, diamond). Only an engine list, built for DOCX alone, has
+     * them.
+     */
+    static final List<String> WORD_BULLETS = List.of("\u2022", "\u25E6", "\u25AA");
+
     /** The blank gap between a marker and its item text, the same for every kind of marker. */
     private static final String MARKER_GAP = "  ";
 
@@ -75,7 +87,7 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
     /** The diamond bullet's size (depth 2, 5, …), against the body size. */
     private static final double DIAMOND = 0.42;
 
-    /** Whether numbered lists may take the engine-list route; always, outside tests. */
+    /** Whether lists may take the engine-list route; always, outside tests. */
     private final boolean engineLists;
 
     /** The list renderer the built-in renderers register. */
@@ -108,18 +120,17 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
 
     /**
      * Whether this list is rendered as one engine list when the document is built for DOCX: a
-     * numbered list whose Word list keeps its links, numbers and spacing. Nested lists are judged
-     * on their own.
+     * list whose Word list keeps its links, numbers, task boxes and text column. Nested lists
+     * are judged on their own.
      */
     private static boolean isEngineList(ListNode node, RenderContext ctx) {
-        if (!node.ordered()) {
-            return false;
-        }
-        boolean blocks = false;
+        boolean tasks = false;
+        boolean plain = false;
         for (ListItemNode item : node.items()) {
             if (item.isTask()) {
-                // the engine numbers only the items that are not tasks.
-                return false;
+                tasks = true;
+            } else {
+                plain = true;
             }
             List<MarkdownNode> content = item.content();
             if (!content.isEmpty() && content.get(0) instanceof ParagraphNode first
@@ -127,12 +138,13 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
                 // the item's first paragraph places a footnote's back-anchor; an engine item has none.
                 return false;
             }
-            int lead = !content.isEmpty() && content.get(0) instanceof ParagraphNode ? 1 : 0;
-            blocks |= content.size() > lead;
         }
-        // a loose list with an item of more than one block; the engine has one spacing for
-        // between items and inside an item.
-        return !(node.loose() && blocks);
+        if (node.ordered()) {
+            // the engine numbers only the items that are not tasks.
+            return !tasks;
+        }
+        // task and plain items mixed: the engine gives the boxes and the bullets two text columns.
+        return !(tasks && plain);
     }
 
     // ------------------------------------------------------------------ one engine list
@@ -164,10 +176,10 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
      * is a block of its item, on its own route.
      *
      * <p>The DOCX output makes one Word level of each depth only when every group of items at it
-     * has the same format and start (otherwise the whole list is written as paragraphs). So a
-     * nested list joins only when it starts at the number the first list that joined at its depth
-     * starts at. Word has nine levels; a list deeper than that in one engine list is a block
-     * too.</p>
+     * has the same marker shape: numbered alike and from the same start, or bulleted alike
+     * (otherwise the whole list is written as paragraphs). So a nested list joins only when it is
+     * shaped as the first list that joined at its depth. Word has nine levels; a list deeper than
+     * that in one engine list is a block too.</p>
      */
     private static Set<ListNode> joinedSubLists(ListNode root, RenderContext ctx) {
         Set<ListNode> joined = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -175,7 +187,7 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
         return joined;
     }
 
-    private static void plan(ListNode node, int level, Map<Integer, Integer> starts, Set<ListNode> joined,
+    private static void plan(ListNode node, int level, Map<Integer, List<Object>> shapes, Set<ListNode> joined,
                              RenderContext ctx) {
         if (level + 1 >= WORD_LEVELS) {
             return;
@@ -185,13 +197,19 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
             int lead = !content.isEmpty() && content.get(0) instanceof ParagraphNode ? 1 : 0;
             if (content.size() > lead && content.get(content.size() - 1) instanceof ListNode nested
                     && joins(node, nested, ctx)) {
-                Integer first = starts.putIfAbsent(level + 1, nested.startNumber());
-                if (first == null || first == nested.startNumber()) {
+                List<Object> shape = shape(nested);
+                List<Object> first = shapes.putIfAbsent(level + 1, shape);
+                if (first == null || first.equals(shape)) {
                     joined.add(nested);
-                    plan(nested, level + 1, starts, joined, ctx);
+                    plan(nested, level + 1, shapes, joined, ctx);
                 }
             }
         }
+    }
+
+    /** What the groups of items at one Word level must have alike: numbered or not, and the start. */
+    private static List<Object> shape(ListNode node) {
+        return List.of(node.ordered(), node.ordered() ? node.startNumber() : 0);
     }
 
     /** The widest marker of a list, measured as {@link #measureMarkers} measures each one. */
@@ -211,7 +229,9 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
      */
     private void fill(ListBuilder list, ListNode node, RenderContext ctx, int depth, double markerX,
                       DocumentTextStyle markerStyle, double gap, Set<ListNode> joined) {
-        list.numbered().start(node.startNumber());
+        if (node.ordered()) {
+            list.numbered().start(node.startNumber());
+        }
         double textIndent = markerX + widestMarker(node, depth, markerStyle, ctx) + gap;
         RenderContext childCtx = ctx.withAvailableWidth(ctx.availableWidth() - textIndent);
         for (ListItemNode item : node.items()) {
@@ -233,6 +253,12 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
             ListNode sub = subItems;
             list.item(spec -> {
                 spec.rich(runs -> runs.append(text));
+                if (item.isTask()) {
+                    spec.marker(taskMarker(item, ctx));
+                } else if (!node.ordered()) {
+                    // a text bullet: a Word list marker is text, where the PDF draws a shape.
+                    spec.marker(ListMarker.custom(WORD_BULLETS.get(depth % WORD_BULLETS.size())));
+                }
                 if (from < to) {
                     spec.blocks(blocks -> {
                         for (int i = from; i < to; i++) {
@@ -258,10 +284,22 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
     /**
      * Whether a nested list that ends an item may be the item's sub-items, before the shape of
      * its level is compared ({@link #joinedSubLists}): it is an engine list itself and has the
-     * same spacing as its parent (both tight; the engine spaces sub-items as the list).
+     * same spacing as its parent (both tight; the engine spaces sub-items as the list), and
+     * neither holds task items (the DOCX output writes task levels as a Word list of their own,
+     * whose indents are the parent's, too narrow for the box).
      */
     private static boolean joins(ListNode parent, ListNode nested, RenderContext ctx) {
-        return !parent.loose() && !nested.loose() && isEngineList(nested, ctx);
+        return !parent.loose() && !nested.loose() && !hasTasks(parent) && !hasTasks(nested)
+                && isEngineList(nested, ctx);
+    }
+
+    private static boolean hasTasks(ListNode node) {
+        for (ListItemNode item : node.items()) {
+            if (item.isTask()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ one-item lists
@@ -417,10 +455,7 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
         double base = ctx.tokens().typography().bodySize();
         DocumentColor color = ctx.styles().list().markerColor();
         if (item.isTask()) {
-            boolean checked = Boolean.TRUE.equals(item.checked());
-            DocumentColor accent = ctx.tokens().colors().accent();
-            rich.checkbox(base * CHECKBOX, checked, ShapeOutline.CheckmarkStyle.HEAVY,
-                    checked ? accent : color, accent);
+            appendCheckbox(rich, Boolean.TRUE.equals(item.checked()), ctx);
         } else if (ordered) {
             rich.style(orderedMarker, markerStyle);
         } else if (depth % 3 == 1) {
@@ -430,6 +465,23 @@ public final class ListRenderer implements NodeRenderer<ListNode> {
         } else {
             rich.dot(base * DISC, color);
         }
+    }
+
+    /** A task item's checkbox, ticked or not, as both routes draw it. */
+    private static void appendCheckbox(RichText rich, boolean checked, RenderContext ctx) {
+        double base = ctx.tokens().typography().bodySize();
+        DocumentColor color = ctx.styles().list().markerColor();
+        DocumentColor accent = ctx.tokens().colors().accent();
+        rich.checkbox(base * CHECKBOX, checked, ShapeOutline.CheckmarkStyle.HEAVY,
+                checked ? accent : color, accent);
+    }
+
+    /** A task item's drawn checkbox, the one the other route draws, as an engine task marker. */
+    private static ListMarker taskMarker(ListItemNode item, RenderContext ctx) {
+        boolean checked = Boolean.TRUE.equals(item.checked());
+        RichText box = RichText.empty();
+        appendCheckbox(box, checked, ctx);
+        return new ListMarker(checked ? "\u2611" : "\u2610", box.runs(), new ListMarkerRole.Checkbox(checked));
     }
 
     /** The size of the bullet at a nesting depth, against the body size. */

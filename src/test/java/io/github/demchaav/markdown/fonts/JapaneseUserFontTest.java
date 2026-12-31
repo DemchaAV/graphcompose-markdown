@@ -302,8 +302,9 @@ class JapaneseUserFontTest {
     // ------------------------------------------------------------------ without Japanese
 
     /**
-     * The benchmark without its Japanese line gives the same PDF text and pixels, and the same
-     * DOCX parts, with the user's font registered as without it; the DOCX does not gain it.
+     * The benchmark without its Japanese line gives the same PDF text and pixels with the user's
+     * font registered as without it, and the same DOCX parts but one: the DOCX may also embed the
+     * user's font, whole, for the list markers the body font lacks, though no text uses it.
      */
     @Test
     void leavesADocumentWithoutJapaneseAsItWas() throws Exception {
@@ -329,12 +330,47 @@ class JapaneseUserFontTest {
         Map<String, byte[]> afterDocx = unzip(after.toDocxBytes());
         beforeDocx.remove("docProps/core.xml");
         afterDocx.remove("docProps/core.xml");
-        assertThat(afterDocx.keySet()).isEqualTo(beforeDocx.keySet());
+        // One thing may differ: the DOCX writer embeds a fallback for the markers of a Word list
+        // that the body font lacks. The body font here (Fira Sans) has no ◦ or ▪, which a nested
+        // bulleted list uses at its second and third levels, and none of the ☐ and ☑ a task list
+        // carries as its marker's value although its box is drawn; so the writer embeds the first
+        // fallback that has them, which is the user font (about 2.3 MB for Gothic A1). A list of
+        // plain • bullets or a numbered list adds nothing. Nothing names the font, and the
+        // document is otherwise the same part for part. A writer that embeds no font for these
+        // markers passes as well.
+        String numbering = new String(afterDocx.get("word/numbering.xml"), StandardCharsets.UTF_8);
+        Set<String> added = new TreeSet<>(afterDocx.keySet());
+        added.removeAll(beforeDocx.keySet());
+        assertThat(added).as("the parts added").hasSizeLessThanOrEqualTo(1)
+                .allMatch(part -> part.matches("word/fonts/font\\d+\\.odttf"));
+        if (!added.isEmpty()) {
+            assertThat(numbering).as("the bullets the user font is embedded for").contains("\u25E6", "\u25AA");
+        }
+        assertThat(afterDocx.keySet()).as("no part removed").containsAll(beforeDocx.keySet());
+        String fontFile = added.isEmpty() ? "\u0000" : added.iterator().next().substring("word/".length());
         for (String part : beforeDocx.keySet()) {
+            if (part.equals("word/fontTable.xml")) {
+                continue;
+            }
+            if (part.equals("word/_rels/fontTable.xml.rels")) {
+                assertThat(new String(afterDocx.get(part), StandardCharsets.UTF_8)
+                        .replaceFirst("<Relationship [^>]*Target=\"" + Pattern.quote(fontFile) + "\"[^>]*/>", ""))
+                        .as("the font table's links but for the font added")
+                        .isEqualTo(new String(beforeDocx.get(part), StandardCharsets.UTF_8));
+                continue;
+            }
             assertThat(afterDocx.get(part)).as(part).isEqualTo(beforeDocx.get(part));
         }
-        assertThat(new String(afterDocx.get("word/fontTable.xml"), StandardCharsets.UTF_8))
-                .doesNotContain(USER_FAMILY);
+        String fontTable = new String(afterDocx.get("word/fontTable.xml"), StandardCharsets.UTF_8);
+        assertThat(withoutFont(fontTable, USER_FAMILY)).as("the font table but for the user font")
+                .isEqualTo(new String(beforeDocx.get("word/fontTable.xml"), StandardCharsets.UTF_8));
+        assertThat(new String(afterDocx.get("word/document.xml"), StandardCharsets.UTF_8) + numbering)
+                .as("no run or list level names the user font").doesNotContain(USER_FAMILY);
+    }
+
+    /** {@code fontTable} without the {@code w:font} entry of {@code family}. */
+    private static String withoutFont(String fontTable, String family) {
+        return fontTable.replaceFirst("(?s)<w:font w:name=\"" + Pattern.quote(family) + "\">.*?</w:font>", "");
     }
 
     // ------------------------------------------------------------------ helpers

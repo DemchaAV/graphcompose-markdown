@@ -2,6 +2,8 @@ package io.github.demchaav.markdown.docx;
 
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
+import io.github.demchaav.markdown.theme.MarkdownTheme;
+import io.github.demchaav.markdown.theme.packs.EmbeddedFontsTheme;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -25,12 +27,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * Markdown lists the engine draws as one list are Word lists in DOCX: each item a paragraph with
- * numbering properties, one numbering definition per list, its levels, formats and start in
- * {@code numbering.xml}. The lists the engine cannot draw the same stay paragraphs, each for its
- * reason, which is asserted here: what the engine list would lose.
+ * numbering properties, one numbering definition per list, its levels, formats (numbers, text
+ * bullets, or none for task boxes) and start in {@code numbering.xml}. The lists the engine
+ * cannot draw the same stay paragraphs, each for its reason, which is asserted here: what the
+ * engine list would lose.
  */
 class NativeDocxListTest {
 
@@ -132,11 +136,23 @@ class NativeDocxListTest {
             assertThat(tenth.numId()).isNotNull().isNotEqualTo(levels.get(0).numId());
         }
 
+        /**
+         * A task child is a Word list of its own, in its item's place, its boxes drawn: Word would
+         * give a task level of the parent's list the parent's narrow indents.
+         */
         @Test
-        void aTaskChildOfANumberedListLeavesItsParentAWordList() {
+        void aTaskChildOfANumberedListIsAWordListOfItsOwn() {
             Docx docx = Docx.of("1. One\n   - [ ] task\n   - [x] done\n2. Two\n");
-            assertThat(docx.items("One", "Two")).extracting(Para::numId).doesNotContainNull();
-            assertThat(docx.items("task", "done")).extracting(Para::numId).containsOnlyNulls();
+            List<Para> parent = docx.items("One", "Two");
+            assertThat(parent).extracting(Para::numId).containsOnly(parent.get(0).numId()).doesNotContainNull();
+            List<Para> tasks = docx.items("task", "done");
+            assertThat(tasks).extracting(Para::numId).containsOnly(tasks.get(0).numId()).doesNotContainNull()
+                    .doesNotContain(parent.get(0).numId());
+            assertThat(tasks).allSatisfy(p -> assertThat(p.drawing()).isTrue());
+            // the box and its gap hang as in a task list of its own, right of the parent's text
+            int boxHanging = indent(Docx.of("- [ ] open\n").item("open"), "hanging");
+            assertThat(tasks).allSatisfy(p -> assertThat(indent(p, "hanging")).isEqualTo(boxHanging));
+            assertThat(indent(tasks.get(0), "left") - boxHanging).isGreaterThanOrEqualTo(indent(parent.get(0), "left"));
         }
 
         @Test
@@ -217,19 +233,192 @@ class NativeDocxListTest {
     }
 
     @Nested
-    class ListsThatStayParagraphs {
+    class BulletedLists {
 
+        /** One Word list; levels 1, 2 and 3 have the text bullets •, ◦ and ▪, in bullet format. */
         @Test
-        void aBulletedListStaysParagraphsWithItsDrawnBullets() {
-            Docx docx = Docx.of("- one\n- two\n");
-            assertThat(docx.items("one", "two")).extracting(Para::numId).containsOnlyNulls();
+        void threeLevelsAreThreeLevelsOfOneListWithTheirTextBullets() {
+            Docx docx = Docx.of("- One\n  - Two\n    - Three\n- Back\n");
+            List<Para> items = docx.items("One", "Two", "Three", "Back");
+            assertThat(items).extracting(Para::numId).containsOnly(items.get(0).numId()).doesNotContainNull();
+            assertThat(items).extracting(Para::ilvl).containsExactly(0, 1, 2, 0);
+            assertThat(items.subList(0, 3)).extracting(docx::level).containsExactly(
+                    new Level("bullet", "\u2022", 1), new Level("bullet", "\u25E6", 1), new Level("bullet", "\u25AA", 1));
+            assertThat(items).allSatisfy(p -> assertThat(p.drawing()).as("no drawn bullet").isFalse());
+        }
+
+        /** The fourth level starts the bullets again: •. */
+        @Test
+        void theFourthLevelHasTheFirstBulletAgain() {
+            Docx docx = Docx.of("- a\n  - b\n    - c\n      - d\n");
+            Para fourth = docx.item("d");
+            assertThat(fourth.ilvl()).isEqualTo(3);
+            assertThat(docx.level(fourth).text()).isEqualTo("\u2022");
+        }
+
+        /** Word has one shape per level: a numbered level under bullets, bullets under numbers. */
+        @Test
+        void bulletedAndNumberedLevelsMixInOneList() {
+            Docx docx = Docx.of("1. One\n   - child a\n   - child b\n2. Two\n   - child c\n");
+            List<Para> items = docx.items("One", "child a", "child b", "Two", "child c");
+            assertThat(items).extracting(Para::numId).containsOnly(items.get(0).numId());
+            assertThat(items).extracting(Para::ilvl).containsExactly(0, 1, 1, 0, 1);
+            assertThat(docx.level(items.get(0)).format()).isEqualTo("decimal");
+            assertThat(docx.level(items.get(1))).isEqualTo(new Level("bullet", "\u25E6", 1));
+
+            Docx other = Docx.of("- One\n  1. child a\n  2. child b\n- Two\n");
+            List<Para> others = other.items("One", "child a", "child b", "Two");
+            assertThat(others).extracting(Para::numId).containsOnly(others.get(0).numId());
+            assertThat(others).extracting(Para::ilvl).containsExactly(0, 1, 1, 0);
+            assertThat(other.level(others.get(0))).isEqualTo(new Level("bullet", "\u2022", 1));
+            assertThat(other.level(others.get(1))).isEqualTo(new Level("decimal", "%2.", 1));
+        }
+
+        /** Sub-lists of one depth shaped unalike: the first joins, the other is a Word list of its own. */
+        @Test
+        void aSubListShapedUnlikeTheFirstAtItsDepthIsAWordListOfItsOwn() {
+            Docx docx = Docx.of("1. a\n   - x\n2. b\n   1. y\n   2. z\n");
+            List<Para> joined = docx.items("a", "x", "b");
+            assertThat(joined).extracting(Para::numId).containsOnly(joined.get(0).numId());
+            assertThat(joined).extracting(Para::ilvl).containsExactly(0, 1, 0);
+            List<Para> own = docx.items("y", "z");
+            assertThat(own).extracting(Para::numId).containsOnly(own.get(0).numId()).doesNotContainNull()
+                    .doesNotContain(joined.get(0).numId());
+            assertThat(own).extracting(Para::ilvl).containsOnly(0);
+            assertThat(docx.level(own.get(0)).format()).isEqualTo("decimal");
         }
 
         @Test
-        void aTaskListStaysParagraphsWithItsDrawnBoxes() {
+        void formattingAndLinksAreKept() {
+            Docx docx = Docx.of("- **Bold** start\n- A [link](https://example.com) here\n");
+            Element bold = docx.item("Bold start").element();
+            assertThat(docx.item("Bold start").numId()).isNotNull();
+            assertThat(runsWith(bold, "b")).anySatisfy(t -> assertThat(t).contains("Bold"));
+            Para link = docx.item("A link here");
+            assertThat(link.numId()).isNotNull();
+            assertThat(link.element().getElementsByTagNameNS(W, "hyperlink").getLength()).isEqualTo(1);
+        }
+
+        @Test
+        void aFootnoteCitedInABlockOfABulletedItemKeepsItsWayBack() {
+            Docx docx = Docx.of("- Text\n  > quoted[^1]\n- Next\n\n[^1]: The note.\n");
+            assertThat(docx.items("Text", "Next")).extracting(Para::numId).doesNotContainNull();
+            docx.keepsFootnoteBothWays();
+        }
+
+        /** An engine item has no anchor, so a bulleted list citing a footnote first stays paragraphs. */
+        @Test
+        void aBulletedItemThatCitesAFootnoteFirstKeepsItsBackAnchor() {
+            Docx docx = Docx.of("- Item with a note[^1]\n- Two\n\n[^1]: The note.\n");
+            assertThat(docx.items("Item with a note", "Two")).extracting(Para::numId).containsOnlyNulls();
+            docx.keepsFootnoteBothWays();
+        }
+
+        /** A task list is a Word list whose level shows no number or bullet; its boxes stay drawn. */
+        @Test
+        void aTaskListIsAWordListWithItsDrawnBoxes() {
             Docx docx = Docx.of("- [ ] open\n- [x] done\n");
-            assertThat(docx.items("open", "done")).extracting(Para::numId).containsOnlyNulls();
-            assertThat(docx.items("open", "done")).allSatisfy(p -> assertThat(p.drawing()).isTrue());
+            List<Para> tasks = docx.items("open", "done");
+            assertThat(tasks).extracting(Para::numId).containsOnly(tasks.get(0).numId()).doesNotContainNull();
+            assertThat(docx.level(tasks.get(0)).format()).isEqualTo("none");
+            assertThat(tasks).allSatisfy(p -> assertThat(p.drawing()).as("a drawn box").isTrue());
+        }
+
+        /**
+         * A long bulleted item that reaches past the bottom of a page has the line pitch of a long
+         * body paragraph, as a numbered one has.
+         */
+        @Test
+        void aLongItemAtAPageBottomHasTheLinePitchOfALongParagraph() {
+            StringBuilder markdown = new StringBuilder();
+            for (int i = 1; i <= 33; i++) {
+                markdown.append("Filler paragraph ").append(i).append(".\n\n");
+            }
+            StringBuilder words = new StringBuilder();
+            for (int i = 0; i < 300; i++) {
+                words.append("long").append(i).append(' ');
+            }
+            markdown.append("- First\n- Item ").append(words).append("\n- Third\n\nParagraph ").append(words).append('\n');
+            Docx docx = Docx.of(markdown.toString());
+            Para item = docx.paragraph("Item long0");
+            assertThat(line(item)).as("the item's exact line pitch, in twips")
+                    .isCloseTo(line(docx.paragraph("Paragraph long0")), org.assertj.core.data.Offset.offset(5));
+            assertThat(item.numId()).isNotNull();
+        }
+
+        /**
+         * The text bullets are written to the DOCX layout without a skipped layout and without a
+         * replacement '?', and strict mode writes the file, in the default and embedded-fonts themes.
+         */
+        @Test
+        void theTextBulletsAreWrittenAsTheyAre() {
+            String markdown = "- One\n  - Two\n    - Three\n";
+            for (MarkdownTheme theme : List.of(DefaultMarkdownTheme.light(), EmbeddedFontsTheme.light())) {
+                MarkdownComposer.Rendered rendered = MarkdownComposer.builder().theme(theme).build().render(markdown);
+                Docx docx = Docx.read(rendered.toDocxBytes());
+                assertThat(rendered.diagnostics()).as("diagnostics").isEmpty();
+                assertThat(docx.items("One", "Two", "Three")).extracting(docx::level).extracting(Level::text)
+                        .containsExactly("\u2022", "\u25E6", "\u25AA");
+                assertThat(docx.texts()).noneMatch(t -> t.contains("?"));
+                assertThatCode(() -> MarkdownComposer.builder().theme(theme).strictMode(true).build()
+                        .render(markdown).toDocxBytes()).doesNotThrowAnyException();
+            }
+        }
+    }
+
+    @Nested
+    class LooseLists {
+
+        /**
+         * A loose item's blocks follow its text, in order, before the next item; the items are
+         * Word list items, the blocks are not.
+         */
+        @Test
+        void aLooseNumberedItemKeepsEveryBlockInOrder() {
+            Docx docx = Docx.of("1. First.\n\n   SECONDPARA\n\n   ```\n   CODELINE\n   ```\n\n   > QUOTED\n\n"
+                    + "   | HEAD |\n   |---|\n   | CELL |\n\n2. Next\n");
+            assertThat(docx.items("First.", "Next")).extracting(Para::numId).doesNotContainNull()
+                    .containsOnly(docx.item("First.").numId());
+            assertThat(docx.texts()).containsSubsequence("First.", "SECONDPARA", "CODELINE", "QUOTED", "HEAD", "CELL",
+                    "Next");
+            for (String block : List.of("SECONDPARA", "CODELINE", "QUOTED", "HEAD")) {
+                assertThat(docx.paragraph(block).numId()).as(block).isNull();
+            }
+        }
+
+        @Test
+        void aLooseBulletedItemKeepsEveryBlockInOrder() {
+            Docx docx = Docx.of("- First.\n\n  SECONDPARA\n\n  > QUOTED\n\n- Next\n");
+            assertThat(docx.items("First.", "Next")).extracting(Para::numId).doesNotContainNull();
+            assertThat(docx.level(docx.item("First."))).isEqualTo(new Level("bullet", "\u2022", 1));
+            assertThat(docx.texts()).containsSubsequence("First.", "SECONDPARA", "QUOTED", "Next");
+            assertThat(docx.paragraph("SECONDPARA").numId()).isNull();
+        }
+
+        /** A loose list's sub-list is one of its item's blocks, a Word list of its own, in its place. */
+        @Test
+        void aLooseItemsSubListIsAWordListOfItsOwnInItsPlace() {
+            Docx docx = Docx.of("1. One\n\n   - sub a\n   - sub b\n\n2. Two\n");
+            List<Para> parent = docx.items("One", "Two");
+            assertThat(parent).extracting(Para::numId).containsOnly(parent.get(0).numId()).doesNotContainNull();
+            List<Para> sub = docx.items("sub a", "sub b");
+            assertThat(sub).extracting(Para::numId).containsOnly(sub.get(0).numId()).doesNotContainNull()
+                    .doesNotContain(parent.get(0).numId());
+            assertThat(docx.texts()).containsSubsequence("One", "sub a", "sub b", "Two");
+            // its bullet is the one of its depth in the document, not of the first level of a list
+            assertThat(docx.level(sub.get(0))).isEqualTo(new Level("bullet", "\u25E6", 1));
+        }
+    }
+
+    @Nested
+    class ListsThatStayParagraphs {
+
+        /** Task and plain items in one bulleted list: the engine gives them two text columns. */
+        @Test
+        void aBulletedListMixingTasksAndPlainItemsStaysParagraphs() {
+            Docx docx = Docx.of("- [ ] open\n- plain\n- [x] done\n");
+            assertThat(docx.items("open", "plain", "done")).extracting(Para::numId).containsOnlyNulls();
+            assertThat(docx.items("open", "plain", "done")).allSatisfy(p -> assertThat(p.drawing()).isTrue());
         }
 
         /** An engine item has no anchor, so a footnote first cited in it would lose its way back. */
@@ -255,16 +444,9 @@ class NativeDocxListTest {
         /** A list's child that can be an engine list is one inside a parent that cannot. */
         @Test
         void aNumberedChildOfAParagraphListIsAWordList() {
-            Docx docx = Docx.of("- One\n  1. child a\n  2. child b\n- Two\n");
+            Docx docx = Docx.of("- [ ] One\n- Two\n  1. child a\n  2. child b\n");
             assertThat(docx.items("One", "Two")).extracting(Para::numId).containsOnlyNulls();
             assertThat(docx.items("child a", "child b")).extracting(Para::numId).doesNotContainNull();
-        }
-
-        /** A loose list with blocks: the engine has one spacing for between items and inside an item. */
-        @Test
-        void aLooseListWithBlocksStaysParagraphs() {
-            Docx docx = Docx.of("1. First.\n\n   Second paragraph.\n\n2. Next\n");
-            assertThat(docx.items("First.", "Next")).extracting(Para::numId).containsOnlyNulls();
         }
 
         /** Tasks in a numbered list: the engine numbers only the other items, so numbers would change. */
@@ -312,6 +494,16 @@ class NativeDocxListTest {
         Element first = (Element) spacing.item(0);
         assertThat(first.getAttributeNS(W, "lineRule")).as("line rule of " + paragraph.text()).isEqualTo("exact");
         return Integer.parseInt(first.getAttributeNS(W, "line"));
+    }
+
+    /** A paragraph's {@code w:ind} attribute in twips, 0 when it has none. */
+    static int indent(Para paragraph, String attribute) {
+        NodeList ind = paragraph.element().getElementsByTagNameNS(W, "ind");
+        if (ind.getLength() == 0) {
+            return 0;
+        }
+        String value = ((Element) ind.item(0)).getAttributeNS(W, attribute);
+        return value.isEmpty() ? 0 : Integer.parseInt(value);
     }
 
     /** One level of a numbering definition. */
