@@ -48,7 +48,7 @@ checks that each generator is opt-in), and the showcase must render with no diag
 exercises every hard case; it is never edited to make a run pass. `BenchmarkCorpusTest`
 renders it to PDF and DOCX and accepts **exactly** the failures listed in
 `src/test/resources/markdown/benchmark/known-failures/`. Each listing is one file, named
-`<section>-<what>.txt` (for example `1.5-pdf-cyrillic-missing.txt`), with two lines:
+`<section>-<what>.txt` (for example `1.6-pdf-japanese-missing.txt`), with two lines:
 
 ```text
 check: <the id of one check>

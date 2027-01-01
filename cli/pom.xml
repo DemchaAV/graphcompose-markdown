@@ -73,7 +73,8 @@
             <artifactId>graph-compose-render-docx</artifactId>
             <version>${graphcompose.version}</version>
         </dependency>
-        <!-- Needed only for the JetBrains Mono code-font option (graph-compose-fonts). -->
+        <!-- graph-compose-fonts: the JetBrains Mono code-font option, and the PDF fallback that draws
+             Cyrillic, Greek and symbols the built-in fonts lack. 1.0.0 has no Amiri, so Arabic stays '?'. -->
         <dependency>
             <groupId>io.github.demchaav</groupId>
             <artifactId>graph-compose-fonts</artifactId>

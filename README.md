@@ -67,8 +67,9 @@ blockquotes, footnotes, `:::` custom blocks and an embedded image — all in tha
   dependency for the default).
 - **Real PDF layout** — pagination, keep-together panels, GFM tables, vector list
   markers and footnotes, all from the GraphCompose engine.
-- **No mandatory font artifact.** The default themes use the PDF base-14 fonts;
-  embedded fonts (Fira Sans, Lato, JetBrains Mono) are opt-in.
+- **No mandatory font artifact.** The default themes use the PDF base-14 fonts, enough for
+  English; add the optional `graph-compose-fonts` and their PDF also draws Cyrillic, Greek,
+  Arabic and symbols. Embedded fonts (Fira Sans, Lato, JetBrains Mono) are opt-in.
 - **Nothing lost silently.** `Rendered.diagnostics()` lists what a document cannot keep
   as written, including a table body row taller than a page whose end the PDF cuts off;
   strict mode refuses such a document instead.
@@ -96,6 +97,21 @@ the engine version this library release uses (2.5.3 for 0.5.0):
     <groupId>io.github.demchaav</groupId>
     <artifactId>graph-compose-render-docx</artifactId>
     <version>2.5.3</version>
+</dependency>
+```
+
+**Cyrillic, Greek, Arabic and symbols in the PDF:** add `io.github.demchaav:graph-compose-fonts`
+— nothing else. The default theme, and every theme on the built-in fonts, then draws them
+(`₴ ≤ ≥ ≠ → ←` too) in bundled fonts. It stays optional: English text needs no font artifact,
+and a DOCX does not need it (Word chooses the font). The same artifact brings
+`EmbeddedFontsTheme`, for one font family across the whole text and fonts embedded in the DOCX
+([Rich fonts](#rich-fonts-optional)).
+
+```xml
+<dependency>
+    <groupId>io.github.demchaav</groupId>
+    <artifactId>graph-compose-fonts</artifactId>
+    <version>1.1.0</version>
 </dependency>
 ```
 
@@ -167,8 +183,8 @@ byte[] bytes = composer.render("# Hello").toPdfBytes();                   // str
 
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
-`AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`, and `EmbeddedFontsTheme` for
-Cyrillic, Arabic and symbols ([Rich fonts](#rich-fonts-optional)). No Java at all? The
+`AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`, and `EmbeddedFontsTheme` for one
+embedded font family across the whole text ([Rich fonts](#rich-fonts-optional)). No Java at all? The
 [`gcmd` CLI](#command-line-cli) renders a file straight from the shell.
 
 Want **page numbers**? Footers are off by default; derive a theme with `FooterTokens`:
@@ -336,8 +352,8 @@ Content the library does not model (raw HTML, `$...$` formulas, Mermaid diagrams
 **shown as its source rather than silently dropped**, and an image no output can show is
 replaced by its alt text. A footnote definition nothing cites, or a later definition of a
 label already defined, is left out, as on GitHub. `Rendered.diagnostics()` lists every such place, together with
-the characters an output would lose (a character the PDF font has no glyph for, drawn as
-`?`; a private-use or control character, dropped):
+the characters an output would lose (a character neither the PDF font nor a font it falls
+back to has a glyph for, drawn as `?`; a private-use or control character, dropped):
 
 ```java
 MarkdownComposer.Rendered rendered = composer.render(md);
@@ -453,8 +469,9 @@ MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
 ```
 
 The same package also has `EmbeddedFontsTheme.light()` / `.dark()`, the default theme in
-embedded fonts for Cyrillic, Arabic and symbols (needs `graph-compose-fonts`, see
-[Rich fonts](#rich-fonts-optional)).
+embedded Fira Sans and JetBrains Mono across the whole text (needs `graph-compose-fonts`, see
+[Rich fonts](#rich-fonts-optional)). With that artifact the themes above draw Cyrillic, Greek,
+Arabic and symbols in PDF as well; without it they draw them as `?`.
 
 Full theming guide: **[docs/theming.md](docs/theming.md)**.
 
@@ -496,9 +513,12 @@ from the theme's `SyntaxColors` token group (light/dark palettes).
 ### Rich fonts (optional)
 
 The default themes use the PDF **base-14** fonts (Helvetica / Times / Courier), which have
-no Cyrillic, Greek or symbols such as `≤ ≥ ≠ → ←`: the PDF draws those as `?` and
-`diagnostics()` reports each as a `MissingGlyph`. Embedded fonts come from the optional
-bundled-fonts artifact:
+no Cyrillic, Greek or symbols such as `≤ ≥ ≠ → ←`. Without a font artifact the PDF draws those
+as `?` and `diagnostics()` reports each as a `MissingGlyph`. Add the optional bundled-fonts
+artifact and the same themes draw them in PDF: a character Helvetica lacks in Fira Sans, one
+Times lacks in Tinos, one Courier lacks in Cousine, and Arabic in Amiri, in the same bold or
+italic face. A document the base-14 fonts draw in full is written as before, and no bundled
+font is embedded for it. The artifact also brings the embedded-font themes below:
 
 ```xml
 <dependency>
@@ -529,18 +549,33 @@ MarkdownTheme lato = MarkdownTheme.builder(base)
 
 <p align="center"><img src="assets/readme/sample-jetbrains.png" width="420" alt="Code rendered in JetBrains Mono"></p>
 
-`EmbeddedFontsTheme` draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` in PDF, and
-its DOCX embeds the faces it uses. It has a cost: these fonts have a taller line than
+`EmbeddedFontsTheme` is the choice when the whole text should be in one font family, Fira
+Sans with JetBrains Mono for code, rather than base-14 with bundled fonts behind it, and when
+the DOCX should carry its fonts: it embeds the faces it uses, so it looks the same without Word
+choosing a font. It has a cost: these fonts have a taller line than
 Helvetica and Courier (a body line about a fifth taller, a code line about three fifths),
 so a document takes more pages, and a DOCX grows by about 1.1 MB. Arabic is drawn in Amiri,
 from the same artifact, through GraphCompose's font fallback chain (a DOCX that uses it grows by
 about 0.2 MB more), and a paragraph, heading or table cell that opens with it runs right to
-left. Only `EmbeddedFontsTheme`, and a theme built on it that keeps its font families, draws
-Arabic: the default themes, `BundledFonts.jetBrainsMonoCode` and tokens that name a bundled
-family still draw it as `?` and report it. No bundled font draws
-Japanese: to draw it, add your own font as
-[docs/font-research.md](docs/font-research.md#adding-your-own-font-for-japanese) shows. A
-character no font draws is still drawn as `?` and reported.
+left. The base-14 themes draw Arabic in Amiri too, but code set in JetBrains Mono by
+`BundledFonts.jetBrainsMonoCode`, and text in a bundled family that your tokens name, have no
+fallback (unless the theme registers that family with one, as `EmbeddedFontsTheme` does) and
+still draw it as `?` and report it.
+
+Limits, with the artifact:
+- no bundled font draws Japanese: it is still drawn as `?` and reported (to draw it, use
+  `EmbeddedFontsTheme` with a font of your own, as
+  [docs/font-research.md](docs/font-research.md#adding-your-own-font-for-japanese) shows); a character no font draws is drawn as `?` and reported;
+- the repeating footer gets no fallback: a character its base-14 font lacks is `?` there, and
+  reported;
+- a line that holds a bundled font takes its line height (in the default theme a line with
+  Cyrillic is about 3 pt taller, one with Arabic about 9 pt), so a page can break earlier;
+- the [`gcmd` CLI](#command-line-cli) ships `graph-compose-fonts` 1.0.0, which has no Amiri: it
+  draws Cyrillic and symbols but not Arabic, which it warns about;
+- the fallback does not reach a DOCX: Word chooses the font for a character the theme's font
+  lacks.
+
+A theme that registers a family named Helvetica, Times-Roman or Courier itself keeps its own.
 
 The dependency is declared `optional`, so it only ships if you ask for it. Without it,
 `EmbeddedFontsTheme`, `BundledFonts.jetBrainsMonoCode` and any `TypographyTokens` that

@@ -119,9 +119,13 @@
 
         <!--
             Bundled Google fonts (JetBrains Mono, IBM Plex, …) for the optional
-            "rich fonts" path (BundledFonts). Marked optional so the core stays
-            base-14-only and dependency-free; consumers that call BundledFonts add
-            this artifact themselves. It is on our test classpath for verification.
+            "rich fonts" path (BundledFonts, EmbeddedFontsTheme), and, when present,
+            the PDF fallback of the built-in-font themes: what Helvetica, Times and
+            Courier lack is drawn in Fira Sans, Tinos, Cousine and Amiri. Marked
+            optional so the core stays base-14-only and dependency-free (English text
+            needs no font artifact); consumers that want Cyrillic, Greek, Arabic and
+            symbols in the PDF, or call BundledFonts, add this artifact themselves.
+            It is on our test classpath for verification.
         -->
         <dependency>
             <groupId>io.github.demchaav</groupId>

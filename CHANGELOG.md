@@ -30,11 +30,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
     reads `line 5: footnote definition not used, not shown: "[^old]: An earlier note."`. A model
     passed to `render(MarkdownDocument)` shows every definition it holds, so it never has this
     kind. `UnsupportedKind` may grow too: keep a `default` branch in a `switch` over it.
-  - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character the PDF font has no
-    glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters. A typed
-    emoji the optional emoji set draws is not one; one it does not draw (an emoji the set lacks,
-    a text-default character such as `⚠` without U+FE0F, or any typed emoji when the artifact is
-    absent) still is when the PDF font lacks it (see Fixed).
+  - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character neither the PDF font
+    nor a font it falls back to has a glyph for (with `graph-compose-fonts`, the built-in fonts
+    fall back to bundled ones: see Changed), which PDF and page-image output draw as `?`. DOCX
+    keeps these characters. A typed emoji the optional emoji set draws is not one; one it does
+    not draw (an emoji the set lacks, a text-default character such as `⚠` without U+FE0F, or
+    any typed emoji when the artifact is absent) still is when the PDF font lacks it (see Fixed).
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
     lone-surrogate code point, or a control character other than a line break (the control
     character ESC, U+001B, or a tab inside a raw HTML block, say), which PDF and DOCX both drop. A tab in
@@ -133,28 +134,31 @@ and the project follows [Semantic Versioning](https://semver.org/).
   (at most 20, then `… and K more`) and exits 0; unsupported places, unavailable images and cut
   content carry their line (`warning: line N: …`). A DOCX gets no missing-glyph or cut-content warnings, and
   one written without page layout gets a warning for it last. stdout carries only the document.
-- **`EmbeddedFontsTheme.light()` and `.dark()` draw Cyrillic and symbols in PDF.** A ready theme
-  in `io.github.demchaav.markdown.theme.packs`: the default theme with Fira Sans for text and
-  headings and JetBrains Mono for code, and the default theme's colours, sizes and spacing. It
-  draws Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←`, which the default theme's PDF fonts
-  (Helvetica and Courier) draw as `?` and report as `MissingGlyph` (code draws JetBrains Mono's
-  narrower set: see Documentation), and the DOCX embeds the faces it uses. The new
+- **`EmbeddedFontsTheme.light()` and `.dark()` set the whole text in embedded fonts.** A ready
+  theme in `io.github.demchaav.markdown.theme.packs`: the default theme with Fira Sans for text
+  and headings and JetBrains Mono for code, and the default theme's colours, sizes and spacing.
+  It draws Latin, Cyrillic, Greek and symbols such as `₴ ≤ ≥ ≠ → ←` in one font family (code
+  draws JetBrains Mono's narrower set: see Documentation), and the DOCX embeds the faces it uses,
+  so it looks the same without Word choosing a font for them. The default theme's PDF draws those
+  characters too when the same artifact is present, each in a bundled font behind its built-in
+  one, and as `?`, reported as `MissingGlyph`, without it (see Changed). The new
   `FontFamily.FIRA_SANS` and `FontFamily.LATO` let any `TypographyTokens` name
   these bundled families for body text and headings. The theme and these families, like
   `FontFamily.MONO_JETBRAINS`, need the optional `io.github.demchaav:graph-compose-fonts` artifact
   on the runtime classpath (see Changed for what happens without it). These fonts have a taller
   line than Helvetica and Courier: a body line is about a fifth taller, a code line about three
   fifths, a document takes more pages, a DOCX grows by about 1.1 MB for the embedded fonts, and
-  its line heights are written as "at least" instead of exact. The default theme does not change.
+  its line heights are written as "at least" instead of exact. The default theme keeps its fonts.
   Arabic is drawn in Amiri, from the same artifact, through GraphCompose's font fallback chain:
   joined, right to left, in the face of the text around it. A line that holds Arabic is about a
   third taller, and a DOCX that uses Amiri grows by about 0.2 MB more. The missing-glyph check and
   strict mode follow the chain, so a character Amiri draws is not reported, while one no font of
   the chain draws still is. Footer text is drawn without the chain, so Arabic there is still `?`
-  and reported. Only this theme, and a theme built on it that keeps its font families, draws
-  Arabic: the default themes, `BundledFonts.jetBrainsMonoCode` and tokens that name a bundled
-  family still draw it as `?` and report it. No bundled font draws Japanese: it is still drawn as
-  `?` and reported, unless you add your own font
+  and reported. The built-in-font themes draw Arabic in Amiri too when the artifact is present
+  (see Changed), but code set in JetBrains Mono by `BundledFonts.jetBrainsMonoCode`, and text in
+  a bundled family that tokens name, have no chain (unless the theme registers that family with
+  one, as this theme does) and still draw it as `?` and report it. No bundled font draws
+  Japanese: it is still drawn as `?` and reported, unless you add your own font
   ([docs/font-research.md](docs/font-research.md#adding-your-own-font-for-japanese)).
 
 ### Changed
@@ -216,9 +220,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Table columns share the width by their content.** Every column used to get the same width;
   now short columns such as IDs stay narrow and long text gets the room. While the table has room
   for every column's widest word, no column is narrower than that word; the table keeps its
-  width, and PDF and DOCX, and a second render, get the same widths. The cells are measured as the
-  engine lays them out, in the theme's registered fonts, so inline code, links and emoji count at
-  the size they are drawn. That measuring lays out once more, whenever the document is built (for
+  width, and a second render gets the same widths, as PDF and DOCX do unless a cell holds a
+  character the PDF draws in a fallback font (see the built-in fonts' entry below). The cells are
+  measured as the engine lays them out, in the theme's registered fonts, so inline code, links
+  and emoji count at the size they are drawn. That measuring lays out once more, whenever the document is built (for
   `toPdfBytes()`, `toDocxBytes()` and `diagnostics()` alike), each cell not already measured in
   that build. A cell broken with `<br>`
   is measured by its widest line.
@@ -243,6 +248,28 @@ and the project follows [Semantic Versioning](https://semver.org/).
   failed later with the engine's error and the DOCX was written without a word, naming a font it
   could not embed. A theme that registers its own font under the JetBrains Mono name, without the
   artifact, now gets the exception too.
+- **With `graph-compose-fonts` on the classpath, the built-in-font themes draw Cyrillic, Greek,
+  Arabic and symbols in PDF.** The default, GitHub, Academic, Minimal and Business report themes
+  set their text in the PDF's built-in fonts, which draw Western European (WinAnsi) text only. A
+  character such a font lacks is now drawn in a bundled font, in the same bold or italic face:
+  Helvetica falls back to Fira Sans, Times-Roman to Tinos, Courier to Cousine, and each of them
+  then to Amiri, for Arabic. The PDF, the page images and the character check use these fallbacks,
+  and table columns are measured in them. A document the built-in fonts draw in full is written
+  byte for byte as before, and no bundled font is embedded for it. A line that holds a fallback
+  font takes that font's line height (in the default theme about 3 pt more for a line with
+  Cyrillic, about 9 pt for one with Arabic), so a page can break earlier and a document can take
+  more pages. A bundled family is used only when all four of its faces open from the classpath:
+  with `graph-compose-fonts` 1.0.0 (the CLI's) Arabic is still drawn as `?` and reported, and
+  without the artifact output and diagnostics are as before. Japanese, which no bundled font has,
+  and footer text are still drawn as `?` and reported. A DOCX is unchanged: Word chooses the font
+  for a character the theme's font lacks, and its table columns are measured in the theme's own
+  fonts, so a table with such characters can get other column widths in the PDF than in the DOCX.
+  A theme that registers a family named Helvetica, Times-Roman or Courier itself keeps its own.
+  `EmbeddedFontsTheme` is still the choice for one font family across the whole text and for fonts
+  embedded in the DOCX. The missing-glyph check follows the fallbacks: with the artifact,
+  `MissingGlyph` is reported, strict mode refuses and `gcmd` warns only for a character neither
+  the built-in font nor a bundled font behind it draws, so Cyrillic, Greek, Arabic and `₴ ≤ ≥ ≠ →
+  ←` pass (in `gcmd`, Arabic still warns, for its 1.0.0 fonts).
 - **Lines without text of their own are sized by the block's font family.** An empty table cell, a
   GitHub alert's title line, an empty line between two hard breaks and a line holding only an
   inline image are sized by the block's own font family at 14 pt, where they were sized by
@@ -441,7 +468,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   drawn in one piece, and a font family missing its bold file breaks only bold text (see
   Changed). A table body row taller than a page gets a page of its own instead of failing the
   PDF (see the header-row bullet under Fixed and `ClippedContent` under Added). The engine's
-  font fallback chain draws Arabic in `EmbeddedFontsTheme`, its text direction gives the
+  font fallback chain draws Arabic in `EmbeddedFontsTheme`, and with `graph-compose-fonts` what
+  the built-in fonts lack in the other themes (see Changed); its text direction gives the
   right-to-left blocks, its lists give the Word lists and its picture descriptions carry the alt
   text (see Added, Changed and Fixed). Every PDF now names its producer, `GraphCompose 2.6.2`, and
   table colours are written differently, so a PDF's bytes change with the engine version even
@@ -455,9 +483,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   (`manual.pdf`, `manual-dark.pdf`) describe this release: diagnostics and strict mode, the
   embedded-fonts theme, the new line-break, image, anchor, list-indent and table-header rules,
   what happens to an empty or damaged emoji image, content a page cuts off, a DOCX written
-  without page layout, Arabic in the embedded-fonts theme, Word lists, alt text in DOCX, the
-  way back from every footnote, the footnote definitions no output shows, bare-address
-  autolinking, and three known limits of the DOCX in Word;
+  without page layout, Arabic in the embedded-fonts theme, what the built-in-font themes draw
+  with and without `graph-compose-fonts` (named next to the install snippet in the README and the
+  manual), Word lists, alt text in DOCX, the way back from every footnote, the footnote
+  definitions no output shows, bare-address autolinking, and three known limits of the DOCX in
+  Word;
   CONTRIBUTING explains how the benchmark's known-failure listings work, how visual baselines
   are approved, and how the README preview images and the manual are regenerated.
 - The README preview images are regenerated from the current renderer, by opt-in tests that
@@ -495,6 +525,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   unavailable images and a table row taller than a page. It is checked in PDF (default and
   embedded-fonts themes) and DOCX, with its diagnostics, strict mode and page baselines, and its
   known failures are listed as the first benchmark's are.
+- `BuiltInFontFallbackTest` and `PdfFallbacksTest` pin the built-in fonts' PDF fallback: the face
+  each character is drawn in (Fira Sans, Tinos, Cousine, Amiri) and that only Japanese is
+  reported, a theme's own Helvetica family kept, footer text still `?` and reported, a table
+  column wide enough for its widest Cyrillic word, a Latin-only PDF and every DOCX byte for byte
+  as without the artifact, `EmbeddedFontsTheme` written as without the fallback, and a partial
+  artifact keeping the families whose four faces open.
 
 ## v0.5.0 — 2026-11-30
 

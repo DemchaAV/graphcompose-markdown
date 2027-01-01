@@ -51,8 +51,23 @@ Three **optional** companion artifacts unlock extras; add them only if you want 
 | Artifact | What it adds |
 |---|---|
 | `graph-compose-render-docx` | Editable Word (DOCX) export (beta) |
-| `graph-compose-fonts` | Embedded fonts for Cyrillic, Arabic and symbols (`EmbeddedFontsTheme`, `BundledFonts`) |
+| `graph-compose-fonts` | Cyrillic, Greek, Arabic and symbols in the PDF of every built-in-font theme; `EmbeddedFontsTheme`, `BundledFonts` |
 | `graph-compose-emoji` | Noto vector emoji: `:rocket:` just works :rocket: |
+
+**Cyrillic, Greek, Arabic and symbols in the PDF:** add `io.github.demchaav:graph-compose-fonts`
+--- nothing else. The default theme, and every theme on the built-in fonts, then draws them
+(`₴ ≤ ≥ ≠ → ←` too) in bundled fonts. It stays optional: English text needs no font artifact,
+and a DOCX does not need it (Word chooses the font). The same artifact brings
+`EmbeddedFontsTheme`, for one font family across the whole text and fonts embedded in the DOCX
+(see [Embedded fonts](#embedded-fonts)).
+
+```xml
+<dependency>
+    <groupId>io.github.demchaav</groupId>
+    <artifactId>graph-compose-fonts</artifactId>
+    <version>1.1.0</version>
+</dependency>
+```
 
 Requires Java 17+.
 
@@ -200,10 +215,26 @@ Ready-made packs ship in `io.github.demchaav.markdown.theme.packs`: `GitHubTheme
 ## Embedded fonts
 
 The default themes draw in the PDF's built-in fonts (Helvetica, Times, Courier). They need
-no font artifact, but they have no Cyrillic, no Greek and no symbols such as arrows,
-comparison signs or the hryvnia sign: the PDF draws each of those as `?` and the library
-reports it (see [Diagnostics and strict mode](#diagnostics-and-strict-mode)). With the
-optional `graph-compose-fonts` artifact on the classpath, `EmbeddedFontsTheme` draws them:
+no font artifact. Those fonts have no Cyrillic, no Greek and no symbols such as arrows,
+comparison signs or the hryvnia sign. With the optional `graph-compose-fonts` artifact on the
+classpath the PDF draws those in bundled fonts --- Fira Sans behind Helvetica, Tinos behind
+Times, Cousine behind Courier and Amiri for Arabic, in the same bold or italic face --- while
+a document the built-in fonts draw in full stays as it was. Without the artifact the PDF draws each of
+those characters as `?` and the library reports it (see
+[Diagnostics and strict mode](#diagnostics-and-strict-mode)).
+
+Limits, with the artifact:
+
+- no bundled font draws Japanese: it is still drawn as `?` and reported;
+- the repeating footer gets no fallback, so a character its font lacks is `?` there too;
+- a line that holds a bundled font is slightly taller (about 3 pt with Cyrillic in the
+  default theme, about 9 pt with Arabic), so a page can break earlier;
+- `gcmd` ships the artifact's version 1.0.0, which has no Amiri: it draws Cyrillic and
+  symbols, but not Arabic;
+- the fallback does not reach a DOCX: Word chooses the font for those characters.
+
+`EmbeddedFontsTheme` is the choice for one font family across the whole text, and for fonts
+inside the DOCX, so it looks the same without Word choosing a font:
 
 ```java
 MarkdownTheme theme = EmbeddedFontsTheme.light();   // or .dark()
@@ -217,10 +248,11 @@ typography tokens, or keep its text font and take only JetBrains Mono for code w
 
 The cost: these fonts have a taller line, so a document takes more pages, and a DOCX grows
 by about 1.1 MB. Arabic is drawn in Amiri, from the same artifact, through the engine's font
-fallback chain, and a paragraph, heading or table cell that opens with it runs right to left;
-only this theme, and a theme built on it that keeps its fonts, draws Arabic; the default
-themes still draw it as `?` and report it. No bundled font draws Japanese: to
-draw it, add a font of your own as `docs/font-research.md` shows. Without the artifact, the theme
+fallback chain, and a paragraph, heading or table cell that opens with it runs right to left.
+Code set in JetBrains Mono by `BundledFonts.jetBrainsMonoCode`, and text in a bundled family
+that tokens name, have no fallback (unless the theme registers one, as this theme does) and still
+draw Arabic as `?`. To draw Japanese, add a font
+of your own as `docs/font-research.md` shows. Without the artifact, the theme
 and any tokens that name a bundled family throw an `IllegalStateException` naming
 `io.github.demchaav:graph-compose-fonts` --- at once, not halfway through a render.
 
@@ -284,7 +316,7 @@ There are six kinds, each with a `message()` and, when the source line is known,
 |:---|:---|
 | `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source, or a footnote definition no output shows (left out) |
 | `UnavailableImage` | an image shown as its alt text, or an emoji whose image cannot be drawn |
-| `MissingGlyph` | a character the PDF font cannot draw (drawn as `?`) |
+| `MissingGlyph` | a character neither the PDF font nor a font it falls back to can draw (drawn as `?`) |
 | `RemovedCharacter` | a private-use or control character every output drops |
 | `ClippedContent` | content a PDF page cuts off at its bottom edge (a table body row taller than a page); the DOCX keeps it |
 | `DocxLayoutSkipped` | a DOCX written without page layout, so Word breaks its pages alone and the page background is left out |

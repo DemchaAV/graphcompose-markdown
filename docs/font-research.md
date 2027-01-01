@@ -33,8 +33,20 @@
 > On the benchmark, the PDF grows by 3.7 KB (102,638 → 106,333 bytes, 11 pages either way) and
 > the DOCX by 0.2 MB, for the one Amiri face it uses; a document that draws nothing in Amiri is
 > unchanged, PDF and DOCX. The missing-character diagnostic follows the chain: a character Amiri
-> draws is not reported, one no font of the chain draws still is. The default themes' fonts are
-> unchanged (they draw Arabic as `?`, in the direction above).
+> draws is not reported, one no font of the chain draws still is. The default themes' fonts
+> fall back to Amiri as well when the artifact is present (see the 2027-01 note below).
+>
+> **Built-in fonts, 2027-01.** With `graph-compose-fonts` on the classpath, the themes on the
+> standard-14 fonts draw what those fonts lack in PDF: Helvetica falls back to Fira Sans, Times
+> to Tinos, Courier to Cousine, and each then to Amiri, through the same fallback chain, in the
+> same face. A bundled family joins a chain only when all four of its faces open, so with the
+> CLI's 1.0.0 there is no Amiri and Arabic stays `?`. On the rendering benchmark in the default
+> theme, the distinct characters drawn as `?` drop from 61 to 16, all Japanese and all still
+> reported; the PDF keeps its 9 pages and grows from 36,967 to 47,418 bytes. A document the
+> standard-14 fonts draw in full (WinAnsi) is written byte for byte as before, and a line with
+> Cyrillic is about 3 pt taller, one with Arabic about 9 pt.
+> Footer text and the DOCX get no chain; the DOCX is unchanged. Without the artifact nothing
+> changes.
 >
 > **Japanese, 2026-12.** No bundled font has it, and the library ships none. A user adds their
 > own font with the same fallback chain; see
@@ -50,7 +62,8 @@ dependency and no code change. Choosing a font, adding one, changing the version
 
 The default themes map every text family to a PDF standard-14 font (Helvetica, Times,
 Courier). Those fonts carry WinAnsi only. Everything else in
-`src/test/resources/markdown/benchmark/rendering-benchmark.md` is drawn as `?` in the PDF,
+`src/test/resources/markdown/benchmark/rendering-benchmark.md` is drawn as `?` in the PDF
+(since 2027-01, only without the `graph-compose-fonts` artifact: see the note above),
 and a text extractor still returns the correct characters, because the engine keeps the source
 text for extraction. Extracted text therefore proves nothing about what is drawn; this study
 checks drawn glyph ids and page images instead.
@@ -269,7 +282,8 @@ line built from inline runs, each in the family that carries it, drew 16 of 16 J
 `FontLibrary.registerFallbacks(...)`, all `@Beta`), and a character the family cannot draw is drawn
 in the first family of the chain that can, in the same face. The chain is per family, is not
 followed transitively, and a later registration of a family replaces its chain. The PDF and DOCX
-backends follow it. `EmbeddedFontsTheme` uses it for Arabic (see the note at the top).
+backends follow it. `EmbeddedFontsTheme` uses it for Arabic, and the built-in-font themes, in
+PDF only, for what their fonts lack (see the notes at the top).
 
 `LayoutTypographySnapshot.fontSubstituted()` is not a glyph check: it describes face
 substitution and stayed `false` in every probe, including those where glyphs were replaced by
