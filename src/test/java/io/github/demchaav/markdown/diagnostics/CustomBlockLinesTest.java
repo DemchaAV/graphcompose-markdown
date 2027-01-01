@@ -1,6 +1,12 @@
 package io.github.demchaav.markdown.diagnostics;
 
+import com.demcha.compose.font.DefaultFonts;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
+import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
+import io.github.demchaav.markdown.model.CustomBlockNode;
+import io.github.demchaav.markdown.model.MarkdownNode;
+import io.github.demchaav.markdown.parser.FlexmarkMarkdownParser;
+import io.github.demchaav.markdown.render.NodeRenderer;
 import io.github.demchaav.markdown.theme.DefaultMarkdownTheme;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
 import org.apache.pdfbox.Loader;
@@ -11,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -190,24 +197,154 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void aFormulaOnAFenceLineIsNotShownSoItIsNotReportedOrRefused() throws Exception {
-        // The fence line gives the block its type and variant only: the variant picks the accent
-        // colour, the rest of the line is dropped. Nothing of it reaches the page.
+    void aFormulaAmongTheWordsOnAFenceLineIsShownAndReportedOnThatLine() throws Exception {
+        // More than one word after the type: they are the block's first paragraph, so the
+        // formula reaches the page, is reported on the opening line, and strict mode refuses.
         String markdown = """
-                :::callout $x$ hidden words
+                Intro
+
+                :::callout $x$ shown words
+                Body text
+                :::
+                """;
+        MarkdownComposer.Rendered rendered = COMPOSER.render(markdown);
+
+        assertThat(unsupported(markdown)).extracting(UnsupportedContent::raw, UnsupportedContent::line)
+                .containsExactly(tuple("$x$", OptionalInt.of(3)));
+        assertThatThrownBy(() -> STRICT.render(markdown).toPdfBytes())
+                .isInstanceOf(MarkdownDiagnosticsException.class);
+        String pdf = pdfText(rendered.toPdfBytes());
+        assertThat(pdf).contains("$x$ shown words", "Body text").doesNotContain("callout");
+        String docx = docxXml(rendered.toDocxBytes());
+        assertThat(docx).contains("shown words", "Body text").doesNotContain("callout");
+    }
+
+    @Test
+    void oneWordOnAFenceLineIsTheVariantAndIsNotShown() throws Exception {
+        String markdown = """
+                :::callout $x$
                 Body text
                 :::
                 """;
         MarkdownComposer.Rendered rendered = STRICT.render(markdown);
 
         assertThat(rendered.diagnostics()).isEmpty();
-        String pdf;
-        try (PDDocument document = Loader.loadPDF(rendered.toPdfBytes())) {
-            pdf = new PDFTextStripper().getText(document);
+        assertThat(pdfText(rendered.toPdfBytes())).contains("Body text").doesNotContain("$", "callout");
+        assertThat(docxXml(rendered.toDocxBytes())).contains("Body text").doesNotContain("$x$", "callout");
+    }
+
+    @Test
+    void anImageAmongTheWordsOnAFenceLineNamesThatLine() {
+        String markdown = """
+                Intro
+
+                :::note see ![x](gone.png) here
+                ![one](gone.png)
+                :::
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(tuple("x", OptionalInt.of(3)), tuple("one", OptionalInt.of(4)));
+    }
+
+    @Test
+    void aFenceIndentedAsCodeIsShownAsCodeInPdfAndDocx() throws Exception {
+        String markdown = "Intro\n\n    ::: note\n    inside words\n    :::\n\nAfter\n";
+        MarkdownComposer.Rendered rendered = STRICT.render(markdown);
+
+        assertThat(rendered.diagnostics()).isEmpty();
+        assertThat(pdfText(rendered.toPdfBytes()).lines().map(String::strip).toList())
+                .containsSubsequence("Intro", "::: note", "inside words", ":::", "After");
+        String docx = docxXml(rendered.toDocxBytes()).replace('\u00A0', ' '); // code keeps its spaces as no-break ones
+        assertThat(docx).contains("::: note", "inside words", ":::");
+        assertThat(docx.indexOf("::: note")).isLessThan(docx.indexOf("inside words"));
+    }
+
+    @Test
+    void aCharacterTheFontLacksAmongTheWordsOnAFenceLineIsReported() {
+        MarkdownTheme noFallback = MarkdownTheme.builder(DefaultMarkdownTheme.light())
+                .fontFamilies(DefaultFonts.standardFamilies())
+                .build();
+
+        List<MissingGlyph> missing = MarkdownComposer.create(noFallback)
+                .render(":::note warning Жук here\nBody text\n:::\n").diagnostics().stream()
+                .filter(MissingGlyph.class::isInstance).map(MissingGlyph.class::cast).toList();
+
+        assertThat(missing).extracting(MissingGlyph::codePoint).contains((int) 'Ж', (int) 'у', (int) 'к');
+        assertThat(missing).allSatisfy(glyph -> assertThat(glyph.excerpt()).contains("Жук here"));
+    }
+
+    @Test
+    void theWordsOnTheOpeningLineReachACustomRenderersContent() {
+        List<List<MarkdownNode>> seen = new ArrayList<>();
+        NodeRenderer<CustomBlockNode> chart = (node, host, ctx) -> {
+            seen.add(node.content());
+            host.addParagraph(p -> p.text("CHART " + node.variant()));
+        };
+        MarkdownTheme theme = MarkdownTheme.builder(DefaultMarkdownTheme.light()).customBlock("chart", chart).build();
+
+        MarkdownComposer.create(theme).render(":::chart bar Sales by month\ndata\n:::\n").toPdfBytes();
+
+        FlexmarkAstMapper mapper = new FlexmarkAstMapper();
+        FlexmarkMarkdownParser flexmark = new FlexmarkMarkdownParser();
+        assertThat(seen).containsExactly(List.of(
+                mapper.map(flexmark.parse("bar Sales by month\n")).blocks().get(0),
+                mapper.map(flexmark.parse("data\n")).blocks().get(0)));
+    }
+
+    /** Opening lines with text after the type that the block shows. */
+    private static final List<String> SHOWN_OPENINGS = List.of(
+            "::: note warning Be careful", "::: note Be careful here", "::: tip info Deep words",
+            "::: callout warning Check *this* first", ":::note[My title]", ":::note{.cls} more words",
+            ":::note:x", ":::note.x", ":::noteé", "::: note ```js x", "::: note ~~~ x", ":::note~~~",
+            "::: note [ref]: https://example.com", "::: note - - -", "::: note * * *", ":::note***",
+            "::: note - x", "::: note 1. x", "::: note # x", ":::note<b>", "::: note <div> x", ":::note>",
+            "::: note > quoted", "::: note | a | b |", "::: note [^1]: note", "::: note     indented code words");
+
+    @Test
+    void everyWordAfterTheTypeIsInThePdfAndTheDocx() throws Exception {
+        for (String opening : SHOWN_OPENINGS) {
+            String rest = opening.replaceFirst("^:::\\s*[A-Za-z0-9][\\w-]*", "");
+            String[] words = rest.strip().replace("*this*", "this").split("\\s+");
+            MarkdownComposer.Rendered rendered = COMPOSER.render("Intro\n\n" + opening + "\nBody text\n:::\n");
+
+            String pdf = pdfText(rendered.toPdfBytes());
+            String docx = docxText(rendered.toDocxBytes());
+            assertThat(pdf).as("PDF of %s", opening).contains(words).contains("Body text");
+            assertThat(docx).as("DOCX of %s", opening).contains(words).contains("Body text");
         }
-        assertThat(pdf).contains("Body text").doesNotContain("$", "x$", "hidden", "words", "callout");
-        String docx = docxXml(rendered.toDocxBytes());
-        assertThat(docx).contains("Body text").doesNotContain("$x$", "hidden", "words", "callout");
+    }
+
+    @Test
+    void anImageInTextGluedToTheTypeNamesTheOpeningLine() {
+        String markdown = """
+                Intro
+
+                :::note[see ![x](gone.png)]
+                ![one](gone.png)
+                :::
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(tuple("x", OptionalInt.of(3)), tuple("one", OptionalInt.of(4)));
+    }
+
+    /** The text of the DOCX body: each {@code w:t} run's text, XML entities read, joined by spaces. */
+    private static String docxText(byte[] docx) throws IOException {
+        java.util.regex.Matcher run = java.util.regex.Pattern.compile("<w:t(?: [^>]*)?>([^<]*)</w:t>")
+                .matcher(docxXml(docx));
+        StringBuilder text = new StringBuilder();
+        while (run.find()) {
+            text.append(run.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                    .replace("&apos;", "'").replace("&amp;", "&").replace('\u00A0', ' ')).append(' ');
+        }
+        return text.toString();
+    }
+
+    private static String pdfText(byte[] pdf) throws IOException {
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            return new PDFTextStripper().getText(document);
+        }
     }
 
     private static String docxXml(byte[] docx) throws IOException {

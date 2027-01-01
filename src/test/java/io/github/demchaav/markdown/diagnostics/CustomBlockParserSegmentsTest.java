@@ -78,6 +78,56 @@ class CustomBlockParserSegmentsTest {
     }
 
     @Test
+    void wordsOnAnOpeningLineAreASegmentOnThatLineBeforeTheBlocksContent() {
+        String markdown = """
+                Intro
+                ::: note warning Be careful
+                Inside
+                ::: tip Deeper words
+                Deep
+                :::
+                :::
+                ::: note warning
+                One word
+                :::
+                """;
+
+        assertThat(segments(markdown)).extracting(Segment::text, Segment::firstLine).containsExactly(
+                tuple("Intro\n", 1),
+                tuple("warning Be careful\n", 2),
+                tuple("Inside\n", 3),
+                tuple("Deeper words\n", 4),
+                tuple("Deep\n", 5),
+                tuple("One word\n", 9));
+    }
+
+    @Test
+    void gluedTextIsASegmentOnTheOpeningLineAndWordsThatWouldStartABlockAreNone() {
+        // "- first item" is shown as plain text, built from no tree
+        String markdown = """
+                Intro
+                :::note[My *title*]
+                Inside
+                :::
+                ::: note - first item
+                :::
+                """;
+
+        assertThat(segments(markdown)).extracting(Segment::text, Segment::firstLine).containsExactly(
+                tuple("Intro\n", 1),
+                tuple("[My *title*]\n", 2),
+                tuple("Inside\n", 3));
+    }
+
+    @Test
+    void aFenceIndentedAsCodeBelongsToTheSegmentAroundIt() {
+        assertThat(segments("Intro\n\n    ::: note\n    code\n    :::\n\nAfter\n"))
+                .containsExactly(new Segment("Intro\n\n    ::: note\n    code\n    :::\n\nAfter\n", 1));
+        assertThat(segments("::: note\nbody\n    :::\nstill inside\n"))
+                .containsExactly(new Segment("body\n    :::\nstill inside\n\n", 2));
+    }
+
+    @Test
     void aNodeLineIsTheFirstLinePlusItsLineInTheTree() {
         List<Integer> lines = new ArrayList<>();
         parser.parse(":::note\n\nfirst\n\nsecond\n:::\n", (tree, firstLine) -> {

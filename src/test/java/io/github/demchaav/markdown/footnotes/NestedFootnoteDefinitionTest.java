@@ -161,10 +161,11 @@ class NestedFootnoteDefinitionTest {
 
     @Test
     void aNumberTheBodyDefinesNowhereStillHasItsNote() {
-        // in the list item the whole text reads a definition; the ::: block's body, parsed on its
-        // own, reads the indented line as code. The number comes from the whole text, so its note
-        // does too, and no superscript is left without one.
-        String markdown = "Body [^x].\n\n-   item\n\n    ::: note\n\n    [^x]: WHOLEONLY\n    :::\n";
+        // in the list item the whole text reads a definition (the ::: line at three spaces is the
+        // item's lazy continuation); the ::: block's body, parsed on its own, reads the indented
+        // line as code. The number comes from the whole text, so its note does too, and no
+        // superscript is left without one.
+        String markdown = "Body [^x].\n\n-   item\n   ::: note\n\n    [^x]: WHOLEONLY\n   :::\n";
         Out out = Out.of(markdown);
 
         assertThat(out.unsupported()).isEmpty();
