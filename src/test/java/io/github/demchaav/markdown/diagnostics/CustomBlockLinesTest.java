@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.tuple;
 /**
  * With {@code :::} custom blocks on (the default) the document is mapped block by block, and every
  * diagnostic still names the line it stands on: inside a block, after one, and after a reference
- * definition that only one side of a fence can see.
+ * definition on the other side of a fence.
  */
 class CustomBlockLinesTest {
 
@@ -56,8 +56,8 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void aReferenceDefinedInsideABlockIsNotAnImageAfterIt() {
-        // [ref] is defined inside the block only, so the reference after the block is text.
+    void aReferenceDefinedInsideABlockIsAnImageAfterIt() {
+        // [ref] is defined inside the block only; a definition counts for the whole document.
         String markdown = """
                 :::note
 
@@ -71,12 +71,13 @@ class CustomBlockLinesTest {
                 """;
 
         assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("gone.png", "r", OptionalInt.of(7)),
                 new UnavailableImage("gone.png", "later", OptionalInt.of(9)));
     }
 
     @Test
-    void aReferenceDefinedBeforeABlockIsNotAnImageInsideIt() {
-        // A block is parsed on its own: the definition above it does not reach its content.
+    void aReferenceDefinedBeforeABlockIsAnImageInsideIt() {
+        // A block's content is parsed on its own, yet the definition above it reaches it.
         String markdown = """
                 [ref]: gone.png
 
@@ -88,6 +89,7 @@ class CustomBlockLinesTest {
                 """;
 
         assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("gone.png", "in", OptionalInt.of(4)),
                 new UnavailableImage("gone.png", "after", OptionalInt.of(7)));
     }
 
@@ -174,7 +176,7 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void anEmojiInAReferenceDefinedOnlyInsideABlockIsTextAfterIt() {
+    void anEmojiInALinkDefinedOnlyInsideABlockNamesItsLineAfterIt() {
         String markdown = """
                 :::note
 
@@ -188,6 +190,7 @@ class CustomBlockLinesTest {
                 """;
 
         assertThat(unavailable(markdown)).containsExactly(
+                new UnavailableImage("brokenpng", ":brokenpng:", OptionalInt.of(7)),
                 new UnavailableImage("brokenpng", ":brokenpng:", OptionalInt.of(9)));
     }
 
@@ -553,6 +556,7 @@ class CustomBlockLinesTest {
                 .satisfies(e -> assertThat(((MarkdownDiagnosticsException) e).diagnostics())
                         .extracting(MarkdownDiagnostic::message)
                         .containsExactly(
+                                "line 7: image not shown: gone.png (alt text kept)",
                                 "line 7: emoji image not shown: brokenpng (shown as the emoji or as :brokenpng: text)",
                                 "line 9: image not shown: gone.png (alt text kept)"));
     }
