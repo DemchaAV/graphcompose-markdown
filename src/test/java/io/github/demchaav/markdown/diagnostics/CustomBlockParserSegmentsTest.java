@@ -102,6 +102,24 @@ class CustomBlockParserSegmentsTest {
     }
 
     @Test
+    void gluedTextIsASegmentOnTheOpeningLineAndWordsThatWouldStartABlockAreNone() {
+        // "- first item" is shown as plain text, built from no tree
+        String markdown = """
+                Intro
+                :::note[My *title*]
+                Inside
+                :::
+                ::: note - first item
+                :::
+                """;
+
+        assertThat(segments(markdown)).extracting(Segment::text, Segment::firstLine).containsExactly(
+                tuple("Intro\n", 1),
+                tuple("[My *title*]\n", 2),
+                tuple("Inside\n", 3));
+    }
+
+    @Test
     void aFenceIndentedAsCodeBelongsToTheSegmentAroundIt() {
         assertThat(segments("Intro\n\n    ::: note\n    code\n    :::\n\nAfter\n"))
                 .containsExactly(new Segment("Intro\n\n    ::: note\n    code\n    :::\n\nAfter\n", 1));

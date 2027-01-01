@@ -1080,7 +1080,9 @@ public final class MarkdownComposer {
      * the next image of the trees with the same address, which gives its line; each emoji
      * likewise to the next emoji of the trees with the same shortcode. With {@code :::} custom
      * blocks the trees are the segments the body was mapped from, so a reference resolves, and a
-     * fence line is left out, as in the model.</p>
+     * fence line is left out, as in the model, except the text after the type on an opening
+     * line that the block shows as a Markdown paragraph: that text is a segment of its own,
+     * searched on the opening line (text shown as plain text instead holds no image).</p>
      */
     private static final class ImageCheck {
 

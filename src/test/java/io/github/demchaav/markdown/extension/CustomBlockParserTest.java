@@ -10,6 +10,8 @@ import io.github.demchaav.markdown.model.MarkdownDocument;
 import io.github.demchaav.markdown.model.MarkdownNode;
 import io.github.demchaav.markdown.model.ParagraphNode;
 import io.github.demchaav.markdown.model.inline.FootnoteRefRun;
+import io.github.demchaav.markdown.model.inline.InlineNode;
+import io.github.demchaav.markdown.model.inline.TextRun;
 import io.github.demchaav.markdown.parser.FlexmarkMarkdownParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -211,19 +213,75 @@ class CustomBlockParserTest {
                 "warning", List.of(markdown(opening.substring(8).strip() + "\n").get(0), markdown("body\n").get(0))));
     }
 
-    @Test
-    void wordsThatReadAsOtherMarkdownShowAsMarkdownMakesThem() {
-        MarkdownDocument doc = parser.parse("::: note - first item\nbody\n:::\n");
-
-        assertThat(doc.blocks()).containsExactly(new CustomBlockNode("note", "-",
-                List.of(markdown("- first item\n").get(0), markdown("body\n").get(0))));
+    /** The text of a paragraph made of text runs only; fails on any other node. */
+    private static String plainText(MarkdownNode node) {
+        assertThat(node).isInstanceOf(ParagraphNode.class);
+        StringBuilder text = new StringBuilder();
+        for (InlineNode run : ((ParagraphNode) node).content()) {
+            assertThat(run).isInstanceOf(TextRun.class);
+            text.append(((TextRun) run).text());
+        }
+        return text.toString();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {":::note[My title]", ":::note{.cls}", ":::note:", ":::noteé", ":::note{.cls} two words"})
-    void textGluedToTheTypeIsLeftOutAsBefore(String opening) {
-        assertThat(parser.parse(opening + "\nbody\n:::\n").blocks())
-                .containsExactly(new CustomBlockNode("note", null, markdown("body\n")));
+    @ValueSource(strings = {
+            "::: note ```js x", "::: note ~~~ x", ":::note~~~", "::: note [ref]: https://example.com",
+            ":::note[ref]: https://example.com", "::: note - - -", "::: note * * *", ":::note***",
+            "::: note - x", "::: note + x", "::: note 1. x", "::: note 1) x", "::: note # x", "::: note ## x",
+            ":::note<b>", "::: note <div> x", "::: note <!-- x -->", ":::note>", "::: note > quoted",
+            "::: note [^1]: note", "::: note = x", "::: note ---  x"})
+    void wordsThatWouldStartABlockAreShownAsTheyAreWritten(String opening) {
+        String words = opening.substring(opening.startsWith("::: ") ? 8 : 7).strip();
+
+        MarkdownDocument doc = parser.parse(opening + "\nbody\n:::\n");
+
+        CustomBlockNode block = (CustomBlockNode) doc.blocks().get(0);
+        assertThat(doc.blocks()).hasSize(1);
+        assertThat(block.content()).hasSize(2);
+        assertThat(plainText(block.content().get(0))).isEqualTo(words);
+        assertThat(block.content().get(1)).isEqualTo(markdown("body\n").get(0));
+    }
+
+    @Test
+    void wordsThatReadAsOneParagraphKeepTheirMarkdown() {
+        // a table row with no delimiter row, inline HTML and indented words are one paragraph
+        for (String words : List.of("| a | b |", "<b>bold</b> words", "*stress* and [a link](https://x.y)")) {
+            CustomBlockNode block = (CustomBlockNode) parser.parse("::: note " + words + "\nbody\n:::\n").blocks().get(0);
+            assertThat(block.content()).containsExactly(markdown(words + "\n").get(0), markdown("body\n").get(0));
+        }
+        CustomBlockNode indented = (CustomBlockNode) parser.parse("::: note     indented code words\n:::\n").blocks().get(0);
+        assertThat(plainText(indented.content().get(0))).isEqualTo("indented code words");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {":::note[My title]", ":::note{.cls}", ":::note:", ":::noteé", ":::note{.cls} two words",
+            ":::note:x", ":::note.x", ":::note[My *title*]"})
+    void textGluedToTheTypeIsTheFirstParagraphAndTheBlockHasNoVariant(String opening) {
+        String glued = opening.substring(7);
+
+        MarkdownDocument doc = parser.parse(opening + "\nbody\n:::\n");
+
+        assertThat(doc.blocks()).containsExactly(new CustomBlockNode("note", null,
+                List.of(markdown(glued + "\n").get(0), markdown("body\n").get(0))));
+    }
+
+    @Test
+    void theVariantIsWhatItWasForEveryOpeningLine() {
+        // the variant as the opening line gave it before any of its words were shown
+        assertThat(variant(":::note[Title]")).isNull();
+        assertThat(variant(":::note{.cls} more")).isNull();
+        assertThat(variant(":::note:x")).isNull();
+        assertThat(variant("::: note warning")).isEqualTo("warning");
+        assertThat(variant("::: note warning Be careful")).isEqualTo("warning");
+        assertThat(variant("::: note Be careful here")).isEqualTo("Be");
+        assertThat(variant("::: note - x")).isEqualTo("-");
+        assertThat(variant("::: note ```js x")).isEqualTo("```js");
+        assertThat(variant("::: note [^1]: note")).isEqualTo("[^1]:");
+    }
+
+    private String variant(String opening) {
+        return ((CustomBlockNode) parser.parse(opening + "\nbody\n:::\n").blocks().get(0)).variant();
     }
 
     @Test

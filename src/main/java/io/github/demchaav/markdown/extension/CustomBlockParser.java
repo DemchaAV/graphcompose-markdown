@@ -6,6 +6,8 @@ import io.github.demchaav.markdown.model.FootnoteDefinitionNode;
 import io.github.demchaav.markdown.model.FootnotesNode;
 import io.github.demchaav.markdown.model.MarkdownDocument;
 import io.github.demchaav.markdown.model.MarkdownNode;
+import io.github.demchaav.markdown.model.ParagraphNode;
+import io.github.demchaav.markdown.model.inline.TextRun;
 import io.github.demchaav.markdown.parser.FlexmarkMarkdownParser;
 
 import java.util.ArrayList;
@@ -38,12 +40,13 @@ import java.util.regex.Pattern;
  * of four); a deeper line is left to Markdown, which reads it as indented code where it
  * cannot continue a paragraph, and as paragraph or list-item text otherwise.</p>
  *
- * <p>One word after the type, set apart by white space, is the block's variant. When more
- * than one word follows the type, the variant is still the first of them, and everything
- * after the type, the first word included, is parsed as Markdown on its own and put first
- * in the block's content: plain words make one paragraph, and words that read as other
- * Markdown (a list, a heading, a code fence, a link definition) show as Markdown makes
- * them.</p>
+ * <p>One word after the type, set apart by white space, is the block's variant, and is not
+ * shown. Anything else after the type is shown as the block's first paragraph: more than one
+ * word (the variant is still the first of them, and is shown with the rest), or text glued to
+ * the type ({@code :::note[Title]}, which has no variant). That text is parsed as Markdown on
+ * its own, so emphasis, links and footnote references in it work; when it does not read as
+ * exactly one paragraph (it starts a list, a heading, a code fence, a link definition), it is
+ * shown as it is written, as plain text with no Markdown read in it, so none of it is lost.</p>
  */
 public final class CustomBlockParser {
 
@@ -88,10 +91,12 @@ public final class CustomBlockParser {
      * {@code firstLine + tree.getLineNumber(node.getStartOffset())}. Each tree is parsed from
      * the text with {@code \r\n} and a lone {@code \r} read as {@code \n}, so its offsets are
      * offsets in that text, and lines are counted the same way. The lines that open and close
-     * a custom block belong to no segment, with one exception: when more than one word follows
-     * the type on an opening line, everything after the type is a segment of its own, handed
-     * over before the block's content with that line as its first line. A segment of blank
-     * lines only is neither mapped nor handed over. Footnotes are numbered on one parse of the
+     * a custom block belong to no segment, with one exception: when an opening line has more
+     * after the type than one word set apart by white space, and that text, with a line end,
+     * parses as exactly one paragraph, it is a segment of its own, handed over before the
+     * block's content with that line as its first line. (Text that does not parse so is shown
+     * as plain text, from no tree.) A segment of blank lines only is neither mapped nor handed
+     * over. Footnotes are numbered on one parse of the
      * whole text, and each numbered label's note is its first definition in the segments, at
      * any depth, so a definition in a custom block ends where the block does; a label the
      * segments define nowhere takes its definition from the whole text's parse. A text with no
@@ -203,13 +208,13 @@ public final class CustomBlockParser {
                 String rest = open.group(2);
                 Matcher variantMatch = VARIANT.matcher(rest);
                 String variant = variantMatch.find() ? variantMatch.group(1) : null;
-                // More than one word after the type: all of them, the variant included, are read
-                // as the block's first Markdown text, so none is dropped. One word is the variant
-                // alone; text glued to the type ("::: note[Title]") is left out, as before.
+                // One word set apart from the type is the variant alone. Anything else after the
+                // type (more words, the variant among them, or text glued to the type, which has
+                // no variant) is the block's first paragraph, so none of it is dropped.
                 String words = rest.strip();
                 List<MarkdownNode> content = new ArrayList<>();
-                if (variant != null && !words.equals(variant)) {
-                    flushNormal(new String[] {words}, 0, 1, firstLine + i, content, footnoteNumbers, segments);
+                if (!words.isEmpty() && !words.equals(variant)) {
+                    openingWords(words, firstLine + i, content, footnoteNumbers, segments);
                 }
 
                 int depth = 1;
@@ -319,6 +324,27 @@ public final class CustomBlockParser {
         com.vladsch.flexmark.util.ast.Document tree = parser.parse(segment);
         result.addAll(mapper.mapSegment(tree, footnoteNumbers));
         segments.accept(tree, firstLine);
+    }
+
+    /**
+     * Puts the text after the type on an opening line first in {@code content}. When it parses as
+     * exactly one paragraph, that paragraph is mapped as a segment on source line {@code line},
+     * so emphasis, links, footnote references and diagnostics in it work. Otherwise (words that
+     * would start a list, a heading, a code fence, a link definition, an HTML block or any other
+     * block) it is one paragraph of the text as it is written, a tab read as a space, with no
+     * Markdown read in it and no segment: nothing in it is an image, a footnote or HTML.
+     */
+    private void openingWords(String words, int line, List<MarkdownNode> content,
+                              Map<String, Integer> footnoteNumbers,
+                              BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
+        com.vladsch.flexmark.util.ast.Document tree = parser.parse(words + "\n");
+        com.vladsch.flexmark.util.ast.Node first = tree.getFirstChild();
+        if (first instanceof com.vladsch.flexmark.ast.Paragraph && first.getNext() == null) {
+            content.addAll(mapper.mapSegment(tree, footnoteNumbers));
+            segments.accept(tree, line);
+        } else {
+            content.add(new ParagraphNode(List.of(new TextRun(words.replace('\t', ' ')))));
+        }
     }
 
     /**

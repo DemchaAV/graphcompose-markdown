@@ -72,7 +72,10 @@ import java.util.function.Predicate;
  * mapper unescapes text, so {@code \$5\$} and {@code $5$} look the same there. When the Flexmark
  * trees of the source are at hand, they give the line of each model place and find the formulas,
  * reading the text as written (escapes intact, code spans masked). With {@code :::} custom blocks
- * the trees are the segments the body was mapped from, so a fence line is not searched. A model
+ * the trees are the segments the body was mapped from, so a fence line is not searched, except
+ * the text after the type on an opening line that the block shows as a Markdown paragraph: that
+ * text is a segment of its own, searched on the opening line (text shown as plain text instead
+ * has no tree, and is not searched). A model
  * built by hand has no source: its places have no line, and formulas are found in its plain
  * text.</p>
  *

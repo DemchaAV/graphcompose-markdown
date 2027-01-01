@@ -292,6 +292,55 @@ class CustomBlockLinesTest {
                 mapper.map(flexmark.parse("data\n")).blocks().get(0)));
     }
 
+    /** Opening lines with text after the type that the block shows. */
+    private static final List<String> SHOWN_OPENINGS = List.of(
+            "::: note warning Be careful", "::: note Be careful here", "::: tip info Deep words",
+            "::: callout warning Check *this* first", ":::note[My title]", ":::note{.cls} more words",
+            ":::note:x", ":::note.x", ":::noteé", "::: note ```js x", "::: note ~~~ x", ":::note~~~",
+            "::: note [ref]: https://example.com", "::: note - - -", "::: note * * *", ":::note***",
+            "::: note - x", "::: note 1. x", "::: note # x", ":::note<b>", "::: note <div> x", ":::note>",
+            "::: note > quoted", "::: note | a | b |", "::: note [^1]: note", "::: note     indented code words");
+
+    @Test
+    void everyWordAfterTheTypeIsInThePdfAndTheDocx() throws Exception {
+        for (String opening : SHOWN_OPENINGS) {
+            String rest = opening.replaceFirst("^:::\\s*[A-Za-z0-9][\\w-]*", "");
+            String[] words = rest.strip().replace("*this*", "this").split("\\s+");
+            MarkdownComposer.Rendered rendered = COMPOSER.render("Intro\n\n" + opening + "\nBody text\n:::\n");
+
+            String pdf = pdfText(rendered.toPdfBytes());
+            String docx = docxText(rendered.toDocxBytes());
+            assertThat(pdf).as("PDF of %s", opening).contains(words).contains("Body text");
+            assertThat(docx).as("DOCX of %s", opening).contains(words).contains("Body text");
+        }
+    }
+
+    @Test
+    void anImageInTextGluedToTheTypeNamesTheOpeningLine() {
+        String markdown = """
+                Intro
+
+                :::note[see ![x](gone.png)]
+                ![one](gone.png)
+                :::
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(tuple("x", OptionalInt.of(3)), tuple("one", OptionalInt.of(4)));
+    }
+
+    /** The text of the DOCX body: each {@code w:t} run's text, XML entities read, joined by spaces. */
+    private static String docxText(byte[] docx) throws IOException {
+        java.util.regex.Matcher run = java.util.regex.Pattern.compile("<w:t(?: [^>]*)?>([^<]*)</w:t>")
+                .matcher(docxXml(docx));
+        StringBuilder text = new StringBuilder();
+        while (run.find()) {
+            text.append(run.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                    .replace("&apos;", "'").replace("&amp;", "&").replace('\u00A0', ' ')).append(' ');
+        }
+        return text.toString();
+    }
+
     private static String pdfText(byte[] pdf) throws IOException {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             return new PDFTextStripper().getText(document);
