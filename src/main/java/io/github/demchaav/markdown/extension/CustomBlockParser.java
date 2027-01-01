@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -76,9 +77,12 @@ public final class CustomBlockParser {
      * the text with {@code \r\n} and a lone {@code \r} read as {@code \n}, so its offsets are
      * offsets in that text, and lines are counted the same way. The lines that open and close
      * a custom block belong to no segment, and a segment of blank lines only is neither mapped
-     * nor handed over. Footnote definitions are mapped from one parse of the whole text. A text
-     * with no custom block is mapped from that parse alone: it is the only segment handed over,
-     * with first line 1, and its text is the whole text with its line ends read as above.</p>
+     * nor handed over. Footnotes are numbered on one parse of the whole text, and each numbered
+     * label's note is its first definition in the segments, at any depth, so a definition in a
+     * custom block ends where the block does; a label the segments define nowhere takes its
+     * definition from the whole text's parse. A text with no custom block is mapped from that
+     * parse alone: it is the only segment handed over, with first line 1, and its text is the
+     * whole text with its line ends read as above.</p>
      *
      * @param markdown the Markdown source ({@code null} treated as empty)
      * @param segments receives each segment's tree and the 1-based source line its text starts
@@ -93,18 +97,49 @@ public final class CustomBlockParser {
         String normalized = (markdown == null ? "" : markdown).replace("\r\n", "\n").replace('\r', '\n');
 
         // Footnotes are document-global, but the segmented parse below would split a
-        // reference from its definition. Resolve them once over the whole document: number
-        // every footnote and collect its definitions from a single full parse, then map the
-        // segments against that shared numbering and append one footnotes block at the end.
+        // reference from its definition. Number them once over the whole document, map the
+        // segments against that shared numbering, and append one footnotes block at the end.
         com.vladsch.flexmark.util.ast.Document full = parser.parse(normalized);
         Map<String, Integer> footnoteNumbers = mapper.numberFootnotes(full);
-        List<FootnoteDefinitionNode> footnotes = mapper.footnoteDefinitions(full, footnoteNumbers);
 
-        List<MarkdownNode> blocks = parseBlocks(normalized, 1, full, footnoteNumbers, segments);
+        List<com.vladsch.flexmark.util.ast.Document> trees = new ArrayList<>();
+        List<MarkdownNode> blocks = parseBlocks(normalized, 1, full, footnoteNumbers, (tree, firstLine) -> {
+            trees.add(tree);
+            segments.accept(tree, firstLine);
+        });
+        List<FootnoteDefinitionNode> footnotes = footnotes(trees, full, footnoteNumbers);
         if (!footnotes.isEmpty()) {
             blocks.add(new FootnotesNode(footnotes));
         }
         return new MarkdownDocument(blocks);
+    }
+
+    /**
+     * Each numbered label's note, by number: its first definition in the segment trees, which are
+     * read as the body is, so a definition right before a {@code :::} line ends there. A label no
+     * segment defines (the whole text reads a definition where the segments do not) takes its
+     * definition from the whole text's tree, so no number is left without its note; that note is
+     * read as the whole text reads it, which knows no {@code :::} blocks, so a {@code :::} line
+     * it runs into stays in its text.
+     */
+    private List<FootnoteDefinitionNode> footnotes(List<com.vladsch.flexmark.util.ast.Document> trees,
+                                                   com.vladsch.flexmark.util.ast.Document full,
+                                                   Map<String, Integer> footnoteNumbers) {
+        if (footnoteNumbers.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, FootnoteDefinitionNode> byNumber = new TreeMap<>();
+        for (com.vladsch.flexmark.util.ast.Document tree : trees) {
+            for (FootnoteDefinitionNode definition : mapper.footnoteDefinitions(tree, footnoteNumbers)) {
+                byNumber.putIfAbsent(definition.number(), definition);
+            }
+        }
+        if (byNumber.size() < footnoteNumbers.size()) {
+            for (FootnoteDefinitionNode definition : mapper.footnoteDefinitions(full, footnoteNumbers)) {
+                byNumber.putIfAbsent(definition.number(), definition);
+            }
+        }
+        return new ArrayList<>(byNumber.values());
     }
 
     /**

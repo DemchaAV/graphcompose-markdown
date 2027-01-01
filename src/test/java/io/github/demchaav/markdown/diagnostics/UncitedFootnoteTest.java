@@ -51,7 +51,7 @@ class UncitedFootnoteTest {
 
         assertThat(rendered.diagnostics()).containsExactly(uncited("[^a]: plain uncited", 3));
         assertThat(rendered.diagnostics().get(0).message())
-                .isEqualTo("line 3: footnote never cited, not shown: \"[^a]: plain uncited\"");
+                .isEqualTo("line 3: footnote definition not used, not shown: \"[^a]: plain uncited\"");
         assertThat(pdfText(rendered.toPdfBytes())).doesNotContain("plain uncited").doesNotContain("Notes");
         assertThat(docxXml(rendered.toDocxBytes())).doesNotContain("plain uncited");
     }
@@ -212,13 +212,13 @@ class UncitedFootnoteTest {
     }
 
     @Test
-    void duplicateCitedDefinitionsAreBothShownSoNotReported() throws IOException {
-        // flexmark keeps both definitions of a cited label, and the output shows both under [1]
+    void aCitedLabelDefinedTwiceShowsTheFirstAndReportsTheSecond() throws IOException {
+        // as GitHub: a reference reaches the first definition only, so the second is in no output
         String markdown = "Body [^a].\n\n[^a]: first def\n\n[^a]: second def\n";
         MarkdownComposer.Rendered rendered = NORMAL.render(markdown);
 
-        assertThat(unsupportedOf(rendered.diagnostics())).isEmpty();
-        assertThat(pdfText(rendered.toPdfBytes())).contains("first def", "second def");
+        assertThat(unsupportedOf(rendered.diagnostics())).containsExactly(uncited("[^a]: second def", 5));
+        assertThat(pdfText(rendered.toPdfBytes())).contains("first def").doesNotContain("second def");
     }
 
     @Test
@@ -249,7 +249,7 @@ class UncitedFootnoteTest {
                         .containsExactly(uncited("[^a]: plain uncited", 3)))
                 .hasMessage("""
                         strict mode: 1 problem
-                        line 3: footnote never cited, not shown: "[^a]: plain uncited\"""");
+                        line 3: footnote definition not used, not shown: "[^a]: plain uncited\"""");
     }
 
     @Test

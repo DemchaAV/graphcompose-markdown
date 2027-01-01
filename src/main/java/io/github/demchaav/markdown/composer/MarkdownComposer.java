@@ -157,9 +157,11 @@ public final class MarkdownComposer {
         String text = markdown == null ? "" : markdown;
         if (customBlocksEnabled) {
             // The ::: pre-pass maps the body in segments, and each segment's tree gives the lines
-            // of its places. Footnote definitions are mapped from one parse of the whole text,
-            // normalised as the pre-pass does, made only when a place needs a line and the text
-            // has a footnote definition. A non-blank text with no custom block is one segment,
+            // of its places. The pre-pass numbers footnotes on a parse of the whole text; the
+            // notes shown are the segments' definitions, the whole text's only for a numbered
+            // label no segment defines. SourceTrees makes its own parse of the whole text,
+            // normalised as the pre-pass does, only when asked and when the text holds "[^".
+            // A non-blank text with no custom block is one segment,
             // the pre-pass's own parse of the whole text from line 1, which SourceTrees takes as
             // that tree too; with custom blocks the pre-pass keeps its whole-text tree to itself.
             List<com.vladsch.flexmark.util.ast.Document> segments = new ArrayList<>();
@@ -216,7 +218,8 @@ public final class MarkdownComposer {
      * @throws MarkdownDiagnosticsException in {@linkplain Builder#strictMode(boolean) strict mode},
      *                                      if the document holds content the library shows as
      *                                      its source, an image it cannot show or a footnote
-     *                                      definition nothing cites; it lists every such place
+     *                                      definition not used (nothing cites it, or its label
+     *                                      is defined earlier); it lists every such place
      */
     public Rendered render(String markdown) {
         return renderSource(markdown, theme);
@@ -345,10 +348,11 @@ public final class MarkdownComposer {
          * {@link MarkdownDiagnosticsException} (an {@link UnsupportedMarkdownException}) if the
          * document contains content the library shows as its source instead of rendering it: a
          * raw HTML block, inline HTML, a formula or a Mermaid diagram, or an image the outputs
-         * cannot show ({@link UnavailableImage}), or a footnote definition nothing cites, which
-         * the outputs leave out. The exception lists every such place, with its source line
-         * where it is known. In the default lenient mode that content is kept as text, an image
-         * as its alt text, an uncited footnote left out as GitHub leaves it out, and
+         * cannot show ({@link UnavailableImage}), or a footnote definition not used (nothing
+         * cites it, or its label is defined earlier), which the outputs leave out. The exception
+         * lists every such place, with its source line where it is known. In the default
+         * lenient mode that content is kept as text, an image as its alt text, an unused
+         * footnote definition left out as GitHub leaves it out, and
          * {@link Rendered#diagnostics()} reports it.
          *
          * <p>Strict mode also refuses output that would lose content: PDF and page-image
@@ -466,7 +470,7 @@ public final class MarkdownComposer {
 
         /**
          * What this document cannot keep as written: first the content it shows as source and
-         * the footnote definitions nothing cites, then
+         * the footnote definitions not used, then
          * the images it cannot show, each in document order, then the characters its output
          * loses, in the order they first appear, then the content its pages cut, in page order,
          * and last a DOCX written without page layout.
@@ -474,9 +478,10 @@ public final class MarkdownComposer {
          * <ul>
          *   <li>{@link UnsupportedContent}: a raw HTML block, inline HTML, a formula
          *       ({@code $...$}, {@code $$...$$}) or a Mermaid diagram, which every output shows
-         *       as its source text; or a footnote definition nothing cites, which every output
-         *       leaves out; with its source line where it is known. Found when the document is
-         *       rendered; in strict mode {@code render} refuses it instead.</li>
+         *       as its source text; or a footnote definition not used (nothing cites it, or its
+         *       label is defined earlier), which every output leaves out; with its source line
+         *       where it is known. Found when the document is rendered; in strict mode
+         *       {@code render} refuses it instead.</li>
          *   <li>{@link UnavailableImage}: an image the theme's resolver gives no bytes for, or
          *       whose bytes are not a picture the outputs can draw; every output shows its alt
          *       text instead. Also an emoji the theme's emoji resolver gives empty or undrawable
@@ -1152,8 +1157,8 @@ public final class MarkdownComposer {
 
         /**
          * The images of the source trees, in the order the model renders them: the body's
-         * segments (footnote definitions left out), then each referenced footnote definition of
-         * the whole text by its number. A reference image ({@code ![alt][ref]}) counts when its
+         * segments (footnote definitions left out), then the notes {@code SourceTrees.footnotes}
+         * gives, by number. A reference image ({@code ![alt][ref]}) counts when its
          * reference is defined in its own tree; an image's alt text is not searched.
          */
         private static List<SourceImage> sourceImages(SourceTrees source, FlexmarkAstMapper mapper) {

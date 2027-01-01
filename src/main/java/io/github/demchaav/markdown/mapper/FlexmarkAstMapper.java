@@ -19,10 +19,12 @@ import io.github.demchaav.markdown.model.inline.*;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -227,27 +229,44 @@ public final class FlexmarkAstMapper {
     /**
      * Collects the footnote definitions of a document, numbered via the given map.
      *
-     * @param document the full parsed document
+     * <p>A definition is found at any depth: at the top level, in a quote, in a list item or
+     * inside another definition. Only a label the map numbers is collected, and only its first
+     * definition in source order, as GitHub shows it; a later definition of the same label is
+     * left out. A definition's own blocks leave out any definition nested
+     * in it, which is collected on its own.</p>
+     *
+     * @param document the parsed document (or one parsed segment of it)
      * @param numbers  the footnote label→number map
      * @return the definitions, ordered by number
      */
     public List<FootnoteDefinitionNode> footnoteDefinitions(com.vladsch.flexmark.util.ast.Document document,
                                                             Map<String, Integer> numbers) {
+        if (numbers.isEmpty()) {
+            return new ArrayList<>();
+        }
         this.footnoteNumbers.set(numbers);
         try {
             List<FootnoteDefinitionNode> definitions = new ArrayList<>();
-            for (Node child = document.getFirstChild(); child != null; child = child.getNext()) {
-                if (child instanceof FootnoteBlock block) {
-                    Integer number = numbers.get(footnoteLabel(block.getText()));
-                    if (number != null) {
-                        definitions.add(new FootnoteDefinitionNode(number, mapBlocks(block)));
-                    }
-                }
-            }
+            collectDefinitions(document, numbers, new HashSet<>(), definitions);
             definitions.sort(Comparator.comparingInt(FootnoteDefinitionNode::number));
             return definitions;
         } finally {
             this.footnoteNumbers.remove();
+        }
+    }
+
+    /** Pre-order: a definition before those nested in it, so source order, first one kept. */
+    private void collectDefinitions(Node parent, Map<String, Integer> numbers, Set<String> taken,
+                                    List<FootnoteDefinitionNode> definitions) {
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
+            if (child instanceof FootnoteBlock block) {
+                String label = footnoteLabel(block.getText());
+                Integer number = numbers.get(label);
+                if (number != null && taken.add(label)) {
+                    definitions.add(new FootnoteDefinitionNode(number, mapBlocks(block)));
+                }
+            }
+            collectDefinitions(child, numbers, taken, definitions);
         }
     }
 
