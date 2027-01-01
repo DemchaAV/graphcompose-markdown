@@ -35,14 +35,15 @@ import java.util.regex.Pattern;
  *
  * <p>A {@code :::} line opens or closes a block only when its indent is at most three
  * columns, as for a {@code ```} or {@code ~~~} fence (a tab advances to the next multiple
- * of four); a deeper line is left to Markdown, which reads it as indented code after a
- * blank line and as paragraph text otherwise.</p>
+ * of four); a deeper line is left to Markdown, which reads it as indented code where it
+ * cannot continue a paragraph, and as paragraph or list-item text otherwise.</p>
  *
  * <p>One word after the type, set apart by white space, is the block's variant. When more
  * than one word follows the type, the variant is still the first of them, and everything
  * after the type, the first word included, is parsed as Markdown on its own and put first
- * in the block's content (usually one paragraph), so no word of the opening line is
- * dropped.</p>
+ * in the block's content: plain words make one paragraph, and words that read as other
+ * Markdown (a list, a heading, a code fence, a link definition) show as Markdown makes
+ * them.</p>
  */
 public final class CustomBlockParser {
 
@@ -91,12 +92,11 @@ public final class CustomBlockParser {
      * the type on an opening line, everything after the type is a segment of its own, handed
      * over before the block's content with that line as its first line. A segment of blank
      * lines only is neither mapped nor handed over. Footnotes are numbered on one parse of the
-     * whole text, and each numbered
-     * label's note is its first definition in the segments, at any depth, so a definition in a
-     * custom block ends where the block does; a label the segments define nowhere takes its
-     * definition from the whole text's parse. A text with no custom block is mapped from that
-     * parse alone: it is the only segment handed over, with first line 1, and its text is the
-     * whole text with its line ends read as above.</p>
+     * whole text, and each numbered label's note is its first definition in the segments, at
+     * any depth, so a definition in a custom block ends where the block does; a label the
+     * segments define nowhere takes its definition from the whole text's parse. A text with no
+     * custom block is mapped from that parse alone: it is the only segment handed over, with
+     * first line 1, and its text is the whole text with its line ends read as above.</p>
      *
      * @param markdown the Markdown source ({@code null} treated as empty)
      * @param segments receives each segment's tree and the 1-based source line its text starts

@@ -205,6 +205,21 @@ class CustomBlockParserTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"::: note\twarning Be careful", "::: note   warning  Be careful  ", "::: note warning Be careful\t"})
+    void tabsAndRunsOfSpacesAroundTheWordsAreWhiteSpace(String opening) {
+        assertThat(parser.parse(opening + "\nbody\n:::\n").blocks()).containsExactly(new CustomBlockNode("note",
+                "warning", List.of(markdown(opening.substring(8).strip() + "\n").get(0), markdown("body\n").get(0))));
+    }
+
+    @Test
+    void wordsThatReadAsOtherMarkdownShowAsMarkdownMakesThem() {
+        MarkdownDocument doc = parser.parse("::: note - first item\nbody\n:::\n");
+
+        assertThat(doc.blocks()).containsExactly(new CustomBlockNode("note", "-",
+                List.of(markdown("- first item\n").get(0), markdown("body\n").get(0))));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {":::note[My title]", ":::note{.cls}", ":::note:", ":::noteé", ":::note{.cls} two words"})
     void textGluedToTheTypeIsLeftOutAsBefore(String opening) {
         assertThat(parser.parse(opening + "\nbody\n:::\n").blocks())
