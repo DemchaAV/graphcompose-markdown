@@ -1,5 +1,6 @@
 package io.github.demchaav.markdown.extension;
 
+import com.vladsch.flexmark.ext.yaml.front.matter.YamlFrontMatterBlock;
 import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 import io.github.demchaav.markdown.model.CustomBlockNode;
 import io.github.demchaav.markdown.model.FootnoteDefinitionNode;
@@ -47,12 +48,22 @@ import java.util.regex.Pattern;
  * its own, so emphasis, links and footnote references in it work; when it does not read as
  * exactly one paragraph (it starts a list, a heading, a code fence, a link definition), it is
  * shown as it is written, as plain text with no Markdown read in it, so none of it is lost.</p>
+ *
+ * <p>Only the text at the start of the document can be YAML front matter. Elsewhere (after a
+ * block, at the start of a block's content, after a nested block) a first {@code ---} line is
+ * read as Markdown reads it there: a line of dashes, spaces and tabs is a thematic break, and a
+ * {@code ---} line with words after it is shown as a paragraph of its own, as it is written.
+ * That one line is plain text with no Markdown read in it (no emphasis, links or smart
+ * punctuation), and the line after it starts a paragraph of its own, so a {@code ---} or
+ * {@code ===} there does not make it a heading.</p>
  */
 public final class CustomBlockParser {
 
     private static final Pattern OPEN = Pattern.compile("^:::+\\s*([A-Za-z0-9][\\w-]*)(.*)$");
     private static final Pattern VARIANT = Pattern.compile("^\\s+(\\S+)");
     private static final Pattern CLOSE = Pattern.compile("^:::+\\s*$");
+    /** A line of dashes, spaces and tabs only: a thematic break where it cannot be front matter. */
+    private static final Pattern DASHES = Pattern.compile("[- \t]+");
 
     private final FlexmarkMarkdownParser parser;
     private final FlexmarkAstMapper mapper;
@@ -90,7 +101,10 @@ public final class CustomBlockParser {
      * its text starts on. A node's 1-based line in the source is then
      * {@code firstLine + tree.getLineNumber(node.getStartOffset())}. Each tree is parsed from
      * the text with {@code \r\n} and a lone {@code \r} read as {@code \n}, so its offsets are
-     * offsets in that text, and lines are counted the same way. The lines that open and close
+     * offsets in that text, and lines are counted the same way. (Where a segment's first
+     * {@code ---} line is a thematic break, its text holds that line with its dashes as
+     * {@code *}; a {@code ---} line with words after it is shown from no tree, and the segment
+     * handed over starts on the line after it.) The lines that open and close
      * a custom block belong to no segment, with one exception: when an opening line has more
      * after the type than one word set apart by white space, and that text, with a line end,
      * parses as exactly one paragraph, it is a segment of its own, handed over before the
@@ -176,7 +190,7 @@ public final class CustomBlockParser {
         // joined into a segment only when a custom block or the end of the text flushes it.
         int pending = -1;
         boolean sawBlock = false;
-        String codeFence = null; // the active ``` / ~~~ fence run, or null when outside a code block
+        String codeFence = null; // the active ``` / ~~~ fence run with its indent, or null outside code
         int i = 0;
         while (i < lines.length) {
             String line = lines[i];
@@ -266,7 +280,10 @@ public final class CustomBlockParser {
         return result;
     }
 
-    /** The leading run of {@code >=3} backticks or tildes (indent {@code <=3}), or {@code null}. */
+    /**
+     * The leading run of {@code >=3} backticks or tildes with its indent ({@code <=3} spaces), or
+     * {@code null}; a backtick run followed by another backtick on its line opens no fence.
+     */
     private static String fenceMarker(String line) {
         int indent = 0;
         while (indent < line.length() && line.charAt(indent) == ' ') {
@@ -283,18 +300,50 @@ public final class CustomBlockParser {
         while (end < line.length() && line.charAt(end) == c) {
             end++;
         }
-        return (end - indent) >= 3 ? line.substring(indent, end) : null;
+        if (end - indent < 3 || (c == '`' && line.indexOf('`', end) >= 0)) {
+            return null; // a backtick fence's info string holds no backtick: this is a code span
+        }
+        return line.substring(0, end);
     }
 
-    /** A line closes the given fence: same fence char, at least as long, nothing but the run. */
+    /**
+     * A line closes the given fence: a run of the same fence char at least as long, with nothing
+     * after it but white space. A fence whose run starts at the margin can only be a fence of the
+     * document or of a block's content, and closes as Markdown closes it: the closing run starts
+     * at most three columns in (a tab advances to the next multiple of four), with only spaces and
+     * tabs after it. A fence indented further may stand in a list item, which Markdown counts the
+     * indent from, and which can end the fence by ending itself; such a fence closes on a line of
+     * the run at any indent, so a {@code :::} line after the list is still read as a block.
+     */
     private static boolean closesFence(String line, String openFence) {
+        if (openFence.charAt(0) != ' ') {
+            char c = openFence.charAt(0);
+            int column = 0;
+            int k = 0;
+            for (; k < line.length() && (line.charAt(k) == ' ' || line.charAt(k) == '\t'); k++) {
+                column = line.charAt(k) == ' ' ? column + 1 : column + 4 - column % 4;
+            }
+            int run = k;
+            while (run < line.length() && line.charAt(run) == c) {
+                run++;
+            }
+            if (column > 3 || run - k < openFence.length()) {
+                return false;
+            }
+            for (; run < line.length(); run++) {
+                if (line.charAt(run) != ' ' && line.charAt(run) != '\t') {
+                    return false;
+                }
+            }
+            return true;
+        }
+        String run = openFence.strip();
         String stripped = line.strip();
-        if (stripped.length() < openFence.length()) {
+        if (stripped.length() < run.length()) {
             return false;
         }
-        char c = openFence.charAt(0);
         for (int k = 0; k < stripped.length(); k++) {
-            if (stripped.charAt(k) != c) {
+            if (stripped.charAt(k) != run.charAt(0)) {
                 return false;
             }
         }
@@ -316,14 +365,41 @@ public final class CustomBlockParser {
         for (int k = from; k < to; k++) {
             normal.append(lines[k]).append('\n');
         }
-        String segment = normal.toString();
-        firstLine += from;
-        if (segment.isBlank()) {
+        mapNormal(normal.toString(), firstLine + from, result, footnoteNumbers, segments);
+    }
+
+    /**
+     * Parses and maps one segment of normal text starting on source line {@code firstLine}. Only
+     * the text that starts on the document's first line may open front matter: Flexmark reads a
+     * {@code ---} line as its opening wherever it comes first in the text it parses, so in any
+     * other segment (after a block, a block's content, after a nested block) that opening line is
+     * read as Markdown reads it there. A line of dashes, spaces and tabs is a thematic break: it
+     * reaches Flexmark with its dashes as {@code *}, so the offsets and lines do not move. A
+     * {@code ---} line with more after it is shown as a paragraph of its own, as it is written,
+     * and the segment goes on from the next line.
+     */
+    private void mapNormal(String segment, int firstLine, List<MarkdownNode> result,
+                           Map<String, Integer> footnoteNumbers,
+                           BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
+        while (!segment.isBlank()) {
+            com.vladsch.flexmark.util.ast.Document tree = parser.parse(segment);
+            if (firstLine > 1 && tree.getFirstChild() instanceof YamlFrontMatterBlock opening) {
+                int start = segment.lastIndexOf('\n', opening.getStartOffset() - 1) + 1;
+                int end = segment.indexOf('\n', start);
+                String line = segment.substring(start, end);
+                if (DASHES.matcher(line).matches()) {
+                    tree = parser.parse(segment.substring(0, start) + line.replace('-', '*') + segment.substring(end));
+                } else {
+                    result.add(new ParagraphNode(List.of(new TextRun(line.strip().replace('\t', ' ')))));
+                    firstLine += (int) segment.chars().limit(end + 1L).filter(c -> c == '\n').count();
+                    segment = segment.substring(end + 1);
+                    continue;
+                }
+            }
+            result.addAll(mapper.mapSegment(tree, footnoteNumbers));
+            segments.accept(tree, firstLine);
             return;
         }
-        com.vladsch.flexmark.util.ast.Document tree = parser.parse(segment);
-        result.addAll(mapper.mapSegment(tree, footnoteNumbers));
-        segments.accept(tree, firstLine);
     }
 
     /**
