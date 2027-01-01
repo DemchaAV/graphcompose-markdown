@@ -18,8 +18,29 @@ branch workflow and the commit conventions.
 
 The suite includes fixture-driven smoke tests over `src/test/resources/markdown/`
 (each fixture must parse, render to a non-empty multi-page PDF, and carry its expected
-text). `SamplePdfGenerationTest` writes preview PDFs/PNGs into the gitignored
-`preview/` directory — handy for eyeballing output locally.
+text). `SamplePdfGenerationTest` and `ThemePacksTest` also write PDFs and PNGs into the
+gitignored `preview/` directory, for eyeballing output locally.
+
+### The README previews and the manual
+
+The README's preview images under `assets/readme/` come from three opt-in tests that write
+them in place. Run them in this order, because page 4 of the showcase embeds
+`theme-github-dark.png`:
+
+```bash
+./mvnw test -Dtest=ThemePacksTest#regeneratesTheReadmeThemePreviews -Dgcmd.regenerateThemePreviews=true -pl .
+./mvnw test -Dtest=SamplePdfGenerationTest#regeneratesTheReadmeSamplePreviews -Dgcmd.regenerateSamplePreviews=true -pl .
+./mvnw test -Dtest=ShowcaseTest#regeneratesTheCommittedShowcase -Dgcmd.regenerateShowcase=true -pl .
+```
+
+A normal test run leaves the committed previews alone (`ShowcaseTest.everyPreviewGeneratorIsOptIn`
+checks that each generator is opt-in), and the showcase must render with no diagnostics
+(`ShowcaseTest.theShowcaseHasNoDiagnostics`). The user manual, `manual.pdf` and
+`manual-dark.pdf`, is regenerated from `manual.md` the same way:
+
+```bash
+./mvnw test -Dtest=ManualTest#regeneratesTheCommittedManualPdfs -Dgcmd.regenerateManual=true -pl .
+```
 
 ### The rendering benchmark and its known failures
 

@@ -10,18 +10,26 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **`Rendered.diagnostics()` reports what a document cannot keep as written.** A new package,
   `io.github.demchaav.markdown.diagnostics`, holds the sealed `MarkdownDiagnostic` (`message()`,
   `line()`) and its six records; the list gives the unsupported places first, in document order
-  (footnotes last), then the images no output can show, then the lost characters, then the
+  (places inside footnotes last, then the footnote definitions no output shows), then the images
+  no output can show, then the lost characters, then the
   content a PDF page cuts off, then, once a DOCX output has been written without page layout,
   that DOCX. The hierarchy is sealed and may grow in a later release: keep a `default` branch in a
   `switch` over it, since an exhaustive `switch` without one stops compiling when a type is added.
   - `UnsupportedContent(kind, raw, line)` for every raw HTML block, inline HTML tag, formula
-    (`$...$`, `$$...$$`) and Mermaid diagram the outputs show as source, with its source line
-    (`render(MarkdownDocument)` gives no lines). `UnsupportedKind` is `HTML_BLOCK`, `HTML_INLINE`,
-    `FORMULA` or `MERMAID`; other unmodelled syntax in a Flexmark tree passed to
-    `render(Document)` with extra extensions is reported as one of the two HTML kinds. Formulas
-    follow Pandoc's dollar-math rule, so `$250.00`, `$5 and $10`, an escaped `\$` and dollars in
-    code are not formulas, while prose such as `$HOME/$USER` is (escape the dollar or put the text
-    in code to keep it plain).
+    (`$...$`, `$$...$$`) and Mermaid diagram the outputs show as source, and every footnote
+    definition they leave out, with its source line (`render(MarkdownDocument)` gives no lines).
+    `UnsupportedKind` is `HTML_BLOCK`, `HTML_INLINE`, `FORMULA`, `MERMAID` or `UNCITED_FOOTNOTE`;
+    other unmodelled syntax in a Flexmark tree passed to `render(Document)` with extra extensions
+    is reported as one of the two HTML kinds. Formulas follow Pandoc's dollar-math rule, so
+    `$250.00`, `$5 and $10`, an escaped `\$` and dollars in code are not formulas, while prose
+    such as `$HOME/$USER` is (escape the dollar or put the text in code to keep it plain).
+    `UNCITED_FOOTNOTE` is a footnote definition no output shows, because nothing cites it or an
+    earlier definition has the same label (see Changed). Every output leaves it out, as GitHub
+    does (0.5.0 left out an uncited one too, without a word). It is reported with the definition
+    as written and the line it starts on, after the other unsupported places, and its message
+    reads `line 5: footnote definition not used, not shown: "[^old]: An earlier note."`. A model
+    passed to `render(MarkdownDocument)` shows every definition it holds, so it never has this
+    kind. `UnsupportedKind` may grow too: keep a `default` branch in a `switch` over it.
   - `MissingGlyph(codePoint, font, occurrences, excerpt)` for a character the PDF font has no
     glyph for, which PDF and page-image output draw as `?`. DOCX keeps these characters. A typed
     emoji the optional emoji set draws is not one; one it does not draw (an emoji the set lacks,
@@ -109,9 +117,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   the document is mapped from, with the 1-based source line its text starts on, in the order the
   document renders them. The text outside a fence and each block's content are separate segments;
   the lines that open and close a block belong to none. A node's source line is then
-  `firstLine + tree.getLineNumber(node.getStartOffset())`. Footnote definitions come from one
-  parse of the whole text; for a text with no custom block the document is mapped from that parse
-  alone, and it is the only tree handed over, with first line 1. Offsets are in the text with
+  `firstLine + tree.getLineNumber(node.getStartOffset())`. Footnotes are numbered on one parse
+  of the whole text, and each note is its label's first definition in the segments, at any
+  depth, so a note inside a block ends where the block does; a label no segment defines takes its
+  note from the whole text's parse. A text with no custom block is mapped from that parse alone,
+  and it is the only tree handed over, with first line 1. Offsets are in the text with
   `\r\n` and a lone `\r` read as `\n`, and a segment of blank lines only is not handed over.
 - **`InlineRenderer.withTypedEmojiDrawn(boolean)`** returns a renderer with the same resolvers
   that either draws the Unicode emoji typed in the text as the optional `graph-compose-emoji`
@@ -152,10 +162,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   `<br>` now break the line in PDF as they already did in DOCX: in paragraphs, list items, quotes,
   headings, footnotes and table cells. The PDF used to join the lines into one.
 - **Strict mode lists every problem at once, and refuses more.** `render(...)` now throws
-  `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place instead of
-  stopping at the first raw HTML; formulas and Mermaid diagrams, which passed before, are refused
-  too, and so is every image no output can show (`UnavailableImage`, an emoji image included),
-  which was accepted before.
+  `MarkdownDiagnosticsException` listing every raw HTML, formula and Mermaid place, and every
+  footnote definition no output shows, instead of stopping at the first raw HTML; formulas,
+  Mermaid diagrams and such footnote definitions, which passed before, are refused too, and so
+  is every image no output can show (`UnavailableImage`, an emoji image included), which was
+  accepted before.
   Characters an output would lose are refused by that output, before its first byte is
   written (no file is created): `toPdfBytes`, both `writePdf`, `toImages` and `toImage` for
   missing glyphs, removed characters and content a page cuts off (`ClippedContent`),
@@ -194,7 +205,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   decimal digits are now kept where they were dropped, and an emoji-only heading with a space
   (`🚀 🚀`) gets `-` instead of `section`. Still different from GitHub: a `:shortcode:` emoji in a
   heading is slugged from its shortcode text (`## :rocket: Launch` → `rocket-launch`, where
-  GitHub gives `-launch`).
+  GitHub gives `-launch`). A named HTML entity in a heading is decoded before the anchor is made
+  (see Fixed), so `# Price &euro; &eacute;` is anchored `price--é`, where 0.5.0 gave
+  `price-euro-eacute`.
+- **A footnote label defined twice shows its first definition**, as on GitHub. A later definition
+  of the label is left out, reported as `UNCITED_FOOTNOTE` and refused in strict mode; 0.5.0
+  showed every top-level definition of the label, one after the other under the same number.
+  `FlexmarkAstMapper.footnoteDefinitions` now finds definitions at any depth and keeps the first
+  of each label.
 - **Table columns share the width by their content.** Every column used to get the same width;
   now short columns such as IDs stay narrow and long text gets the room. While the table has room
   for every column's widest word, no column is narrower than that word; the table keeps its
@@ -397,6 +415,23 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **A tab between words reads as a space.** A tab in Markdown text (in a code span, a `&#9;` or
   the front matter too) joined the words around it in PDF and DOCX; it is now one space, and a
   heading's anchor turns it into a hyphen. Code blocks expand their tabs as before.
+- **A cited footnote defined inside a quote, a list item or another footnote is shown in
+  Notes**, and its number leads to it, in PDF and DOCX. Before, the number in the text pointed
+  nowhere and no note was shown. A note defined inside a `:::` block no longer ends with the
+  block's closing `:::`.
+- **Every HTML5 named entity is decoded** (`&euro;`, `&eacute;`, `&frac12;` …), in text,
+  headings, table cells, link text, footnotes and image alt text, as on GitHub. Before, only 18
+  names were (`&amp;`, `&copy;`, `&mdash;` and the like); the others were shown as typed.
+  `&Tab;` and `&NewLine;` read as a space. An undefined reference decodes the entities inside its
+  brackets (`[&euro;]` shows `[€]`, `[^&euro;]` shows `[^€]`), where it was shown as typed.
+  Code keeps entities as typed.
+- **An HTML entity next to a bare address no longer loses the address.** In
+  `https://example.com&amp; x` and `x https://example.com&#x26; y` the address and the entity
+  were both dropped; now the address is a link and the `&` follows it. An entity inside an
+  address (`?a=1&amp;b=2`) is decoded in its text and its link, where it was kept as typed. Bare
+  addresses are now linked by the library's own step, still with autolink-java, in place of
+  flexmark's autolink extension (see Build); a tree parsed with that extension and passed to
+  `render(Document)` renders as before.
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.6.2.** A newline inside a rich-text run now breaks the
@@ -411,16 +446,22 @@ and the project follows [Semantic Versioning](https://semver.org/).
   text (see Added, Changed and Fixed). Every PDF now names its producer, `GraphCompose 2.6.2`, and
   table colours are written differently, so a PDF's bytes change with the engine version even
   where nothing on its pages does. The bump itself needs no public API change in this library.
+- **`org.nibor.autolink:autolink` 0.6.0 is declared directly**, since the library's own
+  autolinking step calls it (see Fixed). It already came in through `flexmark-ext-autolink`,
+  which stays declared, so the dependency tree holds the same jars.
 
 ### Documentation
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual
   (`manual.pdf`, `manual-dark.pdf`) describe this release: diagnostics and strict mode, the
   embedded-fonts theme, the new line-break, image, anchor, list-indent and table-header rules,
   what happens to an empty or damaged emoji image, content a page cuts off, a DOCX written
-  without page layout, Arabic in the embedded-fonts theme, Word lists, alt text in DOCX and the
-  way back from every footnote;
-  CONTRIBUTING explains how the benchmark's known-failure listings work and how visual baselines
-  are approved.
+  without page layout, Arabic in the embedded-fonts theme, Word lists, alt text in DOCX, the
+  way back from every footnote, the footnote definitions no output shows, bare-address
+  autolinking, and three known limits of the DOCX in Word;
+  CONTRIBUTING explains how the benchmark's known-failure listings work, how visual baselines
+  are approved, and how the README preview images and the manual are regenerated.
+- The README preview images are regenerated from the current renderer, by opt-in tests that
+  write them in place; the showcase is kept free of diagnostics.
 - `FontFamily.MONO_JETBRAINS` and the theming guide state what JetBrains Mono draws: the Cyrillic
   of Russian, Ukrainian and Belarusian (not `Ѐ Ѝ ѐ ѝ` or most other Cyrillic letters), modern
   Greek, and symbols such as `₴ ≤ ≥ ≠ → ←`. The font study, `docs/font-research.md`, now notes what

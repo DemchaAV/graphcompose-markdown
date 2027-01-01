@@ -89,6 +89,11 @@ A composer is immutable and thread-safe --- build it once, reuse it everywhere.
 | A Word DOCX file / stream / bytes (beta) | `writeDocx(Path)` / `writeDocx(OutputStream)` / `toDocxBytes()` |
 | Page images (thumbnails, previews) | `toImages(dpi)` / `toImage(pageIndex, dpi)` |
 
+> **Known limits of the DOCX in Word.** The PDF has none of these:
+> - underscores in code lines are not drawn, though the characters are in the file;
+> - the lines of a quote, and of some list items that run onto the next page (one that cites a footnote, for example), stand closer together than in the PDF;
+> - a long table inside a quote can leave an empty page where it is split.
+
 # What renders
 
 Everything in this section is live --- the source of this manual uses each feature.
@@ -260,7 +265,8 @@ MarkdownTheme book = MarkdownTheme.builder(base)
 
 Nothing is lost silently. Raw HTML, formulas and Mermaid diagrams are shown as their
 source; an image no output can show (a missing file, a remote address the default resolver
-does not fetch, an SVG) is replaced by its alt text. `diagnostics()` lists every such place,
+does not fetch, an SVG) is replaced by its alt text. A footnote definition nothing cites, or
+a later definition of a label already defined, is left out, as on GitHub. `diagnostics()` lists every such place,
 every character an output would lose, and the content a PDF page would cut off:
 
 ```java
@@ -276,7 +282,7 @@ There are six kinds, each with a `message()` and, when the source line is known,
 
 | Diagnostic | What it reports |
 |:---|:---|
-| `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source |
+| `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source, or a footnote definition no output shows (left out) |
 | `UnavailableImage` | an image shown as its alt text, or an emoji whose image cannot be drawn |
 | `MissingGlyph` | a character the PDF font cannot draw (drawn as `?`) |
 | `RemovedCharacter` | a private-use or control character every output drops |
