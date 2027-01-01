@@ -24,6 +24,10 @@ import io.github.demchaav.markdown.diagnostics.MissingGlyph;
 import io.github.demchaav.markdown.diagnostics.RemovedCharacter;
 import io.github.demchaav.markdown.theme.MarkdownTheme;
 import io.github.demchaav.markdown.theme.tokens.FooterTokens;
+import org.apache.fontbox.ttf.CmapLookup;
+import org.apache.fontbox.ttf.TTFParser;
+import org.apache.fontbox.ttf.TrueTypeFont;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
@@ -37,6 +41,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Finds the characters a document will lose: those its PDF font has no glyph for (the PDF draws
@@ -74,6 +79,11 @@ import java.util.Map;
  * a bold or italic face; the check does not, so for that text the face named in a
  * {@link MissingGlyph} may be the regular one. The library's body text is built from inline
  * runs; front matter, image alt text, raw source and book TOC entries are plain text.</p>
+ *
+ * <p>A registered font file is read once while it stays in {@link FontCmaps#SHARED}, not once
+ * per check: its name and its Unicode character map are kept there, keyed by the source's
+ * {@link FontFamilyDefinition.FontBinarySource#description() description}, as the engine keys
+ * the font programs it has parsed.</p>
  */
 final class TextCoverage {
 
@@ -84,7 +94,6 @@ final class TextCoverage {
     private final Map<String, Face> faces = new HashMap<>();
     private final Map<String, Chain> chains = new HashMap<>();
     private final Map<Object, Finding> findings = new LinkedHashMap<>();
-    private final PDDocument scratch = new PDDocument();
 
     private TextCoverage(MarkdownTheme theme) {
         for (FontFamilyDefinition family : DefaultFonts.bundledFamilies()) {
@@ -104,23 +113,15 @@ final class TextCoverage {
      */
     static List<MarkdownDiagnostic> check(List<DocumentNode> roots, MarkdownTheme theme) {
         TextCoverage coverage = new TextCoverage(theme);
-        try {
-            for (DocumentNode root : roots) {
-                coverage.walk(root);
-            }
-            coverage.footer(theme.tokens().footer());
-            List<MarkdownDiagnostic> result = new ArrayList<>(coverage.findings.size());
-            for (Finding finding : coverage.findings.values()) {
-                result.add(finding.toDiagnostic());
-            }
-            return List.copyOf(result);
-        } finally {
-            try {
-                coverage.scratch.close();
-            } catch (IOException ignored) {
-                // an in-memory document that was never saved
-            }
+        for (DocumentNode root : roots) {
+            coverage.walk(root);
         }
+        coverage.footer(theme.tokens().footer());
+        List<MarkdownDiagnostic> result = new ArrayList<>(coverage.findings.size());
+        for (Finding finding : coverage.findings.values()) {
+            result.add(finding.toDiagnostic());
+        }
+        return List.copyOf(result);
     }
 
     // ---------------------------------------------------------------- walk
@@ -416,11 +417,7 @@ final class TextCoverage {
                     case BOLD_ITALIC -> sources.boldItalic();
                     default -> sources.regular();
                 };
-                try (InputStream in = source.openStream()) {
-                    // loaded for subsetting: the font file is parsed, but not compressed into
-                    // the scratch document, which is never saved
-                    return new Face(PDType0Font.load(scratch, in, true));
-                }
+                return new Face(FontCmaps.SHARED.get(source));
             }
         } catch (IOException | RuntimeException cannotOpen) {
             // A font the check cannot open (a missing font artifact, say) fails the render
@@ -477,19 +474,32 @@ final class TextCoverage {
         }
     }
 
-    /** One opened font face and the answers it has given so far. */
+    /**
+     * One opened font face: a standard 14 font, with the answers it has given so far, or a
+     * registered font's character map.
+     */
     private static final class Face {
         private final PDFont font;
+        private final Cmap cmap;
         private final String name;
         private final Map<Integer, Boolean> encodable = new HashMap<>();
 
         Face(PDFont font) {
             this.font = font;
-            // a subset prefix is only added when a document is saved, which never happens here
+            this.cmap = null;
             this.name = String.valueOf(font.getName());
         }
 
+        Face(Cmap cmap) {
+            this.font = null;
+            this.cmap = cmap;
+            this.name = cmap.name();
+        }
+
         boolean canEncode(int cp) {
+            if (cmap != null) {
+                return cmap.canEncode(cp); // a map lookup already: nothing to remember
+            }
             return encodable.computeIfAbsent(cp, this::tryEncode);
         }
 
@@ -499,6 +509,124 @@ final class TextCoverage {
                 return true;
             } catch (IOException | IllegalArgumentException noGlyph) {
                 return false;
+            }
+        }
+    }
+
+    /**
+     * What the check keeps of a registered font file: the name the PDF gives the font and the
+     * Unicode character map its glyphs are chosen by. A {@link PDType0Font} loaded from the file
+     * encodes a character exactly when this map gives it a glyph other than 0 (the PDFBox 3
+     * {@code PDCIDFontType2.encode} of an embedded font with the {@code Identity-H} encoding,
+     * which is how {@link PDType0Font#load} makes it); the map is read in full when the font is
+     * parsed and never written again, so threads share it.
+     *
+     * @param name   the font's name, without the subset prefix a saved document adds
+     * @param lookup the character map, not {@code null}
+     */
+    record Cmap(String name, CmapLookup lookup) {
+
+        boolean canEncode(int cp) {
+            return lookup.getGlyphId(cp) != 0;
+        }
+    }
+
+    /**
+     * The {@link Cmap}s of the font files the check has opened, shared by every check in the
+     * process: a font file is parsed once, not once per document.
+     *
+     * <p>An access-order LRU of {@value #MAX_ENTRIES} entries, keyed by
+     * {@link FontFamilyDefinition.FontBinarySource#description()}, as the engine's
+     * {@code PdfFontLoader} keys the font programs it parses and keeps, with the same bound. A
+     * source is expected to keep its content for as long as it keeps its description, which the
+     * engine expects too: a file rewritten in place is answered for as it was first read. Two
+     * different fonts under one description (a user's own source can give any description) are
+     * one entry here, as they are one in the engine; the two caches are separate, with their own
+     * evictions, so the check usually, not always, answers for the font the engine draws with.</p>
+     *
+     * <p>A font is parsed outside the cache's lock, so a slow source never holds up checks of
+     * other fonts; two threads missing the same font at once may both parse it, and the first
+     * to finish is kept. A font that cannot be opened is not kept: the next check tries again.</p>
+     */
+    static final class FontCmaps {
+
+        /** The bound of the engine's cache of parsed font programs. */
+        static final int MAX_ENTRIES = 32;
+
+        /** The cache every check uses. */
+        static final FontCmaps SHARED = new FontCmaps(MAX_ENTRIES);
+
+        private final Map<String, Cmap> entries;
+        private final AtomicInteger parses = new AtomicInteger();
+
+        FontCmaps(int maxEntries) {
+            this.entries = new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Cmap> eldest) {
+                    return size() > maxEntries;
+                }
+            };
+        }
+
+        /**
+         * The source's entry, parsed on the first request and after an eviction.
+         *
+         * @throws IOException when the font cannot be read or loaded for a PDF; nothing is kept
+         */
+        Cmap get(FontFamilyDefinition.FontBinarySource source) throws IOException {
+            String key = source.description();
+            synchronized (entries) {
+                Cmap known = entries.get(key);
+                if (known != null) {
+                    return known;
+                }
+            }
+            Cmap parsed = parse(source);
+            synchronized (entries) {
+                Cmap raced = entries.get(key);
+                if (raced != null) {
+                    return raced;
+                }
+                entries.put(key, parsed);
+                return parsed;
+            }
+        }
+
+        /**
+         * Reads the font the way the check always has, loading it as a {@link PDType0Font} into a
+         * document that is never saved, so a font PDFBox would not embed (no Unicode character
+         * map, embedding forbidden, a damaged file) fails here as it did; then keeps only its name
+         * and character map.
+         */
+        private Cmap parse(FontFamilyDefinition.FontBinarySource source) throws IOException {
+            parses.incrementAndGet();
+            try (InputStream in = source.openStream();
+                 PDDocument scratch = new PDDocument()) {
+                TrueTypeFont ttf = new TTFParser().parse(RandomAccessReadBuffer.createBufferFromStream(in));
+                try {
+                    PDType0Font font = PDType0Font.load(scratch, ttf, true);
+                    // the character map PDType0Font encodes with (PDCIDFontType2 asks for the same)
+                    return new Cmap(String.valueOf(font.getName()), ttf.getUnicodeCmapLookup(false));
+                } finally {
+                    ttf.close();
+                }
+            }
+        }
+
+        /** How many times a font file has been parsed, whether or not it could be opened. */
+        int parses() {
+            return parses.get();
+        }
+
+        int size() {
+            synchronized (entries) {
+                return entries.size();
+            }
+        }
+
+        boolean contains(String description) {
+            synchronized (entries) {
+                return entries.containsKey(description);
             }
         }
     }
