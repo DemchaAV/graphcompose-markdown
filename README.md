@@ -232,6 +232,8 @@ After writing, the CLI prints each problem it finds (see
 stderr, at most 20, and exits 0 (a DOCX gets no missing-glyph or cut-content warnings: it keeps
 those characters and the whole of a tall table row); stdout carries only the document. With `--strict` it prints
 `error: strict mode: N problems` and the list instead, writes no output file, and exits 1.
+The CLI draws no Arabic in PDF: it ships `graph-compose-fonts` 1.0.0, which has no Amiri, so
+Arabic is drawn as `?` and warned about (see [Rich fonts](#rich-fonts-optional)).
 
 | Option | Meaning |
 |---|---|

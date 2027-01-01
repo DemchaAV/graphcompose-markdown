@@ -86,6 +86,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   nothing. A first `diagnostics()` call lays the document out for the cut-content check, and a
   PDF written afterwards lays it out again for itself; when a PDF or page-image output comes
   first, the check reads that output's layout. PDF and page-image output now always run them.
+  The character check reads each font's character map once per JVM, not on every render, and
+  keeps the 32 most recently used font faces.
   Not seen: text a custom renderer draws in a chart or barcode node, the drawn bullets and
   checkboxes of a list (they have no characters; numbers, text bullets, the item text and the
   blocks inside an item are checked), row and column styles of a plain-text table cell (only a
@@ -100,9 +102,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   an undefined `[...]` reference is shown as text but, as before, not reported. With `:::` custom
   blocks on (the default), a place's line is the one it stands on in the source, whether it
   stands inside a block or after one, and a formula is reported only where the output shows it.
-  Nothing on a fence line is reported (an image, emoji, HTML or `$...$` after `:::note`), since
-  the built-in renderers show no text of a fence line; a custom renderer that prints its block's
-  variant shows text the diagnostics do not see.
+  On a `:::` opening line, anything after the type other than one plain-name word (the variant,
+  which is neither shown nor reported) is shown as the block's first paragraph and reported on
+  that line; when it does not read as one paragraph it is shown as written, as plain text, and a
+  formula or image in it is not reported. A custom renderer that prints its block's variant
+  shows text the diagnostics do not see.
 - **`MarkdownDiagnosticsException`** (in the same package) extends `UnsupportedMarkdownException`,
   so existing `catch` blocks keep working, and adds `diagnostics()` with every problem found. Its
   message is `strict mode: N problems` (`1 problem` for one) followed by one line per problem
@@ -309,6 +313,34 @@ and the project follows [Semantic Versioning](https://semver.org/).
   `:shortcode:` text.
 
 ### Fixed
+- **Text that 0.5.0 lost around `:::` blocks is shown, so strict mode may now refuse a file it
+  accepted.** What is now shown is checked like the rest of the text: a formula, an image or raw
+  HTML in it is reported, and strict mode and `gcmd --strict` refuse it.
+  - A `:::` line indented four columns or more (a tab counts to the next multiple of four) no
+    longer opens or closes a block, as a ```` ``` ```` fence would not: Markdown reads it, with
+    its lines, as indented code, or as text of the paragraph or list item it continues. A block
+    written in a list item with four spaces of indent, which 0.5.0 drew as a box, is now the
+    item's text, so indent its `:::` lines by at most three spaces; a closing `:::` indented that
+    far no longer closes its block.
+  - On an opening line, anything after the type other than one plain-name word (letters, digits,
+    `-` and `_`: the variant) is shown as the block's first paragraph and reported on that line:
+    more words, one word of another shape (`*bar*`, `$x$`, an image), or text glued to the type
+    (`:::note[Title]`). When it does not read as one paragraph (`- x`, `# x`, a code fence), it
+    is shown as written, as plain text, with nothing in it reported. `variant()` is unchanged.
+  - `---` after a `:::` block, at the start of a block's content or after a nested block is read
+    as Markdown (a thematic break, or a heading underline), no longer as front matter that hid the
+    text up to the next `---` or `...` line, the next `:::` line, or the end of the document. A
+    `---` line with words after it is shown as written, as plain text.
+  - Where the library looks for `:::` lines, a closing code fence indented four or more columns,
+    or with text after its run, no longer ends a fence opened at the margin, and a line of
+    backticks with a backtick after them no longer opens one, so the lines after them are read
+    as Markdown reads them.
+  - A link reference definition (`[label]: url`) counts for the whole document, across `:::`
+    fences both ways, and the first definition of a label wins, so such references are links and
+    images, no longer their source text, and an image reference whose image cannot be shown is
+    reported on its line. Still: a reference inside another link's brackets
+    (`[![alt][img]](url)`) or under emphasis (`*[foo*]`) whose definition stands on the other
+    side of a fence is read as if undefined.
 - **Tables and thematic breaks inside list items, blockquotes, GitHub alerts and `:::` blocks fit
   their container.** They were sized to the page's content width: the PDF render failed, and in
   DOCX the table ran past the right margin and the document was written without layout, so
@@ -474,6 +506,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   text (see Added, Changed and Fixed). Every PDF now names its producer, `GraphCompose 2.6.2`, and
   table colours are written differently, so a PDF's bytes change with the engine version even
   where nothing on its pages does. The bump itself needs no public API change in this library.
+- **Move `graph-compose-render-docx` to 2.6.2 together with this release.** Left at 2.5.3, as
+  the 0.5.0 install instructions have it, Maven takes that version's engine (2.5.3, the nearer
+  one) in place of 2.6.2, and building the first theme fails with
+  `NoClassDefFoundError: com/demcha/compose/document/node/ListMarkerRole`, before any PDF or DOCX
+  is written. Where the newest engine wins (Gradle's default), documents render, but the DOCX
+  comes from the 2.5.3 backend: lists, for one, are not Word lists.
 - **`org.nibor.autolink:autolink` 0.6.0 is declared directly**, since the library's own
   autolinking step calls it (see Fixed). It already came in through `flexmark-ext-autolink`,
   which stays declared, so the dependency tree holds the same jars.
@@ -496,6 +534,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   of Russian, Ukrainian and Belarusian (not `Ѐ Ѝ ѐ ѝ` or most other Cyrillic letters), modern
   Greek, and symbols such as `₴ ≤ ≥ ≠ → ←`. The font study, `docs/font-research.md`, now notes what
   has shipped since it was written.
+- `docs/custom-renderers.md` says what a `:::` block's renderer gets from the opening line, and
+  its container example compiles with GraphCompose 2.6.2. The README's CLI section says that
+  `gcmd` draws no Arabic in PDF.
 - `docs/font-research.md` shows how to draw Japanese with a font of your own in the
   embedded-fonts theme, through GraphCompose's font fallback chain, and lists the limits.
 

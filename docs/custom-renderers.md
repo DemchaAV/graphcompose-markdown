@@ -102,12 +102,13 @@ Container nodes recurse through the context. A blockquote-like renderer:
 
 ```java
 NodeRenderer<QuoteNode> quote = (node, host, ctx) -> {
-    double padding = /* from ctx.styles() */;
+    var style = ctx.styles().quote();
+    double padding = style.padding();
     // the children get the width left inside the padding (see the next section)
     RenderContext inner = ctx.withAvailableWidth(ctx.availableWidth() - 2 * padding);
     host.addSection(panel -> {
-        panel.accentLeft(/* bar color from ctx.tokens() */);
-        panel.padding(padding);
+        panel.accentLeft(style.barColor(), style.barWidth());
+        panel.padding(DocumentInsets.of(padding));
         inner.renderBlocks(node.content(), panel);  // ← child blocks dispatch back through the registry
     });
 };
@@ -182,7 +183,11 @@ margin, 22
 
 — is parsed into a `CustomBlockNode(String type, String variant, List<MarkdownNode> content)`
 (here `type = "chart"`, `variant = "bar"`, and the body lines are the nested
-`content`). Register a renderer for a specific `type`:
+`content`). Anything after the type on the opening line other than one plain-name word (more
+words, one word of another shape such as `*bar*` or `$x$`, or text glued to the type such as
+`:::note[Title]`) is the first paragraph of `content()`; `variant()` is still the first word set
+apart by white space (text glued to the type gives none), so a renderer that prints its variant
+shows that word twice. Register a renderer for a specific `type`:
 
 ```java
 MarkdownTheme theme = MarkdownTheme.builder(DefaultMarkdownTheme.light())
