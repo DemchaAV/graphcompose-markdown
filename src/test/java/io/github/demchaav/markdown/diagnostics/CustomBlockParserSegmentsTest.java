@@ -178,6 +178,39 @@ class CustomBlockParserSegmentsTest {
     }
 
     @Test
+    void aDashesLineBesideABlockReachesItsTreeAsAThematicBreakOnTheSameLines() {
+        // the dashes are read as a thematic break: the same offsets, the same lines
+        assertThat(segments("Intro\n:::note\n---\nx\n:::\n\n--- -\t\nafter\n")).containsExactly(
+                new Segment("Intro\n", 1), new Segment("***\nx\n", 3), new Segment("\n*** *\t\nafter\n\n", 6));
+        // only the first line that is not blank: a later --- is a heading underline, as written
+        assertThat(segments(":::note\nx\n:::\n---\nTitle\n---\n")).containsExactly(
+                new Segment("x\n", 2), new Segment("***\nTitle\n---\n\n", 4));
+    }
+
+    @Test
+    void theSegmentAfterADashesLineWithWordsStartsOnTheLineAfterIt() {
+        assertThat(segments("Intro\n:::note\nx\n:::\n\n--- words\nafter [l](https://x.y)\n")).containsExactly(
+                new Segment("Intro\n", 1), new Segment("x\n", 3), new Segment("after [l](https://x.y)\n\n", 7));
+        assertThat(segments(":::note\n--- one\n\n--- two\n---\nend\n:::\n")).containsExactly(
+                new Segment("***\nend\n", 5));
+        assertThat(segments(":::note\n--- words\n:::\n")).isEmpty();
+    }
+
+    @Test
+    void aNodeAfterTheDashesKeepsItsSourceLine() {
+        List<Integer> lines = new ArrayList<>();
+        parser.parse("Intro\n:::note\nx\n:::\n--- words\n\nsecond\n\n---\n\nthird\n", (tree, firstLine) -> {
+            if (firstLine > 3) {
+                for (var node = tree.getFirstChild(); node != null; node = node.getNext()) {
+                    lines.add(firstLine + tree.getLineNumber(node.getStartOffset()));
+                }
+            }
+        });
+
+        assertThat(lines).containsExactly(7, 9, 11);
+    }
+
+    @Test
     void anEmptyOrBlankDocumentHandsOverNothing() {
         assertThat(segments(null)).isEmpty();
         assertThat(segments("")).isEmpty();

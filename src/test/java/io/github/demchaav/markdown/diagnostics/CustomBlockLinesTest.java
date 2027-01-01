@@ -92,6 +92,27 @@ class CustomBlockLinesTest {
     }
 
     @Test
+    void anImageAfterADashesLineBesideABlockNamesItsLine() {
+        // the --- lines after the block are Markdown, not front matter that hid the images
+        String markdown = """
+                :::note
+                ---
+                ![one](gone.png)
+                :::
+                --- words ![not read](gone.png)
+                ![two](gone.png)
+
+                ---
+
+                ![three](gone.png)
+                """;
+
+        assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
+                .containsExactly(tuple("one", OptionalInt.of(3)), tuple("two", OptionalInt.of(6)),
+                        tuple("three", OptionalInt.of(10)));
+    }
+
+    @Test
     void theSameImageInsideAndAfterABlockNamesTwoLines() {
         // The fence line's own text is not content, though it reads like an image.
         String markdown = """
