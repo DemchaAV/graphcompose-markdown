@@ -336,7 +336,7 @@ class MarkdownCliTest {
         assertThat(result.exitCode()).isZero();
         assertValidPdf(Files.readAllBytes(out));
         assertThat(result.err().lines().filter(l -> l.startsWith("warning: ")).toList()).containsExactly(
-                "warning: line 5: footnote never cited, not shown: \"[^old]: Never cited.\"");
+                "warning: line 5: footnote definition not used, not shown: \"[^old]: Never cited.\"");
 
         Path strictOut = tmp.resolve("uncited-strict.pdf");
         CliResult strict = run(input.toString(), "--strict", "-o", strictOut.toString());
@@ -344,7 +344,7 @@ class MarkdownCliTest {
         assertThat(strictOut).doesNotExist();
         assertThat(strict.err().lines().toList()).containsExactly(
                 "error: strict mode: 1 problem",
-                "  line 5: footnote never cited, not shown: \"[^old]: Never cited.\"");
+                "  line 5: footnote definition not used, not shown: \"[^old]: Never cited.\"");
     }
 
     @Test

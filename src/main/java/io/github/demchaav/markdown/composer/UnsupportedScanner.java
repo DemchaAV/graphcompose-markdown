@@ -64,7 +64,8 @@ import java.util.function.Predicate;
 /**
  * Finds every place in a document that the library shows as its Markdown source instead of
  * rendering it: raw HTML blocks, inline HTML, formulas ({@code $...$}, {@code $$...$$}) and
- * Mermaid diagrams; and every footnote definition it leaves out because nothing cites it.
+ * Mermaid diagrams; and every footnote definition it leaves out because nothing cites it or
+ * its label is defined earlier.
  *
  * <p>The semantic model says <em>what</em> is shown as source: an {@link UnsupportedBlockNode},
  * an {@link UnsupportedInlineRun}, a {@code mermaid} code block. It carries no positions, and the
@@ -97,7 +98,7 @@ final class UnsupportedScanner {
     /**
      * Every unsupported place in the document, in document order (body first, then footnotes,
      * as they are rendered), then every footnote definition of the source that is not rendered
-     * because nothing cites it, in source order.
+     * because nothing cites it or its label is defined earlier, in source order.
      *
      * @param document the semantic document
      * @param source   the Flexmark trees the document was mapped from, or {@code null} when there

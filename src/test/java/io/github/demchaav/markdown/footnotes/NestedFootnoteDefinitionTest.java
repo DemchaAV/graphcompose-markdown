@@ -203,7 +203,7 @@ class NestedFootnoteDefinitionTest {
 
         assertThat(out.unsupported()).containsExactly(uncited(reported, line));
         assertThat(out.unsupported().get(0).message())
-                .isEqualTo("line " + line + ": footnote never cited, not shown: \"" + reported + "\"");
+                .isEqualTo("line " + line + ": footnote definition not used, not shown: \"" + reported + "\"");
         assertThat(paragraphs(out.docx())).contains("[1]  " + shown);
         assertThat(paragraphs(out.docx())).noneMatch(p -> p.contains(lost));
         assertThat(out.pdf().find(shown)).hasSize(1);

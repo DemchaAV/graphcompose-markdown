@@ -51,7 +51,7 @@ class UncitedFootnoteTest {
 
         assertThat(rendered.diagnostics()).containsExactly(uncited("[^a]: plain uncited", 3));
         assertThat(rendered.diagnostics().get(0).message())
-                .isEqualTo("line 3: footnote never cited, not shown: \"[^a]: plain uncited\"");
+                .isEqualTo("line 3: footnote definition not used, not shown: \"[^a]: plain uncited\"");
         assertThat(pdfText(rendered.toPdfBytes())).doesNotContain("plain uncited").doesNotContain("Notes");
         assertThat(docxXml(rendered.toDocxBytes())).doesNotContain("plain uncited");
     }
@@ -249,7 +249,7 @@ class UncitedFootnoteTest {
                         .containsExactly(uncited("[^a]: plain uncited", 3)))
                 .hasMessage("""
                         strict mode: 1 problem
-                        line 3: footnote never cited, not shown: "[^a]: plain uncited\"""");
+                        line 3: footnote definition not used, not shown: "[^a]: plain uncited\"""");
     }
 
     @Test
