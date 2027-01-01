@@ -60,6 +60,130 @@ jobs:
             exit 1
           fi
 
+      - name: Compare install instructions with the pom versions
+        # The Markdown docs show the versions a user copies. On a release version (root
+        # <version> without -SNAPSHOT) every such pin must equal the root pom:
+        # graph-compose-markdown, the README status line and the library half of
+        # "(X for Y)" its <version>; graph-compose-render-docx and the engine half of
+        # "(X for Y)" its <graphcompose.version>; graph-compose-fonts and
+        # graph-compose-emoji their own properties. Every occurrence counts, not only the
+        # first: each <artifactId> block and each io.github.demchaav:<artifact>:<version>
+        # coordinate in README.md, assets/readme/manual.md, examples/README.md and every
+        # other tracked Markdown file except the records of past versions (CHANGELOG.md,
+        # docs/font-research.md); the status line and "(X for Y)" are read in README.md
+        # only. On a -SNAPSHOT version the values are not compared, but every pin listed in
+        # `required` must still be found, so moving or rewording one of those lines fails
+        # instead of switching the guard off.
+        # To run it locally: save this run block to a file and run it with bash from the
+        # repository root (bash 4 or later, grep, sed and awk; no GNU-only options).
+        run: |
+          prop() { sed -n "s/.*<$1>\([^<]*\)<\/$1>.*/\1/p" pom.xml | head -1; }
+          lib=$(prop version)
+          engine=$(prop graphcompose.version)
+          fonts=$(prop graphcompose.fonts.version)
+          emoji=$(prop graphcompose.emoji.version)
+          if [ -z "$lib" ] || [ -z "$engine" ] || [ -z "$fonts" ] || [ -z "$emoji" ]; then
+            echo "::error file=pom.xml::Could not read <version>, <graphcompose.version>," \
+                 "<graphcompose.fonts.version> or <graphcompose.emoji.version>; update this guard."
+            exit 1
+          fi
+          case "$lib" in *-SNAPSHOT) release=0 ;; *) release=1 ;; esac
+          echo "pom.xml: library=$lib engine=$engine fonts=$fonts emoji=$emoji release=$release"
+          V='[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+(\.[A-Za-z0-9]+)*)?'
+          # <file> <pin> <how many must be found, at least>
+          required='README.md status 1
+          README.md sentence 1
+          README.md graph-compose-markdown 1
+          README.md graph-compose-render-docx 1
+          README.md graph-compose-fonts 2
+          README.md graph-compose-emoji 1
+          assets/readme/manual.md graph-compose-markdown 1
+          assets/readme/manual.md graph-compose-fonts 1
+          examples/README.md graph-compose-markdown 1'
+          artifacts='graph-compose-markdown graph-compose-render-docx graph-compose-fonts graph-compose-emoji'
+          fail=0
+          declare -A found
+          # Prints "<line>:<kind>:<value>" for every pin of one kind in one file.
+          pins() {
+            case "$2" in
+              status)
+                grep -noE "Status: \`$V\` released" "$1" | sed -E "s/^([0-9]+):[^\`]*\`([^\`]*)\`.*/\1:library:\2/"
+                return 0 ;;
+              sentence)
+                grep -noE "\($V for $V\)" "$1" | sed -E 's/^([0-9]+):\(([^ ]*) for ([^)]*)\)/\1 \2 \3/' |
+                  awk '{ print $1 ":engine:" $2; print $1 ":library:" $3 }'
+                return 0 ;;
+              graph-compose-markdown) kind=library ;;
+              graph-compose-render-docx) kind=engine ;;
+              graph-compose-fonts) kind=fonts ;;
+              graph-compose-emoji) kind=emoji ;;
+            esac
+            awk -v art="$2" -v kind="$kind" '
+              function value(s) { sub(/.*<version>/, "", s); sub(/<\/version>.*/, "", s); return s }
+              p && /<version>/ { print NR ":" kind ":" value($0); p = 0; next }
+              p && (/<\/dependency>/ || /^[ \t]*```/ || /^[ \t]*$/) { print p ":" kind ":MISSING"; p = 0 }
+              (i = index($0, "<artifactId>" art "</artifactId>")) > 0 && substr($0, i - 1, 1) != "`" {
+                rest = substr($0, i)
+                if (rest ~ /<version>/) print NR ":" kind ":" value(rest); else p = NR
+              }
+              END { if (p) print p ":" kind ":MISSING" }' "$1"
+            grep -noE "io\.github\.demchaav:$2:[^[:space:]\`\"'()<>,]+" "$1" |
+              sed -E "s/^([0-9]+):.*:([^:]*)$/\1:$kind:\2/; s/\.$//"
+            return 0
+          }
+          check() {
+            file=$1; pin=$2
+            while IFS=: read -r line kind value; do
+              found["$file $pin"]=$(( ${found["$file $pin"]:-0} + 1 ))
+              case "$kind" in
+                library) want=$lib; from='<version>' ;;
+                engine) want=$engine; from='<graphcompose.version>' ;;
+                fonts) want=$fonts; from='<graphcompose.fonts.version>' ;;
+                emoji) want=$emoji; from='<graphcompose.emoji.version>' ;;
+              esac
+              if [ "$value" = MISSING ]; then
+                if [ "$release" -eq 1 ]; then shown=$want; else shown="<the released version>"; fi
+                echo "::error file=$file,line=$line::$file:$line names $pin but no <version> follows it" \
+                     "in the same <dependency>. Put <version>$shown</version> after the <artifactId>."
+                fail=1
+              elif [ "$release" -eq 1 ] && [ "$value" != "$want" ]; then
+                echo "::error file=$file,line=$line::$file:$line shows $pin ($kind) $value, but pom.xml" \
+                     "$from is $want. Change $value to $want on that line."
+                fail=1
+              else
+                echo "ok $file:$line $pin $kind=$value"
+              fi
+            done < <(pins "$file" "$pin")
+          }
+          if ! git rev-parse --git-dir > /dev/null 2>&1; then
+            echo "::error::Run this guard from the root of a git checkout: it reads the tracked Markdown files."
+            exit 1
+          fi
+          files=$( { printf '%s\n' README.md assets/readme/manual.md examples/README.md
+                     git ls-files '*.md'; } | grep -vx -e 'CHANGELOG.md' -e 'docs/font-research.md' | awk '!seen[$0]++')
+          while IFS= read -r file; do
+            [ -f "$file" ] || continue
+            pins_here=$artifacts
+            [ "$file" = README.md ] && pins_here="status sentence $pins_here"
+            for pin in $pins_here; do check "$file" "$pin"; done
+          done <<< "$files"
+          while read -r file pin min; do
+            if [ ! -f "$file" ]; then
+              echo "::error::$file is missing; it held the $pin pin. Update the required list in this guard."
+              fail=1; continue
+            fi
+            n=${found["$file $pin"]:-0}
+            if [ "$n" -lt "$min" ]; then
+              echo "::error file=$file::$file: expected at least $min $pin pin(s), found $n." \
+                   "The line moved or was reworded; put it back or update the required list in this guard."
+              fail=1
+            fi
+          done <<< "$required"
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::The install instructions do not match pom.xml; see the errors above."
+            exit 1
+          fi
+
   build-and-test:
     name: Build and run tests (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
