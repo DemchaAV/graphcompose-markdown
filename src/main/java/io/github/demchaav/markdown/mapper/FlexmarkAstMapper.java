@@ -14,6 +14,7 @@ import com.vladsch.flexmark.ext.yaml.front.matter.YamlFrontMatterBlock;
 import com.vladsch.flexmark.util.ast.Node;
 import com.vladsch.flexmark.util.sequence.BasedSequence;
 import com.vladsch.flexmark.util.sequence.Escaping;
+import com.vladsch.flexmark.util.sequence.Html5Entities;
 import io.github.demchaav.markdown.model.*;
 import io.github.demchaav.markdown.model.inline.*;
 
@@ -38,15 +39,6 @@ import java.util.regex.Pattern;
  * skipped rather than rendered verbatim.</p>
  */
 public final class FlexmarkAstMapper {
-
-    private static final Map<String, String> NAMED_ENTITIES = Map.ofEntries(
-            Map.entry("amp", "&"), Map.entry("lt", "<"), Map.entry("gt", ">"),
-            Map.entry("quot", "\""), Map.entry("apos", "'"), Map.entry("nbsp", " "),
-            Map.entry("copy", "©"), Map.entry("reg", "®"), Map.entry("trade", "™"),
-            Map.entry("mdash", "—"), Map.entry("ndash", "–"), Map.entry("hellip", "…"),
-            Map.entry("lsquo", "‘"), Map.entry("rsquo", "’"),
-            Map.entry("ldquo", "“"), Map.entry("rdquo", "”"),
-            Map.entry("laquo", "«"), Map.entry("raquo", "»"));
 
     // Footnote label -> number, assigned by first-reference order, scoped to the current
     // mapping call. Flexmark does not populate footnote ordinals at parse time, and the
@@ -154,6 +146,13 @@ public final class FlexmarkAstMapper {
         return entity == null ? "" : decodeEntity(entity);
     }
 
+    /**
+     * The character an HTML entity stands for. A named entity is looked up in flexmark's HTML5
+     * table, the one its own HTML renderer and the autolink step use, so every name HTML5 knows
+     * is decoded ({@code &euro;} is {@code €}, {@code &fjlig;} the two letters {@code fj}); an
+     * unknown name stays as typed, as on GitHub. A numeric entity is decoded here: flexmark's
+     * table reads {@code &#0;} and an out-of-range number differently.
+     */
     private static String decodeEntity(String entity) {
         if (!entity.startsWith("&") || !entity.endsWith(";") || entity.length() < 3) {
             return entity;
@@ -169,7 +168,11 @@ public final class FlexmarkAstMapper {
         } catch (IllegalArgumentException ignored) {
             return entity;
         }
-        return NAMED_ENTITIES.getOrDefault(body, entity);
+        // Flexmark's table gives &Tab; as an empty string (its value is missing there), which
+        // would join the words around it; a tab is what HTML5 means, and the text turns it into
+        // a space. &NewLine; is a line feed, which HTML text shows as a space: so does ours.
+        String decoded = entity.equals("&Tab;") ? "\t" : Html5Entities.entityToString(entity);
+        return decoded.replace('\n', ' ');
     }
 
     /**
@@ -495,7 +498,7 @@ public final class FlexmarkAstMapper {
             Integer number = footnoteNumbers.get().get(footnoteLabel(footnote.getText()));
             // An undefined [^label] was never numbered; render its literal source (CommonMark keeps
             // the brackets) as plain text rather than a dangling superscript with no note to reach.
-            return number != null ? new FootnoteRefRun(number) : new TextRun(spaceForTab(footnote.getChars().toString()));
+            return number != null ? new FootnoteRefRun(number) : new TextRun(spaceForTab(literalSource(footnote)));
         }
         if (node instanceof Emoji emoji) {
             return new EmojiRun(emoji.getText().toString());
@@ -511,7 +514,7 @@ public final class FlexmarkAstMapper {
             // An UNDEFINED reference link (e.g. [TODO], [text][missing]) renders as its literal
             // source in CommonMark — brackets and all. Surface it as plain text, not
             // "unsupported" content, so strict mode does not reject ordinary bracketed text.
-            return new TextRun(spaceForTab(linkRef.getChars().toString()));
+            return new TextRun(spaceForTab(literalSource(linkRef)));
         }
         if (node instanceof ImageRef imageRef) {
             // Same as LinkRef: a defined reference image (![alt][ref]) is left as an ImageRef;
@@ -520,7 +523,7 @@ public final class FlexmarkAstMapper {
             if (def != null) {
                 return new ImageRun(def.getUrl().toString(), plainAlt(imageRef), titleOrNull(def.getTitle()));
             }
-            return new TextRun(spaceForTab(imageRef.getChars().toString()));
+            return new TextRun(spaceForTab(literalSource(imageRef)));
         }
         if (node instanceof HtmlEntity entity) {
             return new TextRun(spaceForTab(decodeEntity(entity.getChars().toString())));
@@ -571,6 +574,30 @@ public final class FlexmarkAstMapper {
             address.append(child instanceof HtmlEntity ? Escaping.unescapeString(child.getChars()) : child.getChars());
         }
         return entity ? address.toString() : typed.toString();
+    }
+
+    /**
+     * The source of an undefined reference ({@code [text]}, {@code [text][missing]},
+     * {@code ![alt][missing]}, an undefined {@code [^label]}) as the reader sees it: as typed,
+     * brackets and all, with each HTML entity flexmark found inside the brackets decoded, so
+     * {@code [&euro;]} reads {@code [€]}, as on GitHub. Only the entities flexmark parsed as
+     * nodes are decoded; everything else, a code span included, stays as typed.
+     * The label of {@code [text][label]} has no nodes, so an entity there stays as typed
+     * ({@code [a][&euro;]}), where GitHub decodes it.
+     */
+    private static String literalSource(Node reference) {
+        StringBuilder out = new StringBuilder();
+        int from = reference.getStartOffset();
+        for (Node entity : reference.getDescendants()) {
+            if (entity instanceof HtmlEntity) {
+                out.append(reference.getChars().subSequence(from - reference.getStartOffset(),
+                        entity.getStartOffset() - reference.getStartOffset()));
+                out.append(decodeEntity(entity.getChars().toString()));
+                from = entity.getEndOffset();
+            }
+        }
+        out.append(reference.getChars().subSequence(from - reference.getStartOffset(), reference.getTextLength()));
+        return out.toString();
     }
 
     /**
@@ -629,7 +656,7 @@ public final class FlexmarkAstMapper {
             } else if (child instanceof Footnote
                     || child instanceof LinkRef linkRef && linkRef.getReferenceNode(linkRef.getDocument()) == null
                     || child instanceof ImageRef imageRef && imageRef.getReferenceNode(imageRef.getDocument()) == null) {
-                out.append(child.getChars());
+                out.append(literalSource(child));
             } else if (child instanceof HtmlInline inline) {
                 String html = inline.getChars().toString().trim().toLowerCase(Locale.ROOT);
                 boolean lineBreak = html.equals("<br>") || html.equals("<br/>") || html.equals("<br />");
