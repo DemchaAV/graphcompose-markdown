@@ -88,6 +88,9 @@ public final class CustomBlockParser {
     private static final Pattern PLAIN_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}_-]+");
     /** A line of dashes, spaces and tabs only: a thematic break where it cannot be front matter. */
     private static final Pattern DASHES = Pattern.compile("[- \t]+");
+    /** A line Flexmark's front-matter extension opens on: {@code ---}, then white space and anything. */
+    private static final Pattern OPENING_LINE = Pattern.compile("-{3}(\\s.*)?");
+    private static final Pattern BLANK = Pattern.compile("[ \t]*");
 
     private final FlexmarkMarkdownParser parser;
     private final FlexmarkAstMapper mapper;
@@ -407,10 +410,13 @@ public final class CustomBlockParser {
 
     /**
      * Parses and maps one segment of normal text starting on source line {@code firstLine}. Only
-     * the text that starts on the document's first line may open front matter: Flexmark reads a
-     * {@code ---} line as its opening wherever it comes first in the text it parses, so in any
-     * other segment (after a block, a block's content, after a nested block) that opening line is
-     * read as Markdown reads it there. A line of dashes, spaces and tabs is a thematic break: it
+     * the text that starts on the document's first line may open front matter. In any other
+     * segment (after a block, a block's content, after a nested block), a first line that Flexmark
+     * would open front matter on ({@code ---}, then nothing or white space and more) is read as
+     * Markdown reads it there, whether or not front matter follows it: the parser reads such a
+     * segment as front matter when it is shaped like it, and otherwise as Markdown, where a
+     * {@code ---} line with words would join the next line's paragraph, so the line is found in
+     * the text, not only in the tree. A line of dashes, spaces and tabs is a thematic break: it
      * reaches Flexmark with its dashes as {@code *}, so the offsets and lines do not move. A
      * {@code ---} line with more after it is shown as a paragraph of its own, as it is written,
      * and the segment goes on from the next line.
@@ -418,8 +424,13 @@ public final class CustomBlockParser {
     private void mapNormal(String segment, int firstLine, List<MarkdownNode> result, Reading reading) {
         while (!segment.isBlank()) {
             com.vladsch.flexmark.util.ast.Document tree = reading.parse(segment);
-            if (firstLine > 1 && tree.getFirstChild() instanceof YamlFrontMatterBlock opening) {
-                int start = segment.lastIndexOf('\n', opening.getStartOffset() - 1) + 1;
+            int start = -1;
+            if (firstLine > 1) {
+                start = tree.getFirstChild() instanceof YamlFrontMatterBlock opening
+                        ? segment.lastIndexOf('\n', opening.getStartOffset() - 1) + 1
+                        : openingLine(segment);
+            }
+            if (start >= 0) {
                 int end = segment.indexOf('\n', start);
                 String line = segment.substring(start, end);
                 if (DASHES.matcher(line).matches()) {
@@ -434,6 +445,23 @@ public final class CustomBlockParser {
             result.addAll(reading.map(tree, firstLine));
             return;
         }
+    }
+
+    /**
+     * Where the segment's first line that is not spaces and tabs starts, when that line would
+     * open front matter ({@code ---}, then nothing or white space and anything); -1 otherwise.
+     */
+    private static int openingLine(String segment) {
+        int start = 0;
+        while (start < segment.length()) {
+            int end = segment.indexOf('\n', start);
+            String line = segment.substring(start, end < 0 ? segment.length() : end);
+            if (!BLANK.matcher(line).matches()) {
+                return OPENING_LINE.matcher(line).matches() ? start : -1;
+            }
+            start = end < 0 ? segment.length() : end + 1;
+        }
+        return -1;
     }
 
     /**
