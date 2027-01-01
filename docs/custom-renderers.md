@@ -107,7 +107,7 @@ NodeRenderer<QuoteNode> quote = (node, host, ctx) -> {
     // the children get the width left inside the padding (see the next section)
     RenderContext inner = ctx.withAvailableWidth(ctx.availableWidth() - 2 * padding);
     host.addSection(panel -> {
-        panel.accentLeft(style.barColor(), style.barWidth());
+        panel.accentLeft(style.barColor(), style.barWidth());  // drawn over the left padding
         panel.padding(DocumentInsets.of(padding));
         inner.renderBlocks(node.content(), panel);  // ← child blocks dispatch back through the registry
     });

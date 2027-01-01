@@ -326,9 +326,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
     `-` and `_`: the variant) is shown as the block's first paragraph and reported on that line:
     more words, one word of another shape (`*bar*`, `$x$`, an image), or text glued to the type
     (`:::note[Title]`). When it does not read as one paragraph (`- x`, `# x`, a code fence), it
-    is shown as written, as plain text, with nothing in it reported. `variant()` is unchanged.
+    is shown as written, as plain text: a formula, an image or raw HTML in it is not read or
+    reported (a character the font lacks still is). `variant()` is unchanged.
   - `---` after a `:::` block, at the start of a block's content or after a nested block is read
-    as Markdown (a thematic break, or a heading underline), no longer as front matter that hid the
+    as Markdown reads it there (a thematic break), no longer as front matter that hid the
     text up to the next `---` or `...` line, the next `:::` line, or the end of the document. A
     `---` line with words after it is shown as written, as plain text.
   - Where the library looks for `:::` lines, a closing code fence indented four or more columns,
@@ -510,8 +511,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   the 0.5.0 install instructions have it, Maven takes that version's engine (2.5.3, the nearer
   one) in place of 2.6.2, and building the first theme fails with
   `NoClassDefFoundError: com/demcha/compose/document/node/ListMarkerRole`, before any PDF or DOCX
-  is written. Where the newest engine wins (Gradle's default), documents render, but the DOCX
-  comes from the 2.5.3 backend: lists, for one, are not Word lists.
+  is written. Where a build takes the newest engine (as Gradle does by default), documents
+  render, but the DOCX comes from the 2.5.3 backend: lists, for one, are not Word lists.
 - **`org.nibor.autolink:autolink` 0.6.0 is declared directly**, since the library's own
   autolinking step calls it (see Fixed). It already came in through `flexmark-ext-autolink`,
   which stays declared, so the dependency tree holds the same jars.
