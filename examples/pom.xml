@@ -47,7 +47,8 @@
             <artifactId>graph-compose-render-docx</artifactId>
             <version>${graphcompose.version}</version>
         </dependency>
-        <!-- Optional: only the rich-fonts example needs the bundled fonts. -->
+        <!-- Optional in the library: the rich-fonts example needs the bundled fonts, and with them on the
+             classpath every example's PDF draws Cyrillic, Greek and symbols its built-in fonts lack. -->
         <dependency>
             <groupId>io.github.demchaav</groupId>
             <artifactId>graph-compose-fonts</artifactId>

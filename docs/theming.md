@@ -105,7 +105,7 @@ standard renderers.
 | `AcademicTheme.light()` | serif body, generous leading, wide margins |
 | `MinimalTheme.light()` | monochrome, hairline rules, lots of whitespace |
 | `BusinessReportTheme.light()` | serif headings over a sans body, navy + teal |
-| `EmbeddedFontsTheme.light()` / `.dark()` | the default theme in embedded Fira Sans and JetBrains Mono, for Cyrillic, Arabic and symbols (needs `graph-compose-fonts`, see [Rich fonts](#rich-fonts-optional)) |
+| `EmbeddedFontsTheme.light()` / `.dark()` | the default theme in embedded Fira Sans and JetBrains Mono across the whole text (needs `graph-compose-fonts`, see [Rich fonts](#rich-fonts-optional)) |
 
 ```java
 MarkdownComposer.create(GitHubTheme.dark()).render(md).writePdf(path);
@@ -129,9 +129,23 @@ change *which* spans get colored (the tokenizer), swap the highlighter — see
 
 The default themes use the PDF base-14 fonts (Helvetica, Times, Courier), so the core
 needs no font artifact. Those fonts have no Cyrillic, Greek or symbols such as
-`≤ ≥ ≠ → ←`: the PDF draws them as `?`, and `Rendered.diagnostics()` reports each as a
-`MissingGlyph` (a DOCX keeps them as text). For those, add
-`io.github.demchaav:graph-compose-fonts` (declared `optional`) and name a bundled family:
+`≤ ≥ ≠ → ←`. With `io.github.demchaav:graph-compose-fonts` (declared `optional`) on the
+classpath the PDF draws them anyway: a character Helvetica lacks is drawn in Fira Sans, one
+Times lacks in Tinos, one Courier lacks in Cousine, and Arabic, after those, in Amiri, each in
+the same bold or italic face. A document the base-14 fonts draw in full is written as without
+the artifact, and no bundled font is embedded for it; a line that holds a bundled font takes that font's line
+height (in the default theme a line with Cyrillic is about 3 pt taller, one with Arabic about
+9 pt), so a page can break earlier. A bundled family is used only when all four of its faces
+open, so with `graph-compose-fonts` 1.0.0 (the CLI's) Arabic is still drawn as `?`. Footer
+text gets no fallback, and neither does a DOCX: Word chooses the font for a character the
+theme's font lacks. Without the artifact the PDF draws those characters as `?`, and
+`Rendered.diagnostics()` reports each as a `MissingGlyph` (a DOCX keeps them as text); with it,
+only a character no font of the chain draws, such as Japanese, is reported.
+
+A theme that registers a family named Helvetica, Times-Roman or Courier itself
+(`MarkdownTheme.Builder#fontFamily`) keeps its own definition, fallback chain included.
+
+To set the whole text in a bundled family instead, name it:
 
 | `FontFamily` | Font | Draws |
 |---|---|---|
@@ -159,15 +173,18 @@ MarkdownTheme lato = MarkdownTheme.builder(base)
         .build();
 ```
 
-`EmbeddedFontsTheme` keeps the default theme's colours, sizes and spacing. A PDF embeds the
-faces it draws, and a DOCX embeds the faces it uses. The cost: these fonts
+`EmbeddedFontsTheme` keeps the default theme's colours, sizes and spacing. It is the choice
+for one font family across the whole text, rather than base-14 with bundled fonts behind it,
+and for fonts inside the DOCX, so it looks the same without Word choosing a font: a PDF embeds
+the faces it draws, and a DOCX embeds the faces it uses. The cost: these fonts
 have a taller line than Helvetica and Courier, a body line about a fifth taller and a code
 line about three fifths, so a document takes more pages; a DOCX grows by about 1.1 MB, and
 its line heights are written as "at least" instead of exact. Arabic is drawn in Amiri, from
 the same artifact, through GraphCompose's font fallback chain (a DOCX that uses it grows by
-about 0.2 MB more). Only `EmbeddedFontsTheme`, and a theme built on it that keeps its font
-families, draws Arabic: the default themes, `BundledFonts.jetBrainsMonoCode` and tokens that
-name a bundled family still draw it as `?` and report it. No bundled font
+about 0.2 MB more). The base-14 themes draw Arabic in Amiri too, but code set in JetBrains
+Mono by `BundledFonts.jetBrainsMonoCode`, and text in a bundled family that tokens name, have
+no fallback (unless the theme registers that family with one, as `EmbeddedFontsTheme` does) and
+still draw it as `?` and report it. No bundled font
 draws Japanese: to draw it, add your own font as
 [font-research.md](font-research.md#adding-your-own-font-for-japanese) shows. A character no
 font draws is still drawn as `?` and reported.

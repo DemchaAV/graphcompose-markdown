@@ -128,7 +128,7 @@ line is known, a `line()`:
 |---|---|---|
 | `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source, or a footnote definition no output shows (left out) | by `render(...)` |
 | `UnavailableImage` | an image the theme's `ImageResolver` gives no drawable bytes for, or a `:shortcode:` emoji the theme's `EmojiResolver` gives empty or undrawable bytes for (shown as an emoji the resolver lacks) | by `render(...)`, which resolves every image and every shortcode once |
-| `MissingGlyph` | a character the PDF font has no glyph for (the PDF draws `?`) | by a check of the built document |
+| `MissingGlyph` | a character neither the PDF font nor a font it falls back to has a glyph for (the PDF draws `?`) | by a check of the built document |
 | `RemovedCharacter` | a private-use, unassigned or control character the outputs drop | by a check of the built document |
 | `ClippedContent` | content a PDF page cuts off at its bottom edge: a table body row taller than a page gets a page of its own, and what does not fit is not drawn in the PDF and page images; the DOCX keeps the whole row | by a check of the page layout the PDF output draws |
 | `DocxLayoutSkipped` | a DOCX written without page layout, because the document cannot be laid out on pages (a table header row taller than a page, say, since the header repeats on every page the table continues on); Word then breaks the pages without the layout's keep-with-next and keep-together marks, and the page background and the measured line heights and column widths are left out | by DOCX output, which asks the session for its layout just before the export does; listed from the first DOCX written that way |
