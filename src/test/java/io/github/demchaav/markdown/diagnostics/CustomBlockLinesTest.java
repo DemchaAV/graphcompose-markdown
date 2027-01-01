@@ -113,8 +113,9 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void theSameImageInsideAndAfterABlockNamesTwoLines() {
-        // The fence line's own text is not content, though it reads like an image.
+    void theSameImageOnAFenceLineInsideAndAfterABlockNamesThreeLines() {
+        // One word after the type that is not a plain name is content: the image is shown, so it
+        // is reported on the opening line like the others.
         String markdown = """
                 :::note ![x](gone.png)
                 ![one](gone.png)
@@ -124,8 +125,10 @@ class CustomBlockLinesTest {
                 """;
 
         assertThat(unavailable(markdown)).extracting(UnavailableImage::alt, UnavailableImage::line)
-                .containsExactly(tuple("one", OptionalInt.of(2)), tuple("two", OptionalInt.of(5)));
+                .containsExactly(tuple("x", OptionalInt.of(1)), tuple("one", OptionalInt.of(2)),
+                        tuple("two", OptionalInt.of(5)));
         assertThat(unavailable(markdown)).extracting(MarkdownDiagnostic::message).containsExactly(
+                "line 1: image not shown: gone.png (alt text kept)",
                 "line 2: image not shown: gone.png (alt text kept)",
                 "line 5: image not shown: gone.png (alt text kept)");
     }
@@ -156,7 +159,7 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void anEmojiOnAFenceLineIsNotContent() {
+    void anEmojiAsTheOneWordOnAFenceLineIsShownAndNamesThatLine() {
         String markdown = """
                 :::note :brokenpng:
                 Inside :brokenpng:
@@ -166,7 +169,8 @@ class CustomBlockLinesTest {
                 """;
 
         assertThat(unavailable(markdown)).extracting(UnavailableImage::source, UnavailableImage::line)
-                .containsExactly(tuple("brokenpng", OptionalInt.of(2)), tuple("brokenpng", OptionalInt.of(5)));
+                .containsExactly(tuple("brokenpng", OptionalInt.of(1)), tuple("brokenpng", OptionalInt.of(2)),
+                        tuple("brokenpng", OptionalInt.of(5)));
     }
 
     @Test
@@ -188,7 +192,7 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void inlineHtmlOnAFenceLineIsNotContent() {
+    void inlineHtmlAsTheOneWordOnAFenceLineIsShownAndNamesThatLine() {
         String markdown = """
                 :::note <kbd>k</kbd>
                 Inside <kbd>k</kbd>
@@ -199,12 +203,13 @@ class CustomBlockLinesTest {
 
         assertThat(unsupported(markdown)).extracting(UnsupportedContent::raw, UnsupportedContent::line)
                 .containsExactly(
+                        tuple("<kbd>", OptionalInt.of(1)), tuple("</kbd>", OptionalInt.of(1)),
                         tuple("<kbd>", OptionalInt.of(2)), tuple("</kbd>", OptionalInt.of(2)),
                         tuple("<kbd>", OptionalInt.of(5)), tuple("</kbd>", OptionalInt.of(5)));
     }
 
     @Test
-    void aFormulaOnAFenceLineIsNotContent() {
+    void aFormulaAsTheOneWordOnAFenceLineIsReportedOnThatLine() {
         String markdown = """
                 :::note $x$
                 Inside $y$
@@ -214,7 +219,8 @@ class CustomBlockLinesTest {
                 """;
 
         assertThat(unsupported(markdown)).extracting(UnsupportedContent::raw, UnsupportedContent::line)
-                .containsExactly(tuple("$y$", OptionalInt.of(2)), tuple("$z$", OptionalInt.of(5)));
+                .containsExactly(tuple("$x$", OptionalInt.of(1)), tuple("$y$", OptionalInt.of(2)),
+                        tuple("$z$", OptionalInt.of(5)));
     }
 
     @Test
@@ -241,17 +247,89 @@ class CustomBlockLinesTest {
     }
 
     @Test
-    void oneWordOnAFenceLineIsTheVariantAndIsNotShown() throws Exception {
+    void aFormulaAsTheOneWordOnAFenceLineIsShownAndStrictModeRefusesIt() throws Exception {
         String markdown = """
-                :::callout $x$
+                Before
+
+                ::: note $x$
                 Body text
                 :::
-                """;
-        MarkdownComposer.Rendered rendered = STRICT.render(markdown);
 
-        assertThat(rendered.diagnostics()).isEmpty();
-        assertThat(pdfText(rendered.toPdfBytes())).contains("Body text").doesNotContain("$", "callout");
-        assertThat(docxXml(rendered.toDocxBytes())).contains("Body text").doesNotContain("$x$", "callout");
+                After
+                """;
+        MarkdownComposer.Rendered rendered = COMPOSER.render(markdown);
+
+        assertThat(rendered.diagnostics()).extracting(MarkdownDiagnostic::message)
+                .containsExactly("line 3: unsupported formula kept as text: \"$x$\"");
+        assertThatThrownBy(() -> STRICT.render(markdown).toPdfBytes())
+                .isInstanceOf(MarkdownDiagnosticsException.class);
+        assertThat(pdfText(rendered.toPdfBytes()).lines().map(String::strip).toList())
+                .containsSubsequence("Before", "$x$", "Body text", "After");
+        assertThat(docxText(rendered.toDocxBytes())).contains("$x$", "Body text");
+    }
+
+    @Test
+    void anImageAsTheOneWordOnAFenceLineIsReportedOnThatLineAndStrictModeRefusesIt() {
+        String markdown = """
+                Before
+
+                ::: note ![a](b.png)
+                Body text
+                :::
+
+                After
+                """;
+
+        assertThat(unavailable(markdown)).containsExactly(new UnavailableImage("b.png", "a", OptionalInt.of(3)));
+        assertThatThrownBy(() -> STRICT.render(markdown).toPdfBytes())
+                .isInstanceOf(MarkdownDiagnosticsException.class);
+    }
+
+    @Test
+    void emphasisOrALinkAsTheOneWordOnAFenceLineIsInThePdfAndTheDocx() throws Exception {
+        for (String opening : List.of("::: note **ZZW**", "::: note [ZZL](http://x)")) {
+            MarkdownComposer.Rendered rendered = STRICT.render(opening + "\nbox ZZB\n:::\n");
+            String word = opening.contains("ZZW") ? "ZZW" : "ZZL";
+
+            assertThat(rendered.diagnostics()).as(opening).isEmpty();
+            assertThat(pdfText(rendered.toPdfBytes()).lines().map(String::strip).toList()).as(opening)
+                    .containsExactly(word, "box ZZB");
+            assertThat(docxText(rendered.toDocxBytes())).as(opening).contains(word, "box ZZB")
+                    .doesNotContain("**", "](", "http://x");
+        }
+    }
+
+    @Test
+    void aPlainNameAsTheOneWordOnAFenceLineIsTheVariantAndIsNotShown() throws Exception {
+        for (String word : List.of("warning", "my-variant_2", "ZZé")) {
+            MarkdownComposer.Rendered rendered = STRICT.render("::: note " + word + "\nbox ZZB\n:::\n");
+
+            assertThat(rendered.diagnostics()).as(word).isEmpty();
+            assertThat(pdfText(rendered.toPdfBytes()).strip()).as(word).isEqualTo("box ZZB");
+            assertThat(docxText(rendered.toDocxBytes()).strip()).as(word).isEqualTo("box ZZB");
+        }
+    }
+
+    @Test
+    void aCustomRendererSeesAWordThatIsNotAPlainNameInTheVariantAndInTheContent() {
+        List<String> variants = new ArrayList<>();
+        List<List<MarkdownNode>> seen = new ArrayList<>();
+        NodeRenderer<CustomBlockNode> chart = (node, host, ctx) -> {
+            variants.add(node.variant());
+            seen.add(node.content());
+            host.addParagraph(p -> p.text("CHART"));
+        };
+        MarkdownTheme theme = MarkdownTheme.builder(DefaultMarkdownTheme.light()).customBlock("chart", chart).build();
+
+        MarkdownComposer.create(theme).render(":::chart *bar*\ndata\n:::\n\n:::chart bar\ndata\n:::\n").toPdfBytes();
+
+        FlexmarkAstMapper mapper = new FlexmarkAstMapper();
+        FlexmarkMarkdownParser flexmark = new FlexmarkMarkdownParser();
+        assertThat(variants).containsExactly("*bar*", "bar");
+        assertThat(seen).containsExactly(
+                List.of(mapper.map(flexmark.parse("*bar*\n")).blocks().get(0),
+                        mapper.map(flexmark.parse("data\n")).blocks().get(0)),
+                List.of(mapper.map(flexmark.parse("data\n")).blocks().get(0)));
     }
 
     @Test

@@ -41,13 +41,18 @@ import java.util.regex.Pattern;
  * of four); a deeper line is left to Markdown, which reads it as indented code where it
  * cannot continue a paragraph, and as paragraph or list-item text otherwise.</p>
  *
- * <p>One word after the type, set apart by white space, is the block's variant, and is not
- * shown. Anything else after the type is shown as the block's first paragraph: more than one
- * word (the variant is still the first of them, and is shown with the rest), or text glued to
- * the type ({@code :::note[Title]}, which has no variant). That text is parsed as Markdown on
- * its own, so emphasis, links and footnote references in it work; when it does not read as
- * exactly one paragraph (it starts a list, a heading, a code fence, a link definition), it is
- * shown as it is written, as plain text with no Markdown read in it, so none of it is lost.</p>
+ * <p>One word after the type, set apart by white space, is the block's variant. It is not shown
+ * when it is a plain name: letters of any script (with their combining marks), digits, {@code -}
+ * and {@code _} ({@code warning}, {@code my-variant_2}). Anything else after the type is shown
+ * as the block's first paragraph: one word of any other shape ({@code $x$}, an image,
+ * {@code **strong**}, a link, which is still the variant as well), more than one word (the
+ * variant is still the first of them, and is shown with the rest), or text glued to the type
+ * ({@code :::note[Title]}, which has no variant). The text shown is parsed as Markdown on its
+ * own, so emphasis, links and footnote references in it work; when it does not read as exactly
+ * one paragraph (it starts a list, a heading, a code fence, a link definition), it is shown as
+ * it is written, as plain text with no Markdown read in it, so none of it is lost. A word of the
+ * plain-name characters that Markdown would read as emphasis ({@code _word_},
+ * {@code __word__}) is a plain name too, and is not shown.</p>
  *
  * <p>Only the text at the start of the document can be YAML front matter. Elsewhere (after a
  * block, at the start of a block's content, after a nested block) a first {@code ---} line is
@@ -62,6 +67,11 @@ public final class CustomBlockParser {
     private static final Pattern OPEN = Pattern.compile("^:::+\\s*([A-Za-z0-9][\\w-]*)(.*)$");
     private static final Pattern VARIANT = Pattern.compile("^\\s+(\\S+)");
     private static final Pattern CLOSE = Pattern.compile("^:::+\\s*$");
+    /**
+     * A variant that is a plain name: letters of any script (with their combining marks), digits,
+     * {@code -} and {@code _}. A lone word of any other shape is shown as well.
+     */
+    private static final Pattern PLAIN_NAME = Pattern.compile("[\\p{L}\\p{M}\\p{N}_-]+");
     /** A line of dashes, spaces and tabs only: a thematic break where it cannot be front matter. */
     private static final Pattern DASHES = Pattern.compile("[- \t]+");
 
@@ -105,8 +115,9 @@ public final class CustomBlockParser {
      * {@code ---} line is a thematic break, its text holds that line with its dashes as
      * {@code *}; a {@code ---} line with words after it is shown from no tree, and the segment
      * handed over starts on the line after it.) The lines that open and close
-     * a custom block belong to no segment, with one exception: when an opening line has more
-     * after the type than one word set apart by white space, and that text, with a line end,
+     * a custom block belong to no segment, with one exception: when an opening line has anything
+     * after the type other than a single plain-name word set apart by white space (letters,
+     * combining marks, digits, {@code -} and {@code _}), and that text, with a line end,
      * parses as exactly one paragraph, it is a segment of its own, handed over before the
      * block's content with that line as its first line. (Text that does not parse so is shown
      * as plain text, from no tree.) A segment of blank lines only is neither mapped nor handed
@@ -222,12 +233,14 @@ public final class CustomBlockParser {
                 String rest = open.group(2);
                 Matcher variantMatch = VARIANT.matcher(rest);
                 String variant = variantMatch.find() ? variantMatch.group(1) : null;
-                // One word set apart from the type is the variant alone. Anything else after the
-                // type (more words, the variant among them, or text glued to the type, which has
-                // no variant) is the block's first paragraph, so none of it is dropped.
+                // One plain-name word set apart from the type is the variant alone. Anything else
+                // after the type (one word of another shape, such as $x$, an image or a link, which
+                // is still the variant; more words, the variant among them; or text glued to the
+                // type, which has no variant) is the block's first paragraph, so none of it is
+                // dropped.
                 String words = rest.strip();
                 List<MarkdownNode> content = new ArrayList<>();
-                if (!words.isEmpty() && !words.equals(variant)) {
+                if (!words.isEmpty() && (!words.equals(variant) || !PLAIN_NAME.matcher(variant).matches())) {
                     openingWords(words, firstLine + i, content, footnoteNumbers, segments);
                 }
 

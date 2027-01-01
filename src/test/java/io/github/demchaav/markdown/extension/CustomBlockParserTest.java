@@ -207,6 +207,44 @@ class CustomBlockParserTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"warning", "my-variant_2", "ZZé", "Жук", "हिंदी", "e\u0301", "42", "bar", "-", "_word_", "__word__"})
+    void oneWordThatIsAPlainNameIsTheVariantAndIsNotShown(String word) {
+        assertThat(parser.parse("::: note " + word + "\nbody\n:::\n").blocks())
+                .containsExactly(new CustomBlockNode("note", word, markdown("body\n")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"$x$", "![a](b.png)", "**ZZW**", "[ZZL](http://x)", "*x*", "`code`", ":smile:",
+            "<kbd>k</kbd>", "v1.2", "info!", "a&b"})
+    void oneWordThatIsNotAPlainNameIsAlsoTheFirstParagraph(String word) {
+        assertThat(parser.parse("::: note " + word + "\nbody\n:::\n").blocks())
+                .containsExactly(new CustomBlockNode("note", word,
+                        List.of(markdown(word + "\n").get(0), markdown("body\n").get(0))));
+    }
+
+    @Test
+    void oneWordThatIsNotAPlainNameAndWouldStartABlockIsShownAsItIsWritten() {
+        for (String word : List.of("#", ">", "1.", "```", "***", "<div>")) {
+            CustomBlockNode block = (CustomBlockNode) parser.parse("::: note " + word + "\nbody\n:::\n").blocks().get(0);
+            assertThat(block.variant()).as(word).isEqualTo(word);
+            assertThat(block.content()).as(word).hasSize(2);
+            assertThat(plainText(block.content().get(0))).as(word).isEqualTo(word);
+            assertThat(block.content().get(1)).as(word).isEqualTo(markdown("body\n").get(0));
+        }
+    }
+
+    @Test
+    void oneWordThatIsNotAPlainNameIsShownInABlockWithoutABodyAndInANestedBlock() {
+        assertThat(parser.parse("::: note *x*\n:::\n").blocks())
+                .containsExactly(new CustomBlockNode("note", "*x*", markdown("*x*\n")));
+        assertThat(parser.parse("::: note\nouter\n\n::: tip *deep*\ninner\n:::\n:::\n").blocks())
+                .containsExactly(new CustomBlockNode("note", null, List.of(
+                        markdown("outer\n").get(0),
+                        new CustomBlockNode("tip", "*deep*", List.of(
+                                markdown("*deep*\n").get(0), markdown("inner\n").get(0))))));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"::: note\twarning Be careful", "::: note   warning  Be careful  ", "::: note warning Be careful\t"})
     void tabsAndRunsOfSpacesAroundTheWordsAreWhiteSpace(String opening) {
         assertThat(parser.parse(opening + "\nbody\n:::\n").blocks()).containsExactly(new CustomBlockNode("note",
@@ -278,6 +316,13 @@ class CustomBlockParserTest {
         assertThat(variant("::: note - x")).isEqualTo("-");
         assertThat(variant("::: note ```js x")).isEqualTo("```js");
         assertThat(variant("::: note [^1]: note")).isEqualTo("[^1]:");
+        assertThat(variant("::: note my-variant_2")).isEqualTo("my-variant_2");
+        assertThat(variant("::: note ZZé")).isEqualTo("ZZé");
+        assertThat(variant("::: note $x$")).isEqualTo("$x$");
+        assertThat(variant("::: note ![a](b.png)")).isEqualTo("![a](b.png)");
+        assertThat(variant("::: note **ZZW**")).isEqualTo("**ZZW**");
+        assertThat(variant("::: note [ZZL](http://x)")).isEqualTo("[ZZL](http://x)");
+        assertThat(variant("::: note\t$x$\t")).isEqualTo("$x$");
     }
 
     private String variant(String opening) {
