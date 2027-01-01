@@ -160,6 +160,11 @@ byte[] bytes = composer.render("# Hello").toPdfBytes();                   // str
 
 > **DOCX output is in beta.** To keep PDF-only installs lean (no Apache POI), the DOCX backend is an optional dependency — add `io.github.demchaav:graph-compose-render-docx` (matching your GraphCompose engine version) when using `writeDocx` / `toDocxBytes`. The standalone CLI fat-jar bundles it out of the box.
 
+> **Known limits of the DOCX in Word.** The PDF has none of these:
+> - underscores in code lines are not drawn, though the characters are in the file;
+> - the lines of a quote, and of some list items that run onto the next page (one that cites a footnote, for example), stand closer together than in the PDF;
+> - a long table inside a quote can leave an empty page where it is split.
+
 Pick the look by passing a theme to `create(...)`: `DefaultMarkdownTheme.light()` / `.dark()`,
 or a ready-made pack from `io.github.demchaav.markdown.theme.packs` — `GitHubTheme`,
 `AcademicTheme`, `MinimalTheme`, `BusinessReportTheme`, and `EmbeddedFontsTheme` for
@@ -329,7 +334,8 @@ MarkdownTheme book = MarkdownTheme.builder(DefaultMarkdownTheme.light())
 
 Content the library does not model (raw HTML, `$...$` formulas, Mermaid diagrams) is
 **shown as its source rather than silently dropped**, and an image no output can show is
-replaced by its alt text. `Rendered.diagnostics()` lists every such place, together with
+replaced by its alt text. A footnote definition nothing cites, or a later definition of a
+label already defined, is left out, as on GitHub. `Rendered.diagnostics()` lists every such place, together with
 the characters an output would lose (a character the PDF font has no glyph for, drawn as
 `?`; a private-use or control character, dropped):
 
@@ -378,7 +384,8 @@ fetches it.
 ```text
 MarkdownComposer.render(String)
    │  Flexmark parser (+ GFM tables, task lists, strikethrough, footnotes;
-   │                    emoji, autolink, YAML front matter)
+   │                    emoji, YAML front matter), then bare-address
+   │                    autolinking (autolink-java)
    ▼
 Flexmark AST
    │  FlexmarkAstMapper  — the boundary: nothing downstream imports Flexmark

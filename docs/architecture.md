@@ -9,7 +9,8 @@ next a stable data structure, so any stage can be swapped or driven directly.
 ```text
 MarkdownComposer.render(String)
    │  Flexmark parser  (+ GFM tables, task lists, strikethrough, footnotes;
-   │                     emoji, autolink, YAML front matter)
+   │                     emoji, YAML front matter), then bare-address
+   │                     autolinking (autolink-java)
    ▼
 Flexmark AST                       com.vladsch.flexmark.util.ast.Document
    │  FlexmarkAstMapper            ◀── the boundary: nothing below imports Flexmark
@@ -27,7 +28,9 @@ Layout + pagination → PDF / DOCX (beta)
 
 Markdown text is parsed by [Flexmark](https://github.com/vsch/flexmark-java) with the
 GFM extensions enabled (tables, task lists, strikethrough, footnotes) plus emoji
-shortcodes, bare-URL autolinking, and YAML front matter. Flexmark is an implementation
+shortcodes and YAML front matter. Bare addresses (a URL, a `www.` address, an e-mail
+address) are linked right after parsing by the library's own step, with autolink-java,
+which keeps an HTML entity next to or inside an address. Flexmark is an implementation
 detail — it never leaks past the next stage (with one opt-in exception: the
 `render(com.vladsch.flexmark.util.ast.Document)` overload, for callers who already hold a
 parsed Flexmark tree).
@@ -114,7 +117,8 @@ inline element it does not model (a raw HTML block, unmodelled inline HTML, …)
 **not** drop it — it preserves the original source in an `UnsupportedBlockNode` /
 `UnsupportedInlineRun`, which a renderer surfaces as raw text. Formulas (`$...$`,
 `$$...$$`) and Mermaid diagrams are shown as their source too, and an image no output can
-show is replaced by its alt text.
+show is replaced by its alt text. A footnote definition no output shows (nothing cites it,
+or its label is defined earlier) is left out, as on GitHub, and reported.
 
 `Rendered.diagnostics()` reports all of it as a list of `MarkdownDiagnostic`s
 (`io.github.demchaav.markdown.diagnostics`), each with a `message()` and, where the source
@@ -122,7 +126,7 @@ line is known, a `line()`:
 
 | Diagnostic | Reports | Found |
 |---|---|---|
-| `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source | by `render(...)` |
+| `UnsupportedContent` | raw HTML, a formula or a Mermaid diagram shown as source, or a footnote definition no output shows (left out) | by `render(...)` |
 | `UnavailableImage` | an image the theme's `ImageResolver` gives no drawable bytes for, or a `:shortcode:` emoji the theme's `EmojiResolver` gives empty or undrawable bytes for (shown as an emoji the resolver lacks) | by `render(...)`, which resolves every image and every shortcode once |
 | `MissingGlyph` | a character the PDF font has no glyph for (the PDF draws `?`) | by a check of the built document |
 | `RemovedCharacter` | a private-use, unassigned or control character the outputs drop | by a check of the built document |
