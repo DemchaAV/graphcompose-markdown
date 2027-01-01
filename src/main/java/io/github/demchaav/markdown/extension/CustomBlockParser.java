@@ -1,6 +1,9 @@
 package io.github.demchaav.markdown.extension;
 
+import com.vladsch.flexmark.ast.Reference;
+import com.vladsch.flexmark.ast.util.ReferenceRepository;
 import com.vladsch.flexmark.ext.yaml.front.matter.YamlFrontMatterBlock;
+import com.vladsch.flexmark.parser.Parser;
 import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 import io.github.demchaav.markdown.model.CustomBlockNode;
 import io.github.demchaav.markdown.model.FootnoteDefinitionNode;
@@ -61,6 +64,17 @@ import java.util.regex.Pattern;
  * That one line is plain text with no Markdown read in it (no emphasis, links or smart
  * punctuation), and the line after it starts a paragraph of its own, so a {@code ---} or
  * {@code ===} there does not make it a heading.</p>
+ *
+ * <p>A link reference definition ({@code [label]: url}) counts for the whole document, as it does
+ * without blocks: it reaches across a block's fences both ways, from inside a block as well, and
+ * for each label the first definition in the document wins. Text in code is never a definition,
+ * and a definition shows nothing where it stands. One kind of line is still read as if the label
+ * were not defined: a line where whether a label is defined changes how Markdown reads the line
+ * itself, and the definition stands on the other side of a fence. Markdown decides that while it
+ * reads the line, before the definitions of the other segments are known. So a reference inside
+ * the brackets of another link ({@code [![alt][img]](url)}, {@code [![alt][img]][link]}) stays
+ * text, as written, inside the outer link, and in {@code *[foo*]} the emphasis is read first, so
+ * {@code [foo*]} is no link.</p>
  */
 public final class CustomBlockParser {
 
@@ -126,7 +140,11 @@ public final class CustomBlockParser {
      * any depth, so a definition in a custom block ends where the block does; a label the
      * segments define nowhere takes its definition from the whole text's parse. A text with no
      * custom block is mapped from that parse alone: it is the only segment handed over, with
-     * first line 1, and its text is the whole text with its line ends read as above.</p>
+     * first line 1, and its text is the whole text with its line ends read as above. When the
+     * text holds a custom block, the trees handed over share one link reference repository
+     * ({@code Parser.REFERENCES}): for each label the first definition in the document, from
+     * whichever segment holds it, so a tree's repository may hold {@code Reference} nodes of
+     * another tree.</p>
      *
      * @param markdown the Markdown source ({@code null} treated as empty)
      * @param segments receives each segment's tree and the 1-based source line its text starts
@@ -146,11 +164,20 @@ public final class CustomBlockParser {
         com.vladsch.flexmark.util.ast.Document full = parser.parse(normalized);
         Map<String, Integer> footnoteNumbers = mapper.numberFootnotes(full);
 
+        // Link reference definitions are document-global too, and a segment may use a label that
+        // another segment defines. A text that can hold a block is read twice: the first reading
+        // only parses the segments, the definitions they hold are collected in document order,
+        // and the second reading maps the same trees once every one of them knows the definitions.
+        Reading reading = new Reading(footnoteNumbers);
+        if (normalized.contains(":::")) {
+            parseBlocks(normalized, 1, full, reading);
+            reading.shareDefinitions();
+        }
         List<com.vladsch.flexmark.util.ast.Document> trees = new ArrayList<>();
-        List<MarkdownNode> blocks = parseBlocks(normalized, 1, full, footnoteNumbers, (tree, firstLine) -> {
+        List<MarkdownNode> blocks = parseBlocks(normalized, 1, full, reading.mapping((tree, firstLine) -> {
             trees.add(tree);
             segments.accept(tree, firstLine);
-        });
+        }));
         List<FootnoteDefinitionNode> footnotes = footnotes(trees, full, footnoteNumbers);
         if (!footnotes.isEmpty()) {
             blocks.add(new FootnotesNode(footnotes));
@@ -190,11 +217,10 @@ public final class CustomBlockParser {
      * @param firstLine the 1-based source line {@code text} starts on
      * @param whole     the parse of {@code text}, mapped as its only segment when it has no custom
      *                  block; {@code null} for a block's content, which is parsed segment by segment
-     * @param segments  receives each mapped segment's tree and its first source line
+     * @param reading   parses and maps the segments
      */
     private List<MarkdownNode> parseBlocks(String text, int firstLine, com.vladsch.flexmark.util.ast.Document whole,
-                                           Map<String, Integer> footnoteNumbers,
-                                           BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
+                                           Reading reading) {
         String[] lines = text.split("\n", -1);
         List<MarkdownNode> result = new ArrayList<>();
         // The pending normal text is lines[pending, i), or nothing when pending is -1; it is
@@ -227,7 +253,7 @@ public final class CustomBlockParser {
             Matcher open = opener(line);
             if (open != null) {
                 sawBlock = true;
-                flushNormal(lines, pending, i, firstLine, result, footnoteNumbers, segments);
+                flushNormal(lines, pending, i, firstLine, result, reading);
                 pending = -1;
                 String type = open.group(1).toLowerCase(java.util.Locale.ROOT);
                 String rest = open.group(2);
@@ -241,7 +267,7 @@ public final class CustomBlockParser {
                 String words = rest.strip();
                 List<MarkdownNode> content = new ArrayList<>();
                 if (!words.isEmpty() && (!words.equals(variant) || !PLAIN_NAME.matcher(variant).matches())) {
-                    openingWords(words, firstLine + i, content, footnoteNumbers, segments);
+                    openingWords(words, firstLine + i, content, reading);
                 }
 
                 int depth = 1;
@@ -270,7 +296,7 @@ public final class CustomBlockParser {
                     j++;
                 }
                 String inner = String.join("\n", List.of(lines).subList(innerStart, Math.min(j, lines.length)));
-                content.addAll(parseBlocks(inner, firstLine + innerStart, null, footnoteNumbers, segments));
+                content.addAll(parseBlocks(inner, firstLine + innerStart, null, reading));
                 result.add(new CustomBlockNode(type, variant, content));
                 i = (j < lines.length) ? j + 1 : j; // skip the closing fence
             } else {
@@ -284,12 +310,11 @@ public final class CustomBlockParser {
             // end splits into a last, empty line), and that blank line would change a block still
             // open at the end of the text, such as an unclosed code fence.
             if (!text.isBlank()) {
-                result.addAll(mapper.mapSegment(whole, footnoteNumbers));
-                segments.accept(whole, firstLine);
+                result.addAll(reading.map(whole, firstLine));
             }
             return result;
         }
-        flushNormal(lines, pending, lines.length, firstLine, result, footnoteNumbers, segments);
+        flushNormal(lines, pending, lines.length, firstLine, result, reading);
         return result;
     }
 
@@ -369,8 +394,7 @@ public final class CustomBlockParser {
      * lines are blank.
      */
     private void flushNormal(String[] lines, int from, int to, int firstLine, List<MarkdownNode> result,
-                             Map<String, Integer> footnoteNumbers,
-                             BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
+                             Reading reading) {
         if (from < 0) {
             return;
         }
@@ -378,7 +402,7 @@ public final class CustomBlockParser {
         for (int k = from; k < to; k++) {
             normal.append(lines[k]).append('\n');
         }
-        mapNormal(normal.toString(), firstLine + from, result, footnoteNumbers, segments);
+        mapNormal(normal.toString(), firstLine + from, result, reading);
     }
 
     /**
@@ -391,17 +415,15 @@ public final class CustomBlockParser {
      * {@code ---} line with more after it is shown as a paragraph of its own, as it is written,
      * and the segment goes on from the next line.
      */
-    private void mapNormal(String segment, int firstLine, List<MarkdownNode> result,
-                           Map<String, Integer> footnoteNumbers,
-                           BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
+    private void mapNormal(String segment, int firstLine, List<MarkdownNode> result, Reading reading) {
         while (!segment.isBlank()) {
-            com.vladsch.flexmark.util.ast.Document tree = parser.parse(segment);
+            com.vladsch.flexmark.util.ast.Document tree = reading.parse(segment);
             if (firstLine > 1 && tree.getFirstChild() instanceof YamlFrontMatterBlock opening) {
                 int start = segment.lastIndexOf('\n', opening.getStartOffset() - 1) + 1;
                 int end = segment.indexOf('\n', start);
                 String line = segment.substring(start, end);
                 if (DASHES.matcher(line).matches()) {
-                    tree = parser.parse(segment.substring(0, start) + line.replace('-', '*') + segment.substring(end));
+                    tree = reading.parse(segment.substring(0, start) + line.replace('-', '*') + segment.substring(end));
                 } else {
                     result.add(new ParagraphNode(List.of(new TextRun(line.strip().replace('\t', ' ')))));
                     firstLine += (int) segment.chars().limit(end + 1L).filter(c -> c == '\n').count();
@@ -409,8 +431,7 @@ public final class CustomBlockParser {
                     continue;
                 }
             }
-            result.addAll(mapper.mapSegment(tree, footnoteNumbers));
-            segments.accept(tree, firstLine);
+            result.addAll(reading.map(tree, firstLine));
             return;
         }
     }
@@ -423,14 +444,11 @@ public final class CustomBlockParser {
      * block) it is one paragraph of the text as it is written, a tab read as a space, with no
      * Markdown read in it and no segment: nothing in it is an image, a footnote or HTML.
      */
-    private void openingWords(String words, int line, List<MarkdownNode> content,
-                              Map<String, Integer> footnoteNumbers,
-                              BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
-        com.vladsch.flexmark.util.ast.Document tree = parser.parse(words + "\n");
+    private void openingWords(String words, int line, List<MarkdownNode> content, Reading reading) {
+        com.vladsch.flexmark.util.ast.Document tree = reading.parse(words + "\n");
         com.vladsch.flexmark.util.ast.Node first = tree.getFirstChild();
         if (first instanceof com.vladsch.flexmark.ast.Paragraph && first.getNext() == null) {
-            content.addAll(mapper.mapSegment(tree, footnoteNumbers));
-            segments.accept(tree, line);
+            content.addAll(reading.map(tree, line));
         } else {
             content.add(new ParagraphNode(List.of(new TextRun(words.replace('\t', ' ')))));
         }
@@ -477,5 +495,101 @@ public final class CustomBlockParser {
     private static boolean isClose(String line) {
         String text = fenceText(line);
         return text != null && CLOSE.matcher(text).matches();
+    }
+
+    /**
+     * One reading of the text by {@link #parseBlocks}: it parses each segment and maps the trees.
+     * The first reading of a text with blocks only parses, and keeps each tree it would map; the
+     * second reading, made by {@link #mapping}, parses nothing: it takes the first reading's
+     * trees in the order it parsed them (the two readings walk the same text the same way) and
+     * maps them. A text read once, with no first reading, is parsed as it is read.
+     */
+    private final class Reading {
+
+        private final Map<String, Integer> footnoteNumbers;
+        /** Receives each mapped tree; {@code null} in a first reading, which maps nothing. */
+        private final BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments;
+        /** Each text the first reading parsed, in order, with its tree. */
+        private final List<String> texts;
+        private final List<com.vladsch.flexmark.util.ast.Document> parsed;
+        /** The trees the first reading would have mapped, in document order. */
+        private final List<com.vladsch.flexmark.util.ast.Document> mapped;
+        private int next;
+
+        Reading(Map<String, Integer> footnoteNumbers) {
+            this(footnoteNumbers, null, new ArrayList<>(), new ArrayList<>());
+        }
+
+        private Reading(Map<String, Integer> footnoteNumbers,
+                        BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments,
+                        List<String> texts, List<com.vladsch.flexmark.util.ast.Document> parsed) {
+            this.footnoteNumbers = footnoteNumbers;
+            this.segments = segments;
+            this.texts = texts;
+            this.parsed = parsed;
+            this.mapped = new ArrayList<>();
+        }
+
+        /** The reading that maps, over this reading's trees. */
+        Reading mapping(BiConsumer<com.vladsch.flexmark.util.ast.Document, Integer> segments) {
+            return new Reading(footnoteNumbers, segments, texts, parsed);
+        }
+
+        com.vladsch.flexmark.util.ast.Document parse(String text) {
+            if (segments != null && !parsed.isEmpty()) {
+                // The two readings walk the same text the same way: a parse the first reading did
+                // not make would be a tree without the shared definitions.
+                if (next >= parsed.size() || !texts.get(next).equals(text)) {
+                    throw new IllegalStateException("the second reading parsed another text");
+                }
+                return parsed.get(next++);
+            }
+            com.vladsch.flexmark.util.ast.Document tree = parser.parse(text);
+            if (segments == null) {
+                texts.add(text);
+                parsed.add(tree);
+            }
+            return tree;
+        }
+
+        List<MarkdownNode> map(com.vladsch.flexmark.util.ast.Document tree, int firstLine) {
+            if (segments == null) {
+                mapped.add(tree);
+                return List.of();
+            }
+            List<MarkdownNode> nodes = mapper.mapSegment(tree, footnoteNumbers);
+            segments.accept(tree, firstLine);
+            return nodes;
+        }
+
+        /**
+         * Gives every mapped tree the document's link reference definitions, as Markdown reads them
+         * on the whole document: one repository, shared by all the trees, that holds for each label
+         * the first definition in document order, whichever segment holds it, a block's content
+         * included. A tree's own later definition of a label an earlier segment defines no longer
+         * counts, as a second definition does not without blocks. Flexmark leaves text in code out
+         * of its definitions, and a definition stays where it stands, a node that shows nothing.
+         * Nothing changes when the segments define no label, or when the text holds no block.
+         */
+        void shareDefinitions() {
+            if (mapped.size() < 2) {
+                return;
+            }
+            // One repository for every tree: the trees are parsed with the same options, so their
+            // labels are normalised alike, and sharing it costs one step per tree, not one per
+            // tree and label.
+            ReferenceRepository first = new ReferenceRepository(mapped.get(0));
+            for (com.vladsch.flexmark.util.ast.Document tree : mapped) {
+                for (Map.Entry<String, Reference> definition : Parser.REFERENCES.get(tree).entrySet()) {
+                    first.putIfAbsent(definition.getKey(), definition.getValue());
+                }
+            }
+            if (first.isEmpty()) {
+                return;
+            }
+            for (com.vladsch.flexmark.util.ast.Document tree : mapped) {
+                tree.set(Parser.REFERENCES, first);
+            }
+        }
     }
 }
