@@ -43,15 +43,16 @@ import java.util.regex.Pattern;
  *
  * <p>One word after the type, set apart by white space, is the block's variant. It is not shown
  * when it is a plain name: letters of any script (with their combining marks), digits, {@code -}
- * and {@code _} ({@code warning}, {@code my-variant_2}). Anything else after the type is shown as
- * the block's first paragraph: one word of any other shape ({@code $x$}, an image,
- * {@code **strong**}, a link, which is still the variant as well), more than one word (the variant is still the first
- * of them, and is shown with the rest), or text glued to the type ({@code :::note[Title]}, which
- * has no variant). A word of the plain-name characters that Markdown would read as emphasis
- * ({@code _word_}, {@code __word__}) is a plain name too, and is not shown. That text is parsed
- * as Markdown on its own, so emphasis, links and footnote references in it work; when it does not read as
- * exactly one paragraph (it starts a list, a heading, a code fence, a link definition), it is
- * shown as it is written, as plain text with no Markdown read in it, so none of it is lost.</p>
+ * and {@code _} ({@code warning}, {@code my-variant_2}). Anything else after the type is shown
+ * as the block's first paragraph: one word of any other shape ({@code $x$}, an image,
+ * {@code **strong**}, a link, which is still the variant as well), more than one word (the
+ * variant is still the first of them, and is shown with the rest), or text glued to the type
+ * ({@code :::note[Title]}, which has no variant). The text shown is parsed as Markdown on its
+ * own, so emphasis, links and footnote references in it work; when it does not read as exactly
+ * one paragraph (it starts a list, a heading, a code fence, a link definition), it is shown as
+ * it is written, as plain text with no Markdown read in it, so none of it is lost. A word of the
+ * plain-name characters that Markdown would read as emphasis ({@code _word_},
+ * {@code __word__}) is a plain name too, and is not shown.</p>
  *
  * <p>Only the text at the start of the document can be YAML front matter. Elsewhere (after a
  * block, at the start of a block's content, after a nested block) a first {@code ---} line is

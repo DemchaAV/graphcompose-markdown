@@ -207,7 +207,7 @@ class CustomBlockParserTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"warning", "my-variant_2", "ZZé", "Жук", "हिंदी", "e\u0301", "42", "bar", "-"})
+    @ValueSource(strings = {"warning", "my-variant_2", "ZZé", "Жук", "हिंदी", "e\u0301", "42", "bar", "-", "_word_", "__word__"})
     void oneWordThatIsAPlainNameIsTheVariantAndIsNotShown(String word) {
         assertThat(parser.parse("::: note " + word + "\nbody\n:::\n").blocks())
                 .containsExactly(new CustomBlockNode("note", word, markdown("body\n")));
