@@ -70,9 +70,10 @@ jobs:
         # first: each <artifactId> block and each io.github.demchaav:<artifact>:<version>
         # coordinate in README.md, assets/readme/manual.md, examples/README.md and every
         # other tracked Markdown file except the records of past versions (CHANGELOG.md,
-        # docs/font-research.md). On a -SNAPSHOT version the values are not compared, but
-        # every pin listed in `required` must still be found, so a moved or reworded line
-        # fails instead of switching the guard off.
+        # docs/font-research.md); the status line and "(X for Y)" are read in README.md
+        # only. On a -SNAPSHOT version the values are not compared, but every pin listed in
+        # `required` must still be found, so moving or rewording one of those lines fails
+        # instead of switching the guard off.
         # To run it locally: save this run block to a file and run it with bash from the
         # repository root (bash 4 or later, grep, sed and awk; no GNU-only options).
         run: |
@@ -99,7 +100,7 @@ jobs:
           assets/readme/manual.md graph-compose-markdown 1
           assets/readme/manual.md graph-compose-fonts 1
           examples/README.md graph-compose-markdown 1'
-          kinds='status sentence graph-compose-markdown graph-compose-render-docx graph-compose-fonts graph-compose-emoji'
+          artifacts='graph-compose-markdown graph-compose-render-docx graph-compose-fonts graph-compose-emoji'
           fail=0
           declare -A found
           # Prints "<line>:<kind>:<value>" for every pin of one kind in one file.
@@ -120,13 +121,14 @@ jobs:
             awk -v art="$2" -v kind="$kind" '
               function value(s) { sub(/.*<version>/, "", s); sub(/<\/version>.*/, "", s); return s }
               p && /<version>/ { print NR ":" kind ":" value($0); p = 0; next }
-              p && (/<\/dependency>/ || /^[ \t]*```/) { print p ":" kind ":MISSING"; p = 0 }
-              (i = index($0, "<artifactId>" art "</artifactId>")) > 0 {
+              p && (/<\/dependency>/ || /^[ \t]*```/ || /^[ \t]*$/) { print p ":" kind ":MISSING"; p = 0 }
+              (i = index($0, "<artifactId>" art "</artifactId>")) > 0 && substr($0, i - 1, 1) != "`" {
                 rest = substr($0, i)
                 if (rest ~ /<version>/) print NR ":" kind ":" value(rest); else p = NR
               }
               END { if (p) print p ":" kind ":MISSING" }' "$1"
-            grep -noE "io\.github\.demchaav:$2:$V" "$1" | sed -E "s/^([0-9]+):.*:([^:]*)$/\1:$kind:\2/"
+            grep -noE "io\.github\.demchaav:$2:[^[:space:]\`\"'()<>,]+" "$1" |
+              sed -E "s/^([0-9]+):.*:([^:]*)$/\1:$kind:\2/; s/\.$//"
             return 0
           }
           check() {
@@ -153,11 +155,17 @@ jobs:
               fi
             done < <(pins "$file" "$pin")
           }
+          if ! git rev-parse --git-dir > /dev/null 2>&1; then
+            echo "::error::Run this guard from the root of a git checkout: it reads the tracked Markdown files."
+            exit 1
+          fi
           files=$( { printf '%s\n' README.md assets/readme/manual.md examples/README.md
-                     git ls-files '*.md' 2>/dev/null || true; } | grep -vx -e 'CHANGELOG.md' -e 'docs/font-research.md' | awk '!seen[$0]++')
+                     git ls-files '*.md'; } | grep -vx -e 'CHANGELOG.md' -e 'docs/font-research.md' | awk '!seen[$0]++')
           while IFS= read -r file; do
             [ -f "$file" ] || continue
-            for pin in $kinds; do check "$file" "$pin"; done
+            pins_here=$artifacts
+            [ "$file" = README.md ] && pins_here="status sentence $pins_here"
+            for pin in $pins_here; do check "$file" "$pin"; done
           done <<< "$files"
           while read -r file pin min; do
             if [ ! -f "$file" ]; then
