@@ -492,6 +492,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   addresses are now linked by the library's own step, still with autolink-java, in place of
   flexmark's autolink extension (see Build); a tree parsed with that extension and passed to
   `render(Document)` renders as before.
+- **A document that starts with `---` and is not front matter is no longer rendered empty.**
+  `---` with no closing line hid the whole document, and text between two `---` lines that is
+  not YAML (`---\nmk\n\n---\nmk`) was hidden too, in PDF and DOCX, with no diagnostic and
+  strict mode accepting it. Front matter is now only a YAML block at the start, closed by `---`
+  or `...`, whose first line that is neither blank nor a comment is a YAML `key:` line (a key,
+  a colon, then a space, a tab or the line's end); any other text that starts with `---` is
+  read as Markdown, as GitHub and CommonMark read it, so a `---` line alone is a thematic break
+  and a closing `---` under a line makes it a heading. Front matter written that way reads as
+  before. A first line such as `- item`, `{a: 1}`, `|` or `title:value` (no space after the
+  colon) is no longer hidden as front matter but shown as Markdown.
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.6.2.** A newline inside a rich-text run now breaks the
@@ -516,6 +526,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **`org.nibor.autolink:autolink` 0.6.0 is declared directly**, since the library's own
   autolinking step calls it (see Fixed). It already came in through `flexmark-ext-autolink`,
   which stays declared, so the dependency tree holds the same jars.
+- **CI checks that a release leaves no old version in the install instructions** (README,
+  manual, examples).
 
 ### Documentation
 - README, the theming, architecture and custom-renderer guides, CONTRIBUTING and the user manual

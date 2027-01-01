@@ -289,7 +289,10 @@ public final class MarkdownComposer {
      *
      * <p>The tree is mapped and rendered as-is. {@code :::} custom blocks are a text-level
      * pre-pass, so they are <em>not</em> extracted here — use {@link #render(String)} if you
-     * rely on them.</p>
+     * rely on them. Front matter is what the tree's parser made of it: a text that starts with
+     * a {@code ---} line that is not front matter is read as Markdown by
+     * {@link io.github.demchaav.markdown.parser.FlexmarkMarkdownParser}, while a parser of the
+     * caller's own with Flexmark's front-matter extension may hide it.</p>
      *
      * @param flexmarkDocument the Flexmark AST root
      * @return a {@link Rendered} ready to write to PDF, DOCX (beta), or page images
@@ -1294,8 +1297,9 @@ public final class MarkdownComposer {
         /**
          * The images of the source trees, in the order the model renders them: the body's
          * segments (footnote definitions left out), then the notes {@code SourceTrees.footnotes}
-         * gives, by number. A reference image ({@code ![alt][ref]}) counts when its
-         * reference is defined in its own tree; an image's alt text is not searched.
+         * gives, by number. A reference image ({@code ![alt][ref]}) counts when its reference
+         * is defined anywhere in the document, inside or outside a {@code :::} block (the trees
+         * share their definitions); an image's alt text is not searched.
          */
         private static List<SourceImage> sourceImages(SourceTrees source, FlexmarkAstMapper mapper) {
             List<SourceImage> found = new ArrayList<>();
