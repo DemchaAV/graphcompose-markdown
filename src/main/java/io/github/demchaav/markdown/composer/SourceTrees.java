@@ -8,6 +8,7 @@ import io.github.demchaav.markdown.mapper.FlexmarkAstMapper;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,9 +21,10 @@ import java.util.function.Supplier;
  * so a node of any of them gives its line in the source.
  *
  * <p>The body is mapped from {@link #segments()}: one tree of the whole text, or, with
- * {@code :::} custom blocks, one tree per segment, in render order. Footnote definitions are
- * mapped from one tree of the whole text, {@link #whole()}, made only when it is asked for, and
- * never for a text with no footnote definition ({@link #footnotes(FlexmarkAstMapper)}).</p>
+ * {@code :::} custom blocks, one tree per segment, in render order. Footnotes are numbered on one
+ * tree of the whole text, {@link #whole()}, made only when it is asked for, and never for a text
+ * with no footnote definition; each note is a definition of the segments, or of the whole text
+ * for a label no segment defines ({@link #footnotes(FlexmarkAstMapper)}).</p>
  */
 final class SourceTrees {
 
@@ -42,20 +44,20 @@ final class SourceTrees {
         this.whole = whole;
     }
 
-    /** One tree of the whole text: it is the body's only segment and the footnotes' tree. */
+    /** One tree of the whole text: it is the body's only segment and the one footnotes are numbered on. */
     static SourceTrees of(Document tree) {
         return new SourceTrees(List.of(tree), Map.of(tree, 1), () -> tree);
     }
 
     /**
      * Segment trees in render order, each with its first source line, and the whole text's
-     * tree for the footnote definitions.
+     * tree for the footnotes' numbers.
      *
      * @param segments   the segment trees, in render order
      * @param firstLines the 1-based source line each segment's text starts on
      * @param text       the whole text, its line ends made {@code \n}
-     * @param parse      parses the whole text; called at most once, when the footnote definitions
-     *                   are first asked for, and not at all when {@code text} has none (a
+     * @param parse      parses the whole text; called at most once, when the footnotes are first
+     *                   asked for, and not at all when {@code text} has none (a
      *                   definition starts with {@code [^}) or when the only segment is the whole
      *                   text from line 1, a text with no custom block: that tree serves as the
      *                   whole text's tree
@@ -79,7 +81,7 @@ final class SourceTrees {
     }
 
     /**
-     * @return the tree of the whole text, which the footnote definitions were mapped from
+     * @return the tree of the whole text, which the footnotes were numbered on
      * @throws IllegalStateException when the text has no footnote definition, so it is not parsed
      */
     Document whole() {
@@ -94,27 +96,33 @@ final class SourceTrees {
     }
 
     /**
-     * The footnote definitions the model renders, in the order it renders them: each definition
-     * of the whole text that a reference uses, by its number. Empty, without parsing anything,
-     * for a text with no footnote definition.
+     * The footnote definitions the model renders, in the order it renders them, as
+     * {@code FlexmarkAstMapper.footnoteDefinitions} and the {@code :::} parser choose them: for
+     * each label the whole text's numbering holds, by its number, its first definition in the
+     * segments at any depth, or, when no segment defines it, its first definition in
+     * {@link #whole()}. Empty, without parsing anything, for a text with no footnote definition.
      *
      * @param mapper numbers the footnotes the way the model did; the list is found once, with
      *               the mapper of the first call
-     * @return the definitions, nodes of {@link #whole()}
+     * @return the definitions, nodes of {@link #segments()} or of {@link #whole()}
      */
     List<FootnoteBlock> footnotes(FlexmarkAstMapper mapper) {
         if (footnotes == null) {
             if (whole == null) {
                 footnotes = List.of();
             } else {
-                Document tree = whole();
-                Map<String, Integer> numbers = mapper.numberFootnotes(tree);
-                List<FootnoteBlock> definitions = new ArrayList<>();
-                for (Node child = tree.getFirstChild(); child != null; child = child.getNext()) {
-                    if (child instanceof FootnoteBlock block && numbers.containsKey(label(block))) {
-                        definitions.add(block);
-                    }
+                Map<String, Integer> numbers = mapper.numberFootnotes(whole());
+                if (numbers.isEmpty()) {
+                    return footnotes = List.of(); // nothing cited: no note is shown
                 }
+                Map<String, FootnoteBlock> first = new HashMap<>();
+                for (Document segment : segments) {
+                    firstDefinitions(segment, numbers, first);
+                }
+                if (first.size() < numbers.size()) {
+                    firstDefinitions(whole(), numbers, first);
+                }
+                List<FootnoteBlock> definitions = new ArrayList<>(first.values());
                 definitions.sort(Comparator.comparingInt(block -> numbers.get(label(block))));
                 footnotes = List.copyOf(definitions);
             }
@@ -122,7 +130,35 @@ final class SourceTrees {
         return footnotes;
     }
 
-    private static String label(FootnoteBlock block) {
+    private static void firstDefinitions(Document tree, Map<String, Integer> numbers,
+                                         Map<String, FootnoteBlock> first) {
+        if (tree.getChars().indexOf("[^") < 0) {
+            return; // no definition without one: skip the walk
+        }
+        List<FootnoteBlock> all = new ArrayList<>();
+        definitions(tree, all);
+        for (FootnoteBlock block : all) {
+            if (numbers.containsKey(label(block))) {
+                first.putIfAbsent(label(block), block);
+            }
+        }
+    }
+
+    /**
+     * Every footnote definition under a node, at any depth, in pre-order: source order, an outer
+     * definition before those nested in it.
+     */
+    static void definitions(Node parent, List<FootnoteBlock> found) {
+        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
+            if (child instanceof FootnoteBlock block) {
+                found.add(block);
+            }
+            definitions(child, found);
+        }
+    }
+
+    /** A definition's label, as the numbering keys it. */
+    static String label(FootnoteBlock block) {
         return block.getText() == null ? "" : block.getText().toString().trim();
     }
 

@@ -51,12 +51,14 @@ import io.github.demchaav.markdown.model.inline.TextRun;
 import io.github.demchaav.markdown.model.inline.UnsupportedInlineRun;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -179,33 +181,35 @@ final class UnsupportedScanner {
     }
 
     /**
-     * UNCITED_FOOTNOTE: a footnote definition of the body whose label the model's numbering
-     * does not hold. The body's mapper drops every definition it meets, and the model shows only
-     * the numbered definitions of the whole text, so such a definition is in no output. The
-     * numbering counts a citation wherever the whole text has one, an unshown definition's text
-     * included, so a definition only an uncited one cites is shown and not reported.
+     * UNCITED_FOOTNOTE: a footnote definition of the body that no output shows. The body's mapper
+     * drops every definition it meets, and the model shows, for each label the whole text's
+     * numbering holds, only its first definition ({@link SourceTrees#footnotes}), so a definition
+     * is in no output when nothing cites its label, or when its label is defined earlier and a
+     * reference reaches only that first definition. The numbering counts a citation wherever the
+     * whole text has one, an unshown definition's text included, so a definition only an uncited
+     * one cites is shown and not reported.
      *
      * <p>Definitions are looked for in the trees the body was read from, at every depth (in a
-     * quote, a list item or a {@code :::} block too), so each is read as the body was: one
-     * right before a {@code :::} fence ends there, and a line the body reads as code is not a
-     * definition. One inside a reported definition is part of its source and not reported
-     * again.</p>
+     * quote, a list item, another definition or a {@code :::} block too), so each is read as the
+     * body was: one right before a {@code :::} fence ends there, and a line the body reads as
+     * code is not a definition. One inside a reported definition is part of its source and not
+     * reported again.</p>
      */
     private static List<UnsupportedContent> uncitedFootnotes(SourceTrees source, FlexmarkAstMapper mapper) {
         List<FootnoteBlock> definitions = new ArrayList<>(); // in source order, as the segments come
         for (Document segment : source.segments()) {
             if (segment.getChars().indexOf("[^") >= 0) { // no definition without one: skip the walk
-                definitions(segment, definitions);
+                SourceTrees.definitions(segment, definitions);
             }
         }
         if (definitions.isEmpty()) {
             return List.of();
         }
-        // a definition's text holds "[^", so the whole text has a tree (SourceTrees.whole())
-        Map<String, Integer> numbers = mapper.numberFootnotes(source.whole());
+        Set<FootnoteBlock> shown = Collections.newSetFromMap(new IdentityHashMap<>());
+        shown.addAll(source.footnotes(mapper));
         List<FootnoteBlock> uncited = new ArrayList<>();
         for (FootnoteBlock block : definitions) {
-            if (!numbers.containsKey(label(block)) && !inside(block, uncited)) {
+            if (!shown.contains(block) && !inside(block, uncited)) {
                 uncited.add(block);
             }
         }
@@ -213,16 +217,6 @@ final class UnsupportedScanner {
                 .map(block -> new UnsupportedContent(UnsupportedKind.UNCITED_FOOTNOTE,
                         block.getChars().toString().stripTrailing(), OptionalInt.of(source.line(block))))
                 .toList();
-    }
-
-    /** Every definition of a tree, in pre-order: an outer one before those inside it. */
-    private static void definitions(Node parent, List<FootnoteBlock> found) {
-        for (Node child = parent.getFirstChild(); child != null; child = child.getNext()) {
-            if (child instanceof FootnoteBlock block) {
-                found.add(block);
-            }
-            definitions(child, found);
-        }
     }
 
     /** Whether a definition lies inside one already reported. */
@@ -233,10 +227,6 @@ final class UnsupportedScanner {
             }
         }
         return false;
-    }
-
-    private static String label(FootnoteBlock block) {
-        return block.getText() == null ? "" : block.getText().toString().trim();
     }
 
     private static String lf(String text) {

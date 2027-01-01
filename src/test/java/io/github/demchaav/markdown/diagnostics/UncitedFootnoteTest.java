@@ -212,13 +212,13 @@ class UncitedFootnoteTest {
     }
 
     @Test
-    void duplicateCitedDefinitionsAreBothShownSoNotReported() throws IOException {
-        // flexmark keeps both definitions of a cited label, and the output shows both under [1]
+    void aCitedLabelDefinedTwiceShowsTheFirstAndReportsTheSecond() throws IOException {
+        // as GitHub: a reference reaches the first definition only, so the second is in no output
         String markdown = "Body [^a].\n\n[^a]: first def\n\n[^a]: second def\n";
         MarkdownComposer.Rendered rendered = NORMAL.render(markdown);
 
-        assertThat(unsupportedOf(rendered.diagnostics())).isEmpty();
-        assertThat(pdfText(rendered.toPdfBytes())).contains("first def", "second def");
+        assertThat(unsupportedOf(rendered.diagnostics())).containsExactly(uncited("[^a]: second def", 5));
+        assertThat(pdfText(rendered.toPdfBytes())).contains("first def").doesNotContain("second def");
     }
 
     @Test
