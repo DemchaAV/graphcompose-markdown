@@ -497,11 +497,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   not YAML (`---\nmk\n\n---\nmk`) was hidden too, in PDF and DOCX, with no diagnostic and
   strict mode accepting it. Front matter is now only a YAML block at the start, closed by `---`
   or `...`, whose first line that is neither blank nor a comment is a YAML `key:` line (a key,
-  a colon, then a space, a tab or the line's end); any other text that starts with `---` is
-  read as Markdown, as GitHub and CommonMark read it, so a `---` line alone is a thematic break
-  and a closing `---` under a line makes it a heading. Front matter written that way reads as
-  before. A first line such as `- item`, `{a: 1}`, `|` or `title:value` (no space after the
-  colon) is no longer hidden as front matter but shown as Markdown.
+  a colon, then a space, a tab or the line's end) and whose later lines, unless indented with
+  spaces, are blank, comments, `key:` lines, `-` items under a `key:` with no value, or a
+  closing `]` or `}` (so "prose" in `---\nTODO: x\n\nprose\n\n---` is shown); any other text
+  that starts with `---` is read as Markdown, as GitHub and CommonMark read it, so a `---` line
+  alone is a thematic break and a closing `---` under a line makes it a heading. Front matter
+  written that way reads as before. A first line such as `- item`, `{a: 1}`, `|` or
+  `title:value` (no space after the colon), or a later line such as the unindented rest of a
+  quoted value or of a `[` list, a `? key` or `&anchor` line, or a line that starts with a tab,
+  is no longer hidden as front matter but shown as Markdown (indent such lines with spaces to
+  keep them in the front matter).
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.6.2.** A newline inside a rich-text run now breaks the

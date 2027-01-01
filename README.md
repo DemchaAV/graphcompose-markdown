@@ -281,9 +281,12 @@ A few rules worth knowing:
 
 - **Front matter.** A YAML block at the very start of the file, between a `---` line and a
   closing `---` (or `...`) line, whose first line other than blank and `#` comment lines is a
-  `key: value` line, is front matter: `title`, `subtitle`, `author` and `date` are shown as a
-  title block, other keys are ignored. Any other text that starts with `---` is read as
-  Markdown, and nothing in it is hidden. A block such as `---` / `Note: text` / `---` is valid
+  `key: value` line and whose later lines, unless indented with spaces, are blank, comments,
+  `key: value` lines, `-` items under a `key:` with no value, or a closing `]` or `}`, is
+  front matter: `title`, `subtitle`, `author` and `date` are shown as a title block, other keys
+  are ignored. Any other text that starts with `---` (a line of prose between the two `---`
+  lines, for example) is read as Markdown, and nothing in it is hidden. A block such as `---` /
+  `Note: text` / `---` is valid
   YAML and stays front matter, as on GitHub, even after blank lines, and so do
   `#` lines between two `---` lines (YAML comments); write `***` instead of the first `---` to
   get a horizontal rule there.

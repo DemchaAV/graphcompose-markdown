@@ -36,8 +36,9 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 /**
  * A text that starts with a {@code ---} line is front matter only when a YAML block follows:
  * closed by {@code ---} or {@code ...}, its first line that is neither blank nor a comment a
- * {@code key:} line. Any other such text is read as Markdown on every path, and nothing in it is
- * hidden; real front matter reads as before.
+ * {@code key:} line, and every later line that starts with no space blank, a comment, a key
+ * line, a {@code -} item or a closing {@code ]} or <code>}</code>. Any other such text is read
+ * as Markdown on every path, and nothing in it is hidden; real front matter reads as before.
  */
 class FrontMatterRuleTest {
 
@@ -71,7 +72,25 @@ class FrontMatterRuleTest {
                 arguments("---\n[qz0023, b]\n---\n", List.of("qz0023")),
                 arguments("---\n|\n  qz0024\n---\n", List.of("qz0024")),
                 arguments("---\ntitle:qz0025\n---\n", List.of("qz0025")),
-                arguments("---\n#comment\nqz0026\n---\n", List.of("qz0026")));
+                arguments("---\n#comment\nqz0026\n---\n", List.of("qz0026")),
+                // A later line that YAML cannot hold in a mapping: the whole block shows
+                arguments("---\nTODO: qz0050\n\nqz0051 prose\n\n---", List.of("qz0050", "qz0051 prose")),
+                arguments("---\nTODO: qz0050\n\nqz0051 prose\n\n---\n", List.of("qz0050", "qz0051 prose")),
+                arguments("---\ntitle: qz0052\nIntroduction qz0053\n---\nbody\n", List.of("qz0052", "qz0053")),
+                arguments("---\ntitle: qz0052\n\nqz0053\n\n...\n", List.of("qz0052", "qz0053")),
+                arguments("---\na: 1\n-- qz0054\n---\n", List.of("qz0054")),
+                arguments("---\na: 1\n\tqz0055: 2\n---\n", List.of("qz0055")),
+                // YAML parsers accept these (the YAML spec asks for the indent): the rule does not
+                arguments("---\ntitle: \"qz0056\nqz0057\"\n---\n", List.of("qz0056", "qz0057")),
+                arguments("---\ntitle: 'qz0056\nqz0057'\n---\n", List.of("qz0056", "qz0057")),
+                arguments("---\ntags: [qz0058,\nqz0059]\n---\n", List.of("qz0058", "qz0059")),
+                arguments("---\ntags: [\nqz0060,\n]\n---\n", List.of("qz0060")),
+                // YAML, but no key line, item or comment
+                arguments("---\na: 1\n? qz0061\n: 2\n---\n", List.of("qz0061")),
+                arguments("---\na: 1\n&x qz0062: 2\n---\n", List.of("qz0062")),
+                // A list under a key line with a value, a ] with no [ open: not YAML
+                arguments("---\nTODO: qz0063\n- qz0064\n- qz0065\n---\n", List.of("qz0063", "qz0064", "qz0065")),
+                arguments("---\ntitle: qz0066\n] qz0067\n---\n", List.of("qz0066", "qz0067")));
     }
 
     @ParameterizedTest
@@ -148,7 +167,21 @@ class FrontMatterRuleTest {
             "---\nog:title: x\ntitle: T1\n---\nbody\n",
             "---\n$schema: x\ntitle: T1\n---\nbody\n",
             "---\nMy key: x\ntitle: T1\n---\nbody\n",
-            "---\n\"a\":1\ntitle: T1\n---\nbody\n"})
+            "---\n\"a\":1\ntitle: T1\n---\nbody\n",
+            // every later line: lists, block text, nested maps, comments, blank lines, closers
+            "---\ntitle: T1\ntags:\n- a\n-\n  b\n- c\n---\nbody\n",
+            "---\ntitle: T1\ntags: # c\n- a\nmore: &x\n- b\nlast: !!seq\n- c\n---\nbody\n",
+            "---\ntitle: T1\ntags:\n  - a\n  - b: 1\n    c: 2\n---\nbody\n",
+            "---\ntitle: T1\nabstract: |\n  line one\n\n  line two\nnext: v\n---\nbody\n",
+            "---\ntitle: T1\nabstract: >-\n  folded\n  text\n\n---\nbody\n",
+            "---\ntitle: T1\nmeta:\n  a:\n    b: 1\n  c: [1, 2]\n---\nbody\n",
+            "---\ntitle: T1\n# a comment\n\n\nmy-key: v\nmy.key: v\n  # indented comment\n---\nbody\n",
+            "---\ntitle: T1\ntags: [a, b]\n...\nbody\n",
+            "---\ntitle: T1\ntags: [\n  a,\n]\nm: {\n  a: 1\n}\n---\nbody\n",
+            "---\ntitle: T1\nm: {\na: 1\n}\n---\nbody\n",
+            "---\ntitle: T1\nnote: \"a\n  b\"\nplain: a\n  b\n---\nbody\n",
+            "---\ntitle: T1\n\"quoted\": v\n-key: v\nurl: http://x.example/a#b\n---\nbody\n",
+            "---\r\ntitle: T1\r\ntags:\r\n- a\r\n\r\n- b: |\r\n    c\r\n---\r\nbody\r\n"})
     void realFrontMatterIsReadAsBefore(String markdown) {
         for (Shown shown : List.of(Shown.of("render(String)", BLOCKS.render(markdown)),
                 Shown.of("render(String) with a ::: block", BLOCKS.render(markdown + "\n::: note\nqz0099\n:::\n")),
@@ -219,13 +252,28 @@ class FrontMatterRuleTest {
                 "---\n\"a: b\": 1\n---", "---\n'a': 1\n---", "---\na-b.c_d: 1\n---", "---\nтема: 1\n---", "---\nशीर्षक: 1\n---",
                 "---\na : b\n---", "---\na b: 1\n---", "---\nog:title: x\n---", "---\n$schema: x\n---",
                 "---\nc++: x\n---", "---\n\"a\":1\n---", "---\n-a: 1\n---", "---\nNote: text\n---",
-                "---\n---", "---\n# c\n...", "x\n---\nqz\n", "", "***\nqz\n")) {
+                "---\n---", "---\n# c\n...", "x\n---\nqz\n", "", "***\nqz\n",
+                "---\na: 1\nb: 2\n---", "---\na: 1\n\n# c\n\nb: 2\n---", "---\na:\n- x\n-\n- \ty\n---",
+                "---\na: |\n  any text: at all\n\n  - more\n---", "---\na: [\n  1\n]\n---", "---\na: {\n  b: 1\n}\n---",
+                "---\na: 1\n  prose\n---", "---\na: 1\n   \t \n---",
+                "---\na: 1\n\"b\": 2\n---", "---\na: 1\n...", "---\na: 1\n--- x",
+                "---\na: # c\n- x\n---", "---\na: &x\n- y\n---", "---\na: !!seq\n- y\n---", "---\na: &x !!seq # c\n- y\n---",
+                "---\n\"a\":\n- y\n---", "---\na:\n- x\nb:\n- y\n---", "---\na:\n- x\n  b: 1\n- y\n---",
+                "---\na: {\nb: 1\n}\n---", "---\na: [[\n  1\n], [2\n]]\n---")) {
             assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter(text)).as(text).isTrue();
         }
         for (String text : List.of("---\nhttp://x\n---", "---\n12:30\n---", "---\na:b\n---", "---\n{a: 1}\n---",
                 "---\n[a, b]\n---", "---\n- a: 1\n---", "---\n|\n---", "---\na #b: 1\n---",
                 "---\n? k\n---", "---\n%YAML 1.2\n---", "---\nSee: http://x\n", "---\na: 1", "---\na: 1\n", "---", "---\n",
-                "---\nqz\n\n---\nqz", "\n \t\n---\nqz\n---", "---\r\nqz\r\n---\r\n")) {
+                "---\nqz\n\n---\nqz", "\n \t\n---\nqz\n---", "---\r\nqz\r\n---\r\n",
+                "---\nTODO: x\n\nprose\n\n---", "---\na: 1\nprose\n---", "---\na: 1\nhttp://x\n---",
+                "---\na: 1\n12:30\n---", "---\na: 1\nb:c\n---", "---\na: 1\n\tb: 2\n---", "---\na: 1\n\t# c\n---",
+                "---\na: 1\n-x\n---", "---\na: 1\n--\n---", "---\na: 1\n[b]\n---", "---\na: 1\n{b: 1}\n---",
+                "---\na: \"x\ny\"\n---", "---\na: 'x\ny'\n---", "---\na: [x,\ny]\n---", "---\na: 1\n? b\n---",
+                "---\na: 1\n: b\n---", "---\na: 1\n&x b: 1\n---", "---\na: 1\n!!str b: 1\n---", "---\na: 1\n|\n---",
+                "---\na: 1\nb: 2\nprose\n", "---\r\na: 1\r\nprose\r\n---\r\n",
+                "---\nTODO: x\n- a\n- b\n---", "---\na: &x y\n- z\n---", "---\na: x\nb:\nc: 1\n- x\n---",
+                "---\na: 1\n]\n---", "---\na: 1\n}\n---", "---\na: [1]\n]\n---", "---\na: 1\n] x\n---")) {
             assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter(text)).as(text).isFalse();
         }
     }
@@ -239,6 +287,15 @@ class FrontMatterRuleTest {
         assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n\"" + "a".repeat(100_000) + "\": v\n---")).isTrue();
         assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n'" + "a''".repeat(30_000) + "': v\n---")).isTrue();
         assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n\"" + "a".repeat(100_000) + "\n---")).isFalse();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: 1\n" + "word ".repeat(20_000) + "\n---")).isFalse();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: 1\n" + "a#:b".repeat(25_000) + "\n---")).isFalse();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: 1\n" + "a b".repeat(30_000) + ": v\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na:\n- " + "x ".repeat(50_000) + "\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n" + "a b".repeat(30_000) + ":\n- x\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: " + "&x ".repeat(30_000) + "\n- x\n---")).isFalse();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: [\n" + "  [\n".repeat(50_000) + "]\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: 1\n" + "b: 1\n".repeat(50_000) + "---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\na: 1\n" + "b: 1\n".repeat(50_000) + "prose\n---")).isFalse();
 
         String prose = "word qz0040 ".repeat(200);
         Shown shown = Shown.of("render(String)", BLOCKS.render("---\n" + prose + "\n"));
