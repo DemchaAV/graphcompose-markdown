@@ -14,7 +14,7 @@ default | 9. Emoji | 6
 default | 10. Hard Breaks | 7
 default | 11. HTML and Characters | 7
 default | 12. Mixed Scripts | 7
-default | 13. Punctuation | 7
+default | 13. Punctuation | 8
 default | 14. A Long Table in a Quote | 8
 default | 15. Right to Left | 10
 default | pages | 10

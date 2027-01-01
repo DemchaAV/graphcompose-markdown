@@ -13,6 +13,22 @@ import com.demcha.compose.font.FontName;
  * semantic backends; {@link #resolve(boolean, boolean)} stays available for callers that need
  * the explicit base-14 face alias.</p>
  *
+ * <p>The base-14 fonts draw Latin text only. When the optional
+ * {@code io.github.demchaav:graph-compose-fonts} artifact is on the classpath, a PDF draws a
+ * character they lack in a bundled font, in the same bold or italic face: {@link #SANS}
+ * (Helvetica) in Fira Sans, {@link #SERIF} (Times) in Tinos, {@link #MONO} (Courier) in
+ * Cousine, and each of them then in Amiri, for Arabic (Amiri comes with version 1.1.0 of the
+ * artifact; with an older one Arabic stays {@code ?} and reported). Cousine has Courier's fixed
+ * width, so code columns stay aligned. Text the base-14 fonts draw is written as without the artifact,
+ * and no bundled font is embedded for it; a line that holds a fallback font takes that font's
+ * line height (in the default theme a body line with Cyrillic is about 3 pt taller, one with
+ * Arabic about 9 pt). Footer text and a DOCX get no fallback: the footer still draws
+ * {@code ?}, and Word chooses the font for a character the theme's font lacks. What no font
+ * has, such as Japanese, is still drawn as
+ * {@code ?} and reported. A theme that registers a family named Helvetica, Times-Roman or
+ * Courier itself ({@link io.github.demchaav.markdown.theme.MarkdownTheme.Builder#fontFamily})
+ * keeps its own definition, fallback chain included.</p>
+ *
  * <p>The other families are bundled fonts from the {@code io.github.demchaav:graph-compose-fonts}
  * artifact, which this library declares optional: add that dependency to use them. GraphCompose
  * registers its bundled families in every document itself, so a theme only names the family.

@@ -1,5 +1,8 @@
 package io.github.demchaav.markdown.cli;
 
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -293,7 +296,7 @@ class MarkdownCliTest {
                 "  line 1: unsupported block HTML kept as text: \"<div>raw html</div>\"");
     }
 
-    /** Raw HTML, a formula and a Mermaid diagram, then Cyrillic the PDF font lacks. */
+    /** Raw HTML, a formula and a Mermaid diagram, then Japanese, which no font of the PDF has. */
     private static final String UNSUPPORTED_AND_LOST = """
             # Mixed
 
@@ -303,7 +306,7 @@ class MarkdownCliTest {
             flowchart TD
             ```
 
-            Жук
+            日本語
             """;
 
     @Test
@@ -321,9 +324,9 @@ class MarkdownCliTest {
                 "warning: line 3: unsupported inline HTML kept as text: \"</u>\"",
                 "warning: line 3: unsupported formula kept as text: \"$E = mc^2$\"",
                 "warning: line 5: unsupported Mermaid diagram kept as text: \"flowchart TD\"",
-                "warning: font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"",
-                "warning: font Helvetica has no glyph for U+0443 'у': the PDF draws '?' (1 time) near \"Жук\"",
-                "warning: font Helvetica has no glyph for U+043A 'к': the PDF draws '?' (1 time) near \"Жук\"");
+                "warning: font Helvetica has no glyph for U+65E5 '日': the PDF draws '?' (1 time) near \"日本語\"",
+                "warning: font Helvetica has no glyph for U+672C '本': the PDF draws '?' (1 time) near \"日本語\"",
+                "warning: font Helvetica has no glyph for U+8A9E '語': the PDF draws '?' (1 time) near \"日本語\"");
     }
 
     @Test
@@ -401,7 +404,7 @@ class MarkdownCliTest {
     @Test
     void lostCharactersAreWarnedOnStderrAndTheOutputIsStillWritten() throws IOException {
         // the CLI runs with slf4j-nop: the warnings do not come from the engine's log
-        Path input = writeMarkdown("lost.md", "Привет []\n");
+        Path input = writeMarkdown("lost.md", "日本語 []\n");
         Path out = tmp.resolve("lost.pdf");
 
         CliResult result = run(input.toString(), "-o", out.toString());
@@ -409,10 +412,33 @@ class MarkdownCliTest {
         assertThat(result.exitCode()).isZero();
         assertThat(result.outBytes()).isEmpty();
         assertValidPdf(Files.readAllBytes(out));
-        assertThat(result.err().lines()).hasSize(8);
+        assertThat(result.err().lines()).hasSize(5);
         assertThat(result.err()).contains(
-                "warning: font Helvetica has no glyph for U+041F 'П': the PDF draws '?' (1 time) near \"Привет [<U+E000>]\"",
-                "warning: U+E000 is removed from the output (1 time) near \"Привет [<U+E000>]\"");
+                "warning: font Helvetica has no glyph for U+65E5 '日': the PDF draws '?' (1 time) near \"日本語 [<U+E000>]\"",
+                "warning: U+E000 is removed from the output (1 time) near \"日本語 [<U+E000>]\"");
+    }
+
+    /**
+     * The CLI ships graph-compose-fonts 1.0.0: its PDF draws Cyrillic and symbols the built-in
+     * fonts lack in Fira Sans, while Arabic, in Amiri only from 1.1.0, is still drawn as '?' and
+     * warned about.
+     */
+    @Test
+    void thePdfDrawsCyrillicAndSymbolsInTheBundledFontsAndWarnsAboutArabic() throws IOException {
+        Path input = writeMarkdown("scripts.md", "Жук ≤ ≥ → ₴ عربي\n");
+        Path out = tmp.resolve("scripts.pdf");
+
+        CliResult result = run(input.toString(), "-o", out.toString());
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.err().lines().filter(l -> l.startsWith("warning: ")).toList()).containsExactly(
+                "warning: font Helvetica has no glyph for U+0639 'ع': the PDF draws '?' (1 time) near \"Жук ≤ ≥ → ₴ عربي\"",
+                "warning: font Helvetica has no glyph for U+0631 'ر': the PDF draws '?' (1 time) near \"Жук ≤ ≥ → ₴ عربي\"",
+                "warning: font Helvetica has no glyph for U+0628 'ب': the PDF draws '?' (1 time) near \"Жук ≤ ≥ → ₴ عربي\"",
+                "warning: font Helvetica has no glyph for U+064A 'ي': the PDF draws '?' (1 time) near \"Жук ≤ ≥ → ₴ عربي\"");
+        try (PDDocument pdf = Loader.loadPDF(Files.readAllBytes(out))) {
+            assertThat(new PDFTextStripper().getText(pdf)).contains("Жук ≤ ≥ → ₴");
+        }
     }
 
     @Test
@@ -420,13 +446,13 @@ class MarkdownCliTest {
         // The CLI ships slf4j-nop, and the engine logs a missing glyph only once per JVM:
         // the second run must warn exactly like the first.
         assertThat(Class.forName("org.slf4j.nop.NOPServiceProvider")).isNotNull();
-        Path input = writeMarkdown("again.md", "Жук\n");
+        Path input = writeMarkdown("again.md", "日本語\n");
 
         for (int i = 0; i < 2; i++) {
             CliResult result = run(input.toString(), "-o", tmp.resolve("again" + i + ".pdf").toString());
             assertThat(result.exitCode()).isZero();
             assertThat(result.err()).contains(
-                    "warning: font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"");
+                    "warning: font Helvetica has no glyph for U+65E5 '日': the PDF draws '?' (1 time) near \"日本語\"");
         }
     }
 
@@ -434,7 +460,7 @@ class MarkdownCliTest {
     void warningsStopAtTwentyLinesAndCountTheRest() throws IOException {
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < 25; i++) {
-            text.appendCodePoint(0x0410 + i);
+            text.appendCodePoint(0x3041 + i); // hiragana, which no font of the PDF has
         }
         Path input = writeMarkdown("many.md", text + "\n");
 
@@ -448,18 +474,18 @@ class MarkdownCliTest {
 
     @Test
     void stdoutCarriesOnlyTheDocumentWhileWarningsGoToStderr() throws IOException {
-        Path input = writeMarkdown("pipe.md", "Жук\n");
+        Path input = writeMarkdown("pipe.md", "日本語\n");
 
         CliResult result = run(input.toString(), "-o", "-");
 
         assertThat(result.exitCode()).isZero();
         assertValidPdf(result.outBytes());
-        assertThat(result.err()).contains("warning: font Helvetica has no glyph for U+0416 'Ж'");
+        assertThat(result.err()).contains("warning: font Helvetica has no glyph for U+65E5 '日'");
     }
 
     @Test
     void docxGetsNoMissingGlyphWarningsButStillGetsRemovedCharacterWarnings() throws IOException {
-        Path input = writeMarkdown("docx.md", "Жук []\n");
+        Path input = writeMarkdown("docx.md", "日本語 []\n");
         Path out = tmp.resolve("docx.docx");
 
         CliResult result = run(input.toString(), "-o", out.toString());
@@ -472,7 +498,7 @@ class MarkdownCliTest {
 
     @Test
     void strictModeListsTheProblemsWritesNoFileAndExitsOne() throws IOException {
-        Path input = writeMarkdown("strict.md", "Жук\n");
+        Path input = writeMarkdown("strict.md", "日本語\n");
         Path out = tmp.resolve("strict.pdf");
 
         CliResult result = run(input.toString(), "--strict", "-o", out.toString());
@@ -482,14 +508,14 @@ class MarkdownCliTest {
         assertThat(result.outBytes()).isEmpty();
         assertThat(result.err().lines().toList()).containsExactly(
                 "error: strict mode: 3 problems",
-                "  font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"",
-                "  font Helvetica has no glyph for U+0443 'у': the PDF draws '?' (1 time) near \"Жук\"",
-                "  font Helvetica has no glyph for U+043A 'к': the PDF draws '?' (1 time) near \"Жук\"");
+                "  font Helvetica has no glyph for U+65E5 '日': the PDF draws '?' (1 time) near \"日本語\"",
+                "  font Helvetica has no glyph for U+672C '本': the PDF draws '?' (1 time) near \"日本語\"",
+                "  font Helvetica has no glyph for U+8A9E '語': the PDF draws '?' (1 time) near \"日本語\"");
     }
 
     @Test
     void strictModeToStdoutWritesNothingOnStdout() throws IOException {
-        Path input = writeMarkdown("strict-pipe.md", "Жук\n");
+        Path input = writeMarkdown("strict-pipe.md", "日本語\n");
 
         CliResult result = run(input.toString(), "--strict", "-o", "-");
 
@@ -500,21 +526,21 @@ class MarkdownCliTest {
 
     @Test
     void strictDocxAcceptsCharactersThePdfFontLacksButRefusesRemovedOnes() throws IOException {
-        Path kept = writeMarkdown("kept.md", "Жук\n");
+        Path kept = writeMarkdown("kept.md", "日本語\n");
         Path keptOut = tmp.resolve("kept.docx");
         CliResult keptRes = run(kept.toString(), "--strict", "-o", keptOut.toString());
         assertThat(keptRes.exitCode()).isZero();
         assertValidDocxZip(Files.readAllBytes(keptOut));
         assertThat(keptRes.err()).doesNotContain("warning");
 
-        Path removed = writeMarkdown("removed.md", "Жук []\n");
+        Path removed = writeMarkdown("removed.md", "日本語 []\n");
         Path removedOut = tmp.resolve("removed.docx");
         CliResult removedRes = run(removed.toString(), "--strict", "-o", removedOut.toString());
         assertThat(removedRes.exitCode()).isEqualTo(1);
         assertThat(removedOut).doesNotExist();
         assertThat(removedRes.err().lines().toList()).containsExactly(
                 "error: strict mode: 1 problem",
-                "  U+E000 is removed from the output (1 time) near \"Жук [<U+E000>]\"");
+                "  U+E000 is removed from the output (1 time) near \"日本語 [<U+E000>]\"");
     }
 
     @Test
@@ -572,14 +598,14 @@ class MarkdownCliTest {
                 new Case("image-docx", "# T\n\n![a](missing.png)\n", "docx", List.of(
                         "error: strict mode: 1 problem",
                         "  line 3: image not shown: missing.png (alt text kept)")),
-                new Case("glyph", "Жук\n", "pdf", List.of(
+                new Case("glyph", "日本語\n", "pdf", List.of(
                         "error: strict mode: 3 problems",
-                        "  font Helvetica has no glyph for U+0416 'Ж': the PDF draws '?' (1 time) near \"Жук\"",
-                        "  font Helvetica has no glyph for U+0443 'у': the PDF draws '?' (1 time) near \"Жук\"",
-                        "  font Helvetica has no glyph for U+043A 'к': the PDF draws '?' (1 time) near \"Жук\"")),
-                new Case("removed-docx", "Жук \uE000\n", "docx", List.of(
+                        "  font Helvetica has no glyph for U+65E5 '日': the PDF draws '?' (1 time) near \"日本語\"",
+                        "  font Helvetica has no glyph for U+672C '本': the PDF draws '?' (1 time) near \"日本語\"",
+                        "  font Helvetica has no glyph for U+8A9E '語': the PDF draws '?' (1 time) near \"日本語\"")),
+                new Case("removed-docx", "日本語 \uE000\n", "docx", List.of(
                         "error: strict mode: 1 problem",
-                        "  U+E000 is removed from the output (1 time) near \"Жук <U+E000>\"")));
+                        "  U+E000 is removed from the output (1 time) near \"日本語 <U+E000>\"")));
 
         for (Case c : cases) {
             Path input = writeMarkdown(c.name() + ".md", c.markdown());
@@ -597,7 +623,7 @@ class MarkdownCliTest {
 
     @Test
     void nonStrictRunCreatesTheMissingOutputDirectories() throws IOException {
-        Path input = writeMarkdown("deep.md", "# Deep\n\nЖук\n");
+        Path input = writeMarkdown("deep.md", "# Deep\n\n日本語\n");
         for (String extension : List.of("pdf", "docx")) {
             Path out = tmp.resolve("new-" + extension).resolve("a").resolve("b").resolve("out." + extension);
 

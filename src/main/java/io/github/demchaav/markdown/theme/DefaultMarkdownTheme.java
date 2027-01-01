@@ -22,6 +22,12 @@ import java.util.List;
  * <p>Both variants use the PDF base-14 fonts (Helvetica for text, Courier for
  * code), so the default theme needs no bundled font artifact. Derive your own
  * theme from either variant with {@link MarkdownTheme#builder(MarkdownTheme)}.</p>
+ *
+ * <p>With the optional {@code io.github.demchaav:graph-compose-fonts} artifact on the
+ * classpath, a PDF draws a character those fonts lack, such as Cyrillic, Greek or
+ * {@code ₴ ≤ ≥ ≠ → ←}, in Fira Sans (Cousine in code), and Arabic in Amiri; see
+ * {@link io.github.demchaav.markdown.theme.tokens.FontFamily}. The DOCX keeps every
+ * character in the theme's fonts, as without the artifact.</p>
  */
 public final class DefaultMarkdownTheme {
 

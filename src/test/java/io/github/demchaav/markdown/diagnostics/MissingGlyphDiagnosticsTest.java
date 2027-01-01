@@ -1,6 +1,7 @@
 package io.github.demchaav.markdown.diagnostics;
 
 import com.demcha.compose.document.style.DocumentColor;
+import com.demcha.compose.font.DefaultFonts;
 import io.github.demchaav.markdown.composer.MarkdownComposer;
 import io.github.demchaav.markdown.composer.UnsupportedMarkdownException;
 import io.github.demchaav.markdown.extension.BundledFonts;
@@ -63,6 +64,15 @@ class MissingGlyphDiagnosticsTest {
 
     private static final MarkdownTheme LIGHT = DefaultMarkdownTheme.light();
 
+    /**
+     * The default theme with the standard families registered as they are, without the bundled
+     * fonts they fall back to in a PDF: Cyrillic stays {@code '?'} there, so one short document
+     * puts a missing character in every place and face.
+     */
+    private static final MarkdownTheme NO_FALLBACK = MarkdownTheme.builder(LIGHT)
+            .fontFamilies(DefaultFonts.standardFamilies())
+            .build();
+
     @TempDir
     Path tmp;
 
@@ -70,7 +80,7 @@ class MissingGlyphDiagnosticsTest {
 
     @Test
     void everyPlaceIsReportedInTheFaceThePdfDrawsWith() {
-        MarkdownTheme withFooter = footer("Отчёт {page}");
+        MarkdownTheme withFooter = footer(NO_FALLBACK, "Отчёт {page}");
         MarkdownComposer.Rendered rendered = MarkdownComposer.create(withFooter).render(PLACES);
 
         List<MarkdownDiagnostic> diagnostics = rendered.diagnostics();
@@ -105,7 +115,7 @@ class MissingGlyphDiagnosticsTest {
 
     @Test
     void aSpaceTheFontLacksIsReportedLikeAnyOtherCharacter() {
-        MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render("a b\n");
+        MarkdownComposer.Rendered rendered = MarkdownComposer.create(NO_FALLBACK).render("a b\n");
 
         assertThat(rendered.diagnostics()).singleElement()
                 .isEqualTo(new MissingGlyph(0x2003, "Helvetica", 1, "a b"));
@@ -311,7 +321,7 @@ class MissingGlyphDiagnosticsTest {
 
     @Test
     void normalModeWritesEveryOutputAsBefore() {
-        MarkdownComposer.Rendered rendered = MarkdownComposer.create(LIGHT).render("Привет []\n");
+        MarkdownComposer.Rendered rendered = MarkdownComposer.create(NO_FALLBACK).render("Привет []\n");
 
         assertThat(rendered.toPdfBytes()).isNotEmpty();
         assertThat(rendered.toImage(0, 36)).isNotNull();
@@ -334,7 +344,11 @@ class MissingGlyphDiagnosticsTest {
     // ------------------------------------------------------------ helpers
 
     private static MarkdownTheme footer(String left) {
-        return MarkdownTheme.builder(LIGHT).tokens(LIGHT.tokens().withFooter(
+        return footer(LIGHT, left);
+    }
+
+    private static MarkdownTheme footer(MarkdownTheme base, String left) {
+        return MarkdownTheme.builder(base).tokens(base.tokens().withFooter(
                 new FooterTokens(true, left, "", "", 9.0, DocumentColor.rgb(120, 120, 120), true))).build();
     }
 
