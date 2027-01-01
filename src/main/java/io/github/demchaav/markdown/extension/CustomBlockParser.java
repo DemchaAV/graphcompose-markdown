@@ -280,7 +280,10 @@ public final class CustomBlockParser {
         return result;
     }
 
-    /** The leading run of {@code >=3} backticks or tildes with its indent ({@code <=3} spaces), or {@code null}. */
+    /**
+     * The leading run of {@code >=3} backticks or tildes with its indent ({@code <=3} spaces), or
+     * {@code null}; a backtick run followed by another backtick on its line opens no fence.
+     */
     private static String fenceMarker(String line) {
         int indent = 0;
         while (indent < line.length() && line.charAt(indent) == ' ') {
@@ -297,7 +300,10 @@ public final class CustomBlockParser {
         while (end < line.length() && line.charAt(end) == c) {
             end++;
         }
-        return (end - indent) >= 3 ? line.substring(0, end) : null;
+        if (end - indent < 3 || (c == '`' && line.indexOf('`', end) >= 0)) {
+            return null; // a backtick fence's info string holds no backtick: this is a code span
+        }
+        return line.substring(0, end);
     }
 
     /**

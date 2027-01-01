@@ -98,6 +98,22 @@ class CodeFenceCloseTest {
         }
     }
 
+    /** A line of backticks with a backtick after them is a code span in a paragraph, not a fence. */
+    @Test
+    void backticksWithABacktickAfterThemOpenNoFence() {
+        for (String markdown : List.of(
+                "```inline``` is how you write code.\n\n1. Step\n    ```\n    code\n    ```\n\n::: note\nHi\n:::\n",
+                "``` a ``` b\n    ```\n\n::: tip\nT\n:::\n")) {
+            List<MarkdownNode> blocks = parser.parse(markdown).blocks();
+            assertThat(blocks).as(markdown).last().isInstanceOf(CustomBlockNode.class);
+        }
+        // the real fence opens on the line after, and its ::: lines are code, as Markdown reads them
+        String markdown = "```js```\ntext\n\n```\n::: note\nin code\n:::\n```\n";
+        assertThat(parser.parse(markdown).blocks()).isEqualTo(markdown(markdown));
+        assertThat(parser.parse("~~~ a ` b\n::: note\nin code\n:::\n~~~\n").blocks())
+                .isEqualTo(markdown("~~~ a ` b\n::: note\nin code\n:::\n~~~\n"));
+    }
+
     @Test
     void insideABlockADeeperCloseLeavesTheBlockOpenToTheEnd() {
         // the close line is code, so the block runs to the end and nothing is lost (the
