@@ -302,35 +302,42 @@ public final class CustomBlockParser {
 
     /**
      * A line closes the given fence: a run of the same fence char at least as long, with nothing
-     * after it but spaces and tabs, that starts no more than three columns to the right of the
-     * opening run (a tab advances to the next multiple of four). Markdown counts the three columns
-     * from the content of the list item a fence stands in, and the opening run starts at or right
-     * of that content, so a line Markdown takes as the close is one here too. A fence whose run
-     * starts at that content (at the margin, outside a list) closes exactly as Markdown reads it.
+     * after it but white space. A fence whose run starts at the margin can only be a fence of the
+     * document or of a block's content, and closes as Markdown closes it: the closing run starts
+     * at most three columns in (a tab advances to the next multiple of four), with only spaces and
+     * tabs after it. A fence indented further may stand in a list item, which Markdown counts the
+     * indent from, and which can end the fence by ending itself; such a fence closes on a line of
+     * the run at any indent, so a {@code :::} line after the list is still read as a block.
      */
     private static boolean closesFence(String line, String openFence) {
-        int openIndent = 0;
-        while (openFence.charAt(openIndent) == ' ') {
-            openIndent++;
+        if (openFence.charAt(0) != ' ') {
+            char c = openFence.charAt(0);
+            int column = 0;
+            int k = 0;
+            for (; k < line.length() && (line.charAt(k) == ' ' || line.charAt(k) == '\t'); k++) {
+                column = line.charAt(k) == ' ' ? column + 1 : column + 4 - column % 4;
+            }
+            int run = k;
+            while (run < line.length() && line.charAt(run) == c) {
+                run++;
+            }
+            if (column > 3 || run - k < openFence.length()) {
+                return false;
+            }
+            for (; run < line.length(); run++) {
+                if (line.charAt(run) != ' ' && line.charAt(run) != '\t') {
+                    return false;
+                }
+            }
+            return true;
         }
-        char c = openFence.charAt(openIndent);
-        int column = 0;
-        int k = 0;
-        for (; k < line.length() && (line.charAt(k) == ' ' || line.charAt(k) == '\t'); k++) {
-            column = line.charAt(k) == ' ' ? column + 1 : column + 4 - column % 4;
-        }
-        if (column > openIndent + 3) {
+        String run = openFence.strip();
+        String stripped = line.strip();
+        if (stripped.length() < run.length()) {
             return false;
         }
-        int run = k;
-        while (run < line.length() && line.charAt(run) == c) {
-            run++;
-        }
-        if (run - k < openFence.length() - openIndent) {
-            return false;
-        }
-        for (; run < line.length(); run++) {
-            if (line.charAt(run) != ' ' && line.charAt(run) != '\t') {
+        for (int k = 0; k < stripped.length(); k++) {
+            if (stripped.charAt(k) != run.charAt(0)) {
                 return false;
             }
         }

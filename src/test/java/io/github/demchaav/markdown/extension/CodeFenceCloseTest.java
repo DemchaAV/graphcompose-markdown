@@ -18,8 +18,9 @@ import static io.github.demchaav.markdown.extension.FrontMatterBesideBlocksTest.
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A code fence closes, for the {@code :::} scan as for Markdown, only on a line indented by at
- * most three spaces; a deeper line is code, so the {@code :::} lines after it stay in the code.
+ * A code fence that starts at the margin closes, for the {@code :::} scan as for Markdown, only on
+ * a line indented by at most three columns; a deeper line is code, so the {@code :::} lines after
+ * it stay in the code. A fence in a list item closes where Markdown closes it, or ends with the item.
  */
 class CodeFenceCloseTest {
 
@@ -85,6 +86,16 @@ class CodeFenceCloseTest {
         // a fence after it opens and closes at the margin, and the ::: lines in it stay code
         String after = list + "\n```\n::: note\nin code\n:::\n```\n";
         assertThat(parser.parse(after).blocks()).isEqualTo(markdown(after)).hasSize(2);
+    }
+
+    @Test
+    void aListThatEndsEndsItsFenceAndTheBlockAfterItIsStillABlock() {
+        // Markdown does not close the fence on the deep line, but the item ends at "plain"
+        for (String markdown : List.of("- a\n\n  ```\n  code\n        ```\n\nplain\n\n:::warning\nbody\n:::\n",
+                "- a\n\n  ```\n  code\n        ```\n:::warning\nbody\n:::\n")) {
+            List<MarkdownNode> blocks = parser.parse(markdown).blocks();
+            assertThat(blocks).as(markdown).last().isEqualTo(new CustomBlockNode("warning", null, markdown("body\n")));
+        }
     }
 
     @Test
