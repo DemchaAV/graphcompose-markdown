@@ -498,7 +498,7 @@ public final class FlexmarkAstMapper {
             Integer number = footnoteNumbers.get().get(footnoteLabel(footnote.getText()));
             // An undefined [^label] was never numbered; render its literal source (CommonMark keeps
             // the brackets) as plain text rather than a dangling superscript with no note to reach.
-            return number != null ? new FootnoteRefRun(number) : new TextRun(spaceForTab(footnote.getChars().toString()));
+            return number != null ? new FootnoteRefRun(number) : new TextRun(spaceForTab(literalSource(footnote)));
         }
         if (node instanceof Emoji emoji) {
             return new EmojiRun(emoji.getText().toString());
@@ -578,11 +578,12 @@ public final class FlexmarkAstMapper {
 
     /**
      * The source of an undefined reference ({@code [text]}, {@code [text][missing]},
-     * {@code ![alt][missing]}) as the reader sees it: as typed, brackets and all, with each HTML
-     * entity flexmark found inside the brackets decoded, so {@code [&euro;]} reads {@code [€]},
-     * as on GitHub. Only the entities flexmark parsed as nodes are decoded; everything else,
-     * a code span included, stays as typed. The label of {@code [text][label]} has no nodes,
-     * so an entity there stays as typed ({@code [a][&euro;]}), where GitHub decodes it.
+     * {@code ![alt][missing]}, an undefined {@code [^label]}) as the reader sees it: as typed,
+     * brackets and all, with each HTML entity flexmark found inside the brackets decoded, so
+     * {@code [&euro;]} reads {@code [€]}, as on GitHub. Only the entities flexmark parsed as
+     * nodes are decoded; everything else, a code span included, stays as typed.
+     * The label of {@code [text][label]} has no nodes, so an entity there stays as typed
+     * ({@code [a][&euro;]}), where GitHub decodes it.
      */
     private static String literalSource(Node reference) {
         StringBuilder out = new StringBuilder();

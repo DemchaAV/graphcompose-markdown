@@ -81,6 +81,7 @@ class NamedEntityTest {
             "image alt|![alt &euro; &eacute;](missing.png)|alt € é",
             "undefined reference|x [&euro;] [&nbsp;] [&eacute;][missing] y|x [€] [\u00A0] [é][missing] y",
             "undefined reference image|x ![&euro;][missing] y|x ![€][missing] y",
+            "undefined footnote reference|x [^&euro;] y ![a [^&eacute;] b](missing.png)|x [^€] y",
             "undefined reference in alt|![a [&euro;] b](missing.png)|a [€] b",
             "tab and line feed|x&Tab;y&NewLine;z &euro;|x y z €",
             "quote|> q &euro; &eacute;|q € é",
@@ -111,6 +112,10 @@ class NamedEntityTest {
         assertThat(out.docxAnchors()).hasSize(1);
         assertThat(out.docxBookmarks()).contains(out.docxAnchors().get(0));
         assertThat(out.docxAnchors().get(0)).contains("é").doesNotContain("euro", "eacute");
+
+        // the old anchor, made from the entities as typed, no longer reaches the heading
+        ReadBack old = ReadBack.of("# Price &euro; &eacute;\n\n[to](#price-euro-eacute)");
+        assertThat(old.docxBookmarks()).doesNotContain(old.docxAnchors().toArray(String[]::new));
     }
 
     @Test
