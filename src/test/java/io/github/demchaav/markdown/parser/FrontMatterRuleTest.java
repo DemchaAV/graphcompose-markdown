@@ -230,6 +230,22 @@ class FrontMatterRuleTest {
         }
     }
 
+    @Test
+    void aLongFirstLineIsReadWithoutOverflowingTheStack() {
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n" + "word ".repeat(20_000) + "\n---")).isFalse();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n" + "a#:b".repeat(25_000) + "\n---")).isFalse();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n" + "a".repeat(100_000) + ": v\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n" + "a b".repeat(30_000) + ": v\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n\"" + "a".repeat(100_000) + "\": v\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n'" + "a''".repeat(30_000) + "': v\n---")).isTrue();
+        assertThat(FlexmarkMarkdownParser.mayOpenFrontMatter("---\n\"" + "a".repeat(100_000) + "\n---")).isFalse();
+
+        String prose = "word qz0040 ".repeat(200);
+        Shown shown = Shown.of("render(String)", BLOCKS.render("---\n" + prose + "\n"));
+        assertThat(shown.pdf().replaceAll("\\s+", " ")).contains("word qz0040 word qz0040");
+        assertThat(shown.docx()).contains("qz0040");
+    }
+
     // ------------------------------------------------------------------ read back
 
     private record Shown(String path, List<MarkdownNode> blocks, String pdf, String docx) {

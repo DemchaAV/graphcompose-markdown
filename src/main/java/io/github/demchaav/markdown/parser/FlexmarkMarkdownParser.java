@@ -49,13 +49,16 @@ public final class FlexmarkMarkdownParser {
      * A YAML key line: a key, then a colon and a space, a tab or the line's end. A plain key is
      * YAML's plain scalar: it starts with no indicator ({@code - ? :} only when more than white
      * space follows), and holds a colon only before a character that is not white space, a
-     * {@code #} only after one, and white space only inside it. A quoted key may be followed by
-     * its colon and anything, as in JSON.
+     * {@code #} only after one, and white space inside it or before the colon. A quoted key may
+     * be followed by its colon and anything, as in JSON. Every loop is possessive and takes a
+     * whole run at a time: {@code java.util.regex} recurses once per turn of a group, so a
+     * long first line would otherwise overflow the stack; nothing a loop gives back could match.
      */
     private static final Pattern KEY = Pattern.compile(" *(?:"
-            + "(?:[^\\s\\-?:,\\[\\]{}#&*!|>'\"%@`]|[-?:](?=\\S))(?:[^\\s:#]|:(?=\\S)|(?<=\\S)#|[ \\t]+(?=[^\\s#:]))*"
+            + "(?:[^\\s\\-?:,\\[\\]{}#&*!|>'\"%@`]|[-?:](?=\\S))"
+            + "(?:[^\\s:#]++|:(?=\\S)|(?<=\\S)#|[ \\t]++(?=[^\\s#:]))*+"
             + "[ \\t]*:(?:[ \\t].*)?"
-            + "|(?:\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^']|'')*')[ \\t]*:.*)");
+            + "|(?:\"(?:[^\"\\\\]++|\\\\.)*+\"|'(?:[^']++|'')*+')[ \\t]*:.*)");
 
     private final Parser parser;
     /** The same parser without the front-matter extension, for text whose {@code ---} opens none. */
