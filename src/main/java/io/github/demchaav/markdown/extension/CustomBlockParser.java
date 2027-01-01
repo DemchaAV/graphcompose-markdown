@@ -32,11 +32,22 @@ import java.util.regex.Pattern;
  * outside a fence is handed to the normal Flexmark parser + mapper; the content
  * inside a fence is parsed recursively, so custom blocks may contain ordinary
  * Markdown and other custom blocks.</p>
+ *
+ * <p>A {@code :::} line opens or closes a block only when its indent is at most three
+ * columns, as for a {@code ```} or {@code ~~~} fence (a tab advances to the next multiple
+ * of four); a deeper line is left to Markdown, which reads it as indented code after a
+ * blank line and as paragraph text otherwise.</p>
+ *
+ * <p>One word after the type, set apart by white space, is the block's variant. When more
+ * than one word follows the type, the variant is still the first of them, and everything
+ * after the type, the first word included, is parsed as Markdown on its own and put first
+ * in the block's content (usually one paragraph), so no word of the opening line is
+ * dropped.</p>
  */
 public final class CustomBlockParser {
 
-    private static final Pattern OPEN =
-            Pattern.compile("^:::+\\s*([A-Za-z0-9][\\w-]*)(?:\\s+(\\S+))?.*$");
+    private static final Pattern OPEN = Pattern.compile("^:::+\\s*([A-Za-z0-9][\\w-]*)(.*)$");
+    private static final Pattern VARIANT = Pattern.compile("^\\s+(\\S+)");
     private static final Pattern CLOSE = Pattern.compile("^:::+\\s*$");
 
     private final FlexmarkMarkdownParser parser;
@@ -76,8 +87,11 @@ public final class CustomBlockParser {
      * {@code firstLine + tree.getLineNumber(node.getStartOffset())}. Each tree is parsed from
      * the text with {@code \r\n} and a lone {@code \r} read as {@code \n}, so its offsets are
      * offsets in that text, and lines are counted the same way. The lines that open and close
-     * a custom block belong to no segment, and a segment of blank lines only is neither mapped
-     * nor handed over. Footnotes are numbered on one parse of the whole text, and each numbered
+     * a custom block belong to no segment, with one exception: when more than one word follows
+     * the type on an opening line, everything after the type is a segment of its own, handed
+     * over before the block's content with that line as its first line. A segment of blank
+     * lines only is neither mapped nor handed over. Footnotes are numbered on one parse of the
+     * whole text, and each numbered
      * label's note is its first definition in the segments, at any depth, so a definition in a
      * custom block ends where the block does; a label the segments define nowhere takes its
      * definition from the whole text's parse. A text with no custom block is mapped from that
@@ -180,13 +194,23 @@ public final class CustomBlockParser {
                 continue;
             }
 
-            Matcher open = OPEN.matcher(line.strip());
-            if (isOpen(line) && open.matches()) {
+            Matcher open = opener(line);
+            if (open != null) {
                 sawBlock = true;
                 flushNormal(lines, pending, i, firstLine, result, footnoteNumbers, segments);
                 pending = -1;
                 String type = open.group(1).toLowerCase(java.util.Locale.ROOT);
-                String variant = open.group(2);
+                String rest = open.group(2);
+                Matcher variantMatch = VARIANT.matcher(rest);
+                String variant = variantMatch.find() ? variantMatch.group(1) : null;
+                // More than one word after the type: all of them, the variant included, are read
+                // as the block's first Markdown text, so none is dropped. One word is the variant
+                // alone; text glued to the type ("::: note[Title]") is left out, as before.
+                String words = rest.strip();
+                List<MarkdownNode> content = new ArrayList<>();
+                if (variant != null && !words.equals(variant)) {
+                    flushNormal(new String[] {words}, 0, 1, firstLine + i, content, footnoteNumbers, segments);
+                }
 
                 int depth = 1;
                 int j = i + 1;
@@ -214,8 +238,8 @@ public final class CustomBlockParser {
                     j++;
                 }
                 String inner = String.join("\n", List.of(lines).subList(innerStart, Math.min(j, lines.length)));
-                result.add(new CustomBlockNode(type, variant,
-                        parseBlocks(inner, firstLine + innerStart, null, footnoteNumbers, segments)));
+                content.addAll(parseBlocks(inner, firstLine + innerStart, null, footnoteNumbers, segments));
+                result.add(new CustomBlockNode(type, variant, content));
                 i = (j < lines.length) ? j + 1 : j; // skip the closing fence
             } else {
                 pending = pending < 0 ? i : pending;
@@ -297,11 +321,46 @@ public final class CustomBlockParser {
         segments.accept(tree, firstLine);
     }
 
+    /**
+     * The line without its indent, stripped, or {@code null} when the indent is four columns or
+     * more (a tab advances to the next multiple of four), as for a {@code ```} fence: such a line
+     * is no {@code :::} fence.
+     */
+    private static String fenceText(String line) {
+        int column = 0;
+        int k = 0;
+        for (; k < line.length(); k++) {
+            char c = line.charAt(k);
+            if (c == ' ') {
+                column++;
+            } else if (c == '\t') {
+                column += 4 - column % 4;
+            } else {
+                break;
+            }
+            if (column > 3) {
+                return null;
+            }
+        }
+        return line.substring(k).strip();
+    }
+
+    /** The match of a line that opens a custom block, or {@code null}. */
+    private static Matcher opener(String line) {
+        String text = fenceText(line);
+        if (text == null || CLOSE.matcher(text).matches()) {
+            return null;
+        }
+        Matcher open = OPEN.matcher(text);
+        return open.matches() ? open : null;
+    }
+
     private static boolean isOpen(String line) {
-        return OPEN.matcher(line.strip()).matches() && !isClose(line);
+        return opener(line) != null;
     }
 
     private static boolean isClose(String line) {
-        return CLOSE.matcher(line.strip()).matches();
+        String text = fenceText(line);
+        return text != null && CLOSE.matcher(text).matches();
     }
 }
