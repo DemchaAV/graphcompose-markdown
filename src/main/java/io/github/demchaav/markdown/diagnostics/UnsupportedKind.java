@@ -32,11 +32,12 @@ public enum UnsupportedKind {
      * A footnote definition no output shows. It covers two cases: a definition no
      * {@code [^label]} reference anywhere in the text uses, and a later definition of a label
      * already defined, since only the first definition of a label in source order, at any depth,
-     * is shown. Both read {@code footnote definition not used, not shown} in
-     * {@link UnsupportedContent#message()}. The output does not change: it leaves the note out,
-     * as GitHub does. A
-     * reference counts wherever it stands, so a definition cited only by its own text, by an
-     * image's alt text or by the text of an uncited definition is shown, and not reported. A
+     * is shown (with {@code :::} blocks, the first the blocks' own reading finds). Both read
+     * {@code footnote definition not used, not shown} in {@link UnsupportedContent#message()};
+     * the kind keeps its older name. The output does not change: it leaves the note out, as
+     * GitHub does. A reference counts wherever it stands, so a definition cited only by its own
+     * text, by an image's alt text or by the text of a definition not shown (uncited, or a later
+     * definition of its label) is shown, and not reported. A
      * reference counts only where it finds its definition: one inside a {@code :::} block that
      * follows an open HTML block such as {@code <div>} is read with that HTML block when the
      * whole text is read, so no reference finds it, and it is reported though one names it.

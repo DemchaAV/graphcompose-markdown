@@ -392,9 +392,9 @@ final class UnsupportedScanner {
 
     /**
      * The Flexmark nodes in the order the model renders them: the body's segments (footnote
-     * definitions left out), then each referenced footnote definition of the whole text by its
-     * number. An unreferenced definition is not rendered, so it is not scanned for places: it
-     * is reported whole ({@link #uncitedFootnotes}).
+     * definitions left out), then the notes {@link SourceTrees#footnotes} gives, by number. A
+     * definition not used (nothing cites it, or its label is defined earlier) is not rendered,
+     * so it is not scanned for places: it is reported whole ({@link #uncitedFootnotes}).
      */
     private static List<Node> renderOrder(SourceTrees source, FlexmarkAstMapper mapper) {
         List<Node> order = new ArrayList<>();

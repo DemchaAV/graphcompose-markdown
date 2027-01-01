@@ -1157,8 +1157,8 @@ public final class MarkdownComposer {
 
         /**
          * The images of the source trees, in the order the model renders them: the body's
-         * segments (footnote definitions left out), then each referenced footnote definition of
-         * the whole text by its number. A reference image ({@code ![alt][ref]}) counts when its
+         * segments (footnote definitions left out), then the notes {@code SourceTrees.footnotes}
+         * gives, by number. A reference image ({@code ![alt][ref]}) counts when its
          * reference is defined in its own tree; an image's alt text is not searched.
          */
         private static List<SourceImage> sourceImages(SourceTrees source, FlexmarkAstMapper mapper) {
