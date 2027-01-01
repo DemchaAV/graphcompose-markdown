@@ -51,7 +51,7 @@ Three **optional** companion artifacts unlock extras; add them only if you want 
 | Artifact | What it adds |
 |---|---|
 | `graph-compose-render-docx` | Editable Word (DOCX) export (beta) |
-| `graph-compose-fonts` | Cyrillic, Greek, Arabic and symbols in the PDF of every theme; `EmbeddedFontsTheme`, `BundledFonts` |
+| `graph-compose-fonts` | Cyrillic, Greek, Arabic and symbols in the PDF of every built-in-font theme; `EmbeddedFontsTheme`, `BundledFonts` |
 | `graph-compose-emoji` | Noto vector emoji: `:rocket:` just works :rocket: |
 
 **Cyrillic, Greek, Arabic and symbols in the PDF:** add `io.github.demchaav:graph-compose-fonts`

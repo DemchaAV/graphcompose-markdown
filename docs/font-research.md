@@ -41,9 +41,10 @@
 > to Tinos, Courier to Cousine, and each then to Amiri, through the same fallback chain, in the
 > same face. A bundled family joins a chain only when all four of its faces open, so with the
 > CLI's 1.0.0 there is no Amiri and Arabic stays `?`. On the rendering benchmark in the default
-> theme, the distinct characters drawn as `?` drop from 61 to 16, all Japanese and all still reported; the
-> PDF keeps its 9 pages and grows from 36,967 to 47,418 bytes. Latin-only text is written byte
-> for byte as before, and a line with Cyrillic is about 3 pt taller, one with Arabic about 9 pt.
+> theme, the distinct characters drawn as `?` drop from 61 to 16, all Japanese and all still
+> reported; the PDF keeps its 9 pages and grows from 36,967 to 47,418 bytes. A document the
+> standard-14 fonts draw in full (WinAnsi) is written byte for byte as before, and a line with
+> Cyrillic is about 3 pt taller, one with Arabic about 9 pt.
 > Footer text and the DOCX get no chain; the DOCX is unchanged. Without the artifact nothing
 > changes.
 >

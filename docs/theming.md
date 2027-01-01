@@ -140,7 +140,7 @@ open, so with `graph-compose-fonts` 1.0.0 (the CLI's) Arabic is still drawn as `
 text gets no fallback, and neither does a DOCX: Word chooses the font for a character the
 theme's font lacks. Without the artifact the PDF draws those characters as `?`, and
 `Rendered.diagnostics()` reports each as a `MissingGlyph` (a DOCX keeps them as text); with it,
-only a character no font of the chain draws, such as Japanese, is reported.
+a character no font of the chain draws (Japanese), and one in the footer, is still reported.
 
 A theme that registers a family named Helvetica, Times-Roman or Courier itself
 (`MarkdownTheme.Builder#fontFamily`) keeps its own definition, fallback chain included.

@@ -34,8 +34,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
     nor a font it falls back to has a glyph for (with `graph-compose-fonts`, the built-in fonts
     fall back to bundled ones: see Changed), which PDF and page-image output draw as `?`. DOCX
     keeps these characters. A typed emoji the optional emoji set draws is not one; one it does
-    not draw (an emoji the set lacks, a text-default character such as `⚠` without U+FE0F, or any typed emoji when the artifact is
-    absent) still is when the PDF font lacks it (see Fixed).
+    not draw (an emoji the set lacks, a text-default character such as `⚠` without U+FE0F, or
+    any typed emoji when the artifact is absent) still is when the PDF font lacks it (see Fixed).
   - `RemovedCharacter(codePoint, occurrences, excerpt)` for a private-use, unassigned or
     lone-surrogate code point, or a control character other than a line break (the control
     character ESC, U+001B, or a tab inside a raw HTML block, say), which PDF and DOCX both drop. A tab in
@@ -525,6 +525,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   unavailable images and a table row taller than a page. It is checked in PDF (default and
   embedded-fonts themes) and DOCX, with its diagnostics, strict mode and page baselines, and its
   known failures are listed as the first benchmark's are.
+- `BuiltInFontFallbackTest` and `PdfFallbacksTest` pin the built-in fonts' PDF fallback: the face
+  each character is drawn in (Fira Sans, Tinos, Cousine, Amiri) and that only Japanese is
+  reported, a theme's own Helvetica family kept, footer text still `?` and reported, a table
+  column wide enough for its widest Cyrillic word, a Latin-only PDF and every DOCX byte for byte
+  as without the artifact, `EmbeddedFontsTheme` written as without the fallback, and a partial
+  artifact keeping the families whose four faces open.
 
 ## v0.5.0 — 2026-11-30
 
