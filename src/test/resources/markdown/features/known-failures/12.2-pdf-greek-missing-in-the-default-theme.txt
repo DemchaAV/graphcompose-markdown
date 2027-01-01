@@ -1,2 +1,0 @@
-check: pdf.script.greek.default
-observed: Greek letters are drawn as '?' in the default theme instead of their glyphs: U+0395 U+03AC U+03AD U+03B1 U+03B2 U+03B3 U+03B4 U+03B7 U+03B9 U+03BA U+03BB U+03BD U+03C4

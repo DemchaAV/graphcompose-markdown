@@ -75,12 +75,12 @@ class ListItemCoverageTest {
     void aGlyphMissingInTheBlockOrTheSubItemOfAnEngineListItemIsReported() {
         List<MarkdownDiagnostic> found = MarkdownComposer.create(ENGINE_LISTS).render("""
                 1. Item
-                   > quoted Ж
+                   > quoted 日
                 2. Next
-                   1. sub Щ
+                   1. sub 本
                 """).diagnostics();
         assertThat(found).filteredOn(MissingGlyph.class::isInstance)
-                .extracting(d -> ((MissingGlyph) d).codePoint()).containsExactly((int) 'Ж', (int) 'Щ');
+                .extracting(d -> ((MissingGlyph) d).codePoint()).containsExactly((int) '日', (int) '本');
     }
 
     /** Strict DOCX checks the document it writes, where the library's numbered lists are Word lists. */
@@ -100,13 +100,13 @@ class ListItemCoverageTest {
         NodeRenderer<ListNode> custom = (node, host, ctx) -> {
             host.addList(list -> list.marker("\u25AA").items("flat"));
             host.addList(list -> list.addItem("outer", sub -> sub.addItem("inner")));
-            // a marker made of runs whose text the font cannot draw
-            host.addList(list -> list.marker(rich -> rich.plain("\u2192")).items("rich"));
+            // a marker made of runs whose text no font of the PDF can draw
+            host.addList(list -> list.marker(rich -> rich.plain("\u65E5")).items("rich"));
         };
         MarkdownTheme theme = MarkdownTheme.builder(LIGHT).renderer(ListNode.class, custom).build();
         List<MarkdownDiagnostic> found = MarkdownComposer.create(theme).render("- any\n").diagnostics();
         assertThat(found).filteredOn(MissingGlyph.class::isInstance)
-                .extracting(d -> ((MissingGlyph) d).codePoint()).containsExactly(0x25AA, 0x25E6, 0x2192);
+                .extracting(d -> ((MissingGlyph) d).codePoint()).containsExactly(0x25AA, 0x25E6, 0x65E5);
     }
 
     @Test

@@ -244,7 +244,7 @@ class UnsupportedContentDiagnosticsTest {
 
     @Test
     void unsupportedContentComesFirstThenTheLostCharacters() {
-        MarkdownComposer.Rendered rendered = NORMAL.render("Жук <u>x</u>\n\n$y$\n");
+        MarkdownComposer.Rendered rendered = NORMAL.render("日本語 <u>x</u>\n\n$y$\n");
 
         List<MarkdownDiagnostic> all = rendered.diagnostics();
 

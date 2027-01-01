@@ -12,6 +12,9 @@ import com.demcha.compose.document.output.DocumentPageNumbering;
 import com.demcha.compose.document.output.DocumentViewerPreferences;
 import com.demcha.compose.document.style.DocumentColor;
 import com.demcha.compose.document.style.DocumentTextStyle;
+import com.demcha.compose.font.DefaultFonts;
+import com.demcha.compose.font.FontFamilyDefinition;
+import com.demcha.compose.font.FontName;
 import io.github.demchaav.markdown.diagnostics.ClippedContent;
 import io.github.demchaav.markdown.diagnostics.DocxLayoutSkipped;
 import io.github.demchaav.markdown.diagnostics.MarkdownDiagnostic;
@@ -70,15 +73,18 @@ import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -86,6 +92,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -425,6 +432,12 @@ public final class MarkdownComposer {
 
         private final MarkdownDocument document;
         private final MarkdownTheme theme;
+        /**
+         * The theme the PDF, the page images and the checks are built from: {@link #theme} with
+         * the built-in fonts' fallback chains added (see {@link PdfFallbacks}); the DOCX is built
+         * from {@link #theme} itself.
+         */
+        private final MarkdownTheme pdfTheme;
         private final boolean openOutline;
         private final boolean strict;
         /** The content shown as source; found at render time, before anything is built. */
@@ -456,6 +469,7 @@ public final class MarkdownComposer {
                          List<UnsupportedContent> unsupported, ImageCheck images, Supplier<ClippedRows.Tables> tables) {
             this.document = document;
             this.theme = theme;
+            this.pdfTheme = PdfFallbacks.addTo(theme);
             this.openOutline = openOutline;
             this.strict = strict;
             this.unsupported = unsupported;
@@ -488,8 +502,9 @@ public final class MarkdownComposer {
          *       bytes for, shown as an emoji the resolver lacks. Found when the document is
          *       rendered, by resolving each image and shortcode once; in strict mode
          *       {@code render} refuses it instead.</li>
-         *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, so PDF and
-         *       page-image output draw {@code '?'}. DOCX output keeps the character.</li>
+         *   <li>{@link MissingGlyph}: the PDF font has no glyph for the character, and neither
+         *       has any font it falls back to, so PDF and page-image output draw {@code '?'}. DOCX
+         *       output keeps the character.</li>
          *   <li>{@link RemovedCharacter}: a private-use or unassigned code point, or a control
          *       character such as the bell, {@code U+0007}, which PDF and DOCX output both
          *       drop without a trace.</li>
@@ -532,7 +547,7 @@ public final class MarkdownComposer {
         public List<MarkdownDiagnostic> diagnostics() throws DocumentRenderingException {
             List<MarkdownDiagnostic> characters = diagnostics;
             if (characters == null) {
-                try (DocumentSession session = newSession()) {
+                try (DocumentSession session = newSession(Output.CHECK)) {
                     populate(session, Output.CHECK);
                     characters = diagnosticsOf(session);
                 }
@@ -560,7 +575,7 @@ public final class MarkdownComposer {
                 synchronized (diagnosticsLock) {
                     known = diagnostics;
                     if (known == null) {
-                        List<MarkdownDiagnostic> characters = TextCoverage.check(session.roots(), theme);
+                        List<MarkdownDiagnostic> characters = TextCoverage.check(session.roots(), pdfTheme);
                         List<ClippedContent> clipped = clippedIn(session);
                         if (clipped.isEmpty()) {
                             known = characters;
@@ -610,7 +625,7 @@ public final class MarkdownComposer {
          * laid out once. The caller closes it.
          */
         DocumentSession pdfSession() {
-            DocumentSession session = newSession();
+            DocumentSession session = newSession(Output.PDF);
             try {
                 populate(session, Output.PDF);
                 checkPdf(session);
@@ -738,7 +753,7 @@ public final class MarkdownComposer {
          */
         @Beta
         public byte[] toDocxBytes() throws DocumentRenderingException {
-            try (DocumentSession session = newSession()) {
+            try (DocumentSession session = newSession(Output.DOCX)) {
                 populate(session, Output.DOCX);
                 DocxLayoutSkipped skipped = checkDocx(session);
                 byte[] docx = session.toDocxBytes();
@@ -767,7 +782,7 @@ public final class MarkdownComposer {
         @Beta
         public void writeDocx(Path path) throws DocumentRenderingException {
             Objects.requireNonNull(path, "path");
-            try (DocumentSession session = newSession()) {
+            try (DocumentSession session = newSession(Output.DOCX)) {
                 populate(session, Output.DOCX);
                 DocxLayoutSkipped skipped = checkDocx(session);
                 session.buildDocx(path);
@@ -795,7 +810,7 @@ public final class MarkdownComposer {
         @Beta
         public void writeDocx(OutputStream output) throws DocumentRenderingException {
             Objects.requireNonNull(output, "output");
-            try (DocumentSession session = newSession()) {
+            try (DocumentSession session = newSession(Output.DOCX)) {
                 populate(session, Output.DOCX);
                 DocxLayoutSkipped skipped = checkDocx(session);
                 session.writeDocx(output);
@@ -842,11 +857,16 @@ public final class MarkdownComposer {
             }
         }
 
-        private DocumentSession newSession() {
+        /** The theme a session for {@code output} is built from: see {@link #pdfTheme}. */
+        private MarkdownTheme themeFor(Output output) {
+            return output == Output.DOCX ? theme : pdfTheme;
+        }
+
+        private DocumentSession newSession(Output output) {
             PageTokens page = theme.tokens().page();
             DocumentSession session = GraphCompose.document().pageSize(page.pageSize()).create();
             session.margin(page.margin());
-            theme.fontFamilies().forEach(session::registerFontFamily);
+            themeFor(output).fontFamilies().forEach(session::registerFontFamily);
             DocumentColor surface = theme.tokens().colors().surface();
             if (surface != null) {
                 session.pageBackground(surface);
@@ -895,7 +915,8 @@ public final class MarkdownComposer {
             // would become a picture there.
             InlineRenderer inline = new InlineRenderer(shownEmoji, shown)
                     .withTypedEmojiDrawn(output != Output.DOCX);
-            RenderContext ctx = new RenderContext(theme, styles, inline, theme.imageResolver());
+            // the context measures table columns in the same fonts as the session draws them
+            RenderContext ctx = new RenderContext(themeFor(output), styles, inline, theme.imageResolver());
             boolean applyPdfViewerPreferences = output == Output.PDF;
             // Plan heading slugs (and the TOC entry list) up front so a [TOC] above its headings
             // links to the same anchors the headings declare.
@@ -922,6 +943,119 @@ public final class MarkdownComposer {
                 // document measure their text in one probe session, closed when this returns.
                 ctx.renderBlocks(document.blocks(), body);
             }));
+        }
+    }
+
+    /**
+     * The bundled fonts a PDF draws a character in when the built-in font it is set in has no
+     * glyph for it: Helvetica falls back to Fira Sans, Times to Tinos, Courier to Cousine, and
+     * each of them then to Amiri, for Arabic. The chains are GraphCompose's font fallback (an
+     * engine API marked {@code @Beta}) on the standard families, registered again in the sessions
+     * of the PDF, the page images and the checks; the engine draws a character in a fallback
+     * family only when the family's own face cannot, in the same bold or italic face, so text
+     * the built-in fonts draw stays as it was and no bundled font is embedded for it. Tinos is a
+     * serif like Times, and every Cousine glyph is 600 units wide, as every Courier glyph is, so
+     * a code line that mixes both keeps its columns. The DOCX session gets no chain: Word keeps
+     * choosing the font itself, and no bundled font is embedded.
+     *
+     * <p>The bundled fonts are the optional {@code graph-compose-fonts} artifact. A family of
+     * a chain is kept only when its four faces open from the classpath, so an older or
+     * partial artifact keeps the families it has whole (1.0.0 has no Amiri, and Arabic stays
+     * {@code ?} and reported), and without the artifact nothing is registered. A theme that
+     * registers a family of the same name itself keeps its own. Footer text is drawn without
+     * the chain.</p>
+     */
+    static final class PdfFallbacks {
+
+        /** Each standard family and the bundled families it falls back to, in order. */
+        private static final Map<FontName, List<FontName>> CHAINS = chains();
+
+        /** The chained standard families, found once: which bundled faces open does not change. */
+        private static volatile List<FontFamilyDefinition> available;
+
+        private PdfFallbacks() {
+        }
+
+        private static Map<FontName, List<FontName>> chains() {
+            Map<FontName, List<FontName>> chains = new LinkedHashMap<>();
+            chains.put(FontName.HELVETICA, List.of(FontName.FIRA_SANS, FontName.AMIRI));
+            chains.put(FontName.TIMES_ROMAN, List.of(FontName.TINOS, FontName.AMIRI));
+            chains.put(FontName.COURIER, List.of(FontName.COUSINE, FontName.AMIRI));
+            return Collections.unmodifiableMap(chains);
+        }
+
+        /**
+         * The theme to build a PDF from: {@code theme} with a chained standard family for each
+         * built-in font it does not register itself, or {@code theme} when there is none.
+         */
+        static MarkdownTheme addTo(MarkdownTheme theme) {
+            List<FontFamilyDefinition> chains = available;
+            if (chains == null) {
+                chains = families(PdfFallbacks::opens);
+                available = chains;
+            }
+            return addTo(theme, chains);
+        }
+
+        /** {@code theme} with each of {@code chains} whose name it does not register itself. */
+        static MarkdownTheme addTo(MarkdownTheme theme, List<FontFamilyDefinition> chains) {
+            List<FontFamilyDefinition> added = new ArrayList<>(chains.size());
+            for (FontFamilyDefinition chain : chains) {
+                if (theme.fontFamilies().stream().noneMatch(own -> own.name().sameFamily(chain.name()))) {
+                    added.add(chain);
+                }
+            }
+            return added.isEmpty() ? theme : MarkdownTheme.builder(theme).fontFamilies(added).build();
+        }
+
+        /**
+         * The standard families with the members of their chains that {@code opens} accepts; a
+         * family none of whose fallbacks opens is left out.
+         */
+        static List<FontFamilyDefinition> families(Predicate<FontName> opens) {
+            Map<FontName, Boolean> opened = new HashMap<>();
+            List<FontFamilyDefinition> families = new ArrayList<>(CHAINS.size());
+            for (Map.Entry<FontName, List<FontName>> chain : CHAINS.entrySet()) {
+                List<FontName> kept = chain.getValue().stream()
+                        .filter(font -> opened.computeIfAbsent(font, opens::test))
+                        .toList();
+                if (!kept.isEmpty()) {
+                    families.add(standard(chain.getKey()).withFallbacks(kept));
+                }
+            }
+            return List.copyOf(families);
+        }
+
+        private static FontFamilyDefinition standard(FontName font) {
+            return DefaultFonts.standardFamilies().stream()
+                    .filter(definition -> definition.name().sameFamily(font))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalStateException("no standard font family " + font.name()));
+        }
+
+        /**
+         * Whether all four faces of the bundled family open from the classpath: the engine loads
+         * the face the text's decoration asks for, and fails the render when its file is missing.
+         * (BundledFontCheck and EmbeddedFontsTheme open a regular face the same way, for their
+         * own checks.)
+         */
+        static boolean opens(FontName font) {
+            for (FontFamilyDefinition definition : DefaultFonts.bundledFamilies()) {
+                if (font.equals(definition.name()) && definition.fontSourceSet().isPresent()) {
+                    FontFamilyDefinition.FontSourceSet faces = definition.fontSourceSet().get();
+                    return opens(faces.regular()) && opens(faces.bold()) && opens(faces.italic())
+                            && opens(faces.boldItalic());
+                }
+            }
+            return false;
+        }
+
+        private static boolean opens(FontFamilyDefinition.FontBinarySource face) {
+            try (InputStream in = face.openStream()) {
+                return in != null && in.read() >= 0;
+            } catch (IOException | RuntimeException missing) {
+                return false;
+            }
         }
     }
 
