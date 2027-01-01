@@ -505,8 +505,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   written that way reads as before. A first line such as `- item`, `{a: 1}`, `|` or
   `title:value` (no space after the colon), or a later line such as the unindented rest of a
   quoted value or of a `[` list, a `? key` or `&anchor` line, or a line that starts with a tab,
-  is no longer hidden as front matter but shown as Markdown (indent such lines with spaces to
-  keep them in the front matter).
+  is no longer hidden as front matter but shown as Markdown (indent the rest of a quoted value
+  or of a `[` list with spaces to keep it in the front matter).
 
 ### Build
 - **GraphCompose engine bumped 2.5.3 → 2.6.2.** A newline inside a rich-text run now breaks the

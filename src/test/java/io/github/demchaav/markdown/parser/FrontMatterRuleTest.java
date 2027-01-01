@@ -37,7 +37,8 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
  * A text that starts with a {@code ---} line is front matter only when a YAML block follows:
  * closed by {@code ---} or {@code ...}, its first line that is neither blank nor a comment a
  * {@code key:} line, and every later line that starts with no space blank, a comment, a key
- * line, a {@code -} item or a closing {@code ]} or <code>}</code>. Any other such text is read
+ * line, a {@code -} item under a key line with no value, or a closing {@code ]} or
+ * <code>}</code> while a bracket above is open. Any other such text is read
  * as Markdown on every path, and nothing in it is hidden; real front matter reads as before.
  */
 class FrontMatterRuleTest {
